@@ -85,6 +85,7 @@ jobs:
           chmod 600 "$key"
           python3 scripts/candidate-manifest.py build \
             --tag "$TAG" \
+            --source-commit "$GITHUB_SHA" \
             --rp-dir downloads/rp --cs-dir downloads/cs \
             --out-dir out --repo "$GITHUB_REPOSITORY" \
             --stable-release "$STABLE_RELEASE" \
@@ -105,11 +106,14 @@ jobs:
           echo "manifiesto y pin verificados localmente"
 
       - name: Publicar copias inmutables y metadatos (idempotente)
-        if: ${{ inputs.publish }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish == true }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          python3 scripts/release-policy.py publication-decision \
+            --event "${{ github.event_name }}" --publish "${{ inputs.publish }}" \
+            --state promotion_eligible >/dev/null
           work="$RUNNER_TEMP/candidate-upload"
           mkdir -p "$work/check" "$work/todo" "$work/remote"
           # catalog-snapshots admite 1000 assets (tope de GitHub Releases) y

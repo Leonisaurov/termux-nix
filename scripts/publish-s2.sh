@@ -102,7 +102,7 @@ download_asset() { # tag name dest
     return 1
 }
 
-upload_asset() { # tag file
+upload_asset() { # tag file  (asset mutable: índice/manifiesto)
     local tag=$1 file=$2 attempt
     for attempt in 1 2 3 4; do
         if gh release upload "$tag" "$file" --repo "$REPO" --clobber \
@@ -115,17 +115,48 @@ upload_asset() { # tag file
     return 1
 }
 
-ensure_release() { # tag title notes
-    local tag=$1 title=$2 notes=$3 attempt
+upload_asset_immutable() { # tag file  (NAR: nunca sobrescribir)
+    local tag=$1 file=$2 attempt
     for attempt in 1 2 3 4; do
-        if gh release view "$tag" --repo "$REPO" >/dev/null 2>&1; then
+        if gh release upload "$tag" "$file" --repo "$REPO" \
+                >/dev/null 2>&1; then
             return 0
         fi
-        if gh release create "$tag" --repo "$REPO" --title "$title" \
-                --latest=false --notes "$notes" >/dev/null 2>&1; then
-            return 0
+        note "subida inmutable de $(basename "$file") a $tag falló (intento $attempt)"
+        sleep $((attempt * 10))
+    done
+    return 1
+}
+
+release_lookup_state() { # tag -> imprime present|absent; rc!=0 si error/ambiguo
+    local tag=$1 out rc=0
+    out=$(python3 "$SCRIPT_DIR/gh-release-state.py" --repo "$REPO" --tag "$tag" 2>/dev/null) || rc=$?
+    [ "$rc" -eq 0 ] || return 1
+    printf '%s' "$out" | python3 -c \
+        'import json,sys; print(json.load(sys.stdin)["state"])' 2>/dev/null
+}
+
+ensure_release() { # tag title notes  (lookup fail-closed)
+    local tag=$1 title=$2 notes=$3 attempt state
+    for attempt in 1 2 3 4; do
+        if state=$(release_lookup_state "$tag"); then
+            case "$state" in
+                present) return 0 ;;
+                absent)
+                    if gh release create "$tag" --repo "$REPO" --title "$title" \
+                            --latest=false --notes "$notes" >/dev/null 2>&1; then
+                        return 0
+                    fi
+                    # Carrera con otro run: re-verificar de forma fail-closed.
+                    state=$(release_lookup_state "$tag") || return 1
+                    [ "$state" = present ] && return 0
+                    ;;
+                *) return 1 ;;
+            esac
+        else
+            # Error de auth/red/ambiguo: nunca asumir ausencia.
+            return 1
         fi
-        gh release view "$tag" --repo "$REPO" >/dev/null 2>&1 && return 0
         sleep $((attempt * 5))
     done
     return 1
@@ -151,8 +182,11 @@ if [ -n "$KEY_FILE" ]; then
     note "verificando firmas y contenido"
     nix store verify --store "file://$CACHE_DIR" --all --sigs-needed 1 \
         --option trusted-public-keys "$(cat "$PUBLIC_KEY_FILE")"
+elif [ "$LOCAL_ONLY" = 1 ]; then
+    # Política local de desarrollo aislada: solo validación local sin publicar.
+    note "AVISO: sin KEY_FILE; validación local sin firmar (LOCAL_ONLY=1)"
 else
-    note "AVISO: sin KEY_FILE; se publica sin firmar (solo desarrollo)"
+    die "publicación de producción exige KEY_FILE (firma de producción; CI-005)"
 fi
 
 # 2) Índice acumulado previo (si existe).
@@ -209,7 +243,7 @@ if [ "$LOCAL_ONLY" != 1 ] && [ -s "$SHARDS" ]; then
             if grep -qxF "$b" "$existing"; then
                 continue
             fi
-            upload_asset "$tag" "$f" \
+            upload_asset_immutable "$tag" "$f" \
                 || die "no se pudo subir $(basename "$f") a $tag"
         done
         # Verificación explícita: ningún asset prometido puede faltar.
@@ -355,8 +389,10 @@ if [ -n "$METADATA_KEY_FILE" ]; then
     [ -f "$METADATA_KEY_FILE" ] || die "no existe METADATA_KEY_FILE: $METADATA_KEY_FILE"
     bash "$SCRIPT_DIR/sign-metadata.sh" "$METADATA_KEY_FILE" "$MANIFEST"
     note "manifiesto firmado: $MANIFEST.sig"
+elif [ "$LOCAL_ONLY" = 1 ]; then
+    note "AVISO: sin METADATA_KEY_FILE; $(basename "$MANIFEST") sin firmar (LOCAL_ONLY=1)"
 else
-    note "AVISO: sin METADATA_KEY_FILE; $(basename "$MANIFEST") queda sin firmar (solo desarrollo)"
+    die "publicación de producción exige METADATA_KEY_FILE (firma de producción; CI-005)"
 fi
 if [ "$LOCAL_ONLY" != 1 ]; then
     ensure_release "$S2_TAG" "$S2_TAG" \
@@ -364,10 +400,9 @@ if [ "$LOCAL_ONLY" != 1 ]; then
         || die "no se pudo crear/leer el Release $S2_TAG"
     upload_asset "$S2_TAG" "$MANIFEST" \
         || die "no se pudo subir $(basename "$MANIFEST")"
-    if [ -f "$MANIFEST.sig" ]; then
-        upload_asset "$S2_TAG" "$MANIFEST.sig" \
-            || die "no se pudo subir $(basename "$MANIFEST").sig"
-    fi
+    [ -f "$MANIFEST.sig" ] || die "manifiesto publicado sin firma (CI-005)"
+    upload_asset "$S2_TAG" "$MANIFEST.sig" \
+        || die "no se pudo subir $(basename "$MANIFEST").sig"
     note "manifiesto publicado en $S2_TAG/$(basename "$MANIFEST")"
 else
     note "LOCAL_ONLY=1: manifiesto en $MANIFEST"

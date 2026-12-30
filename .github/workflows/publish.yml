@@ -9,6 +9,10 @@ on:
   # publicar en silencio.
   workflow_dispatch:
     inputs:
+      publish:
+        description: 'Autorizar publicación pública de cache/Pages (debe ser true; por defecto no publica)'
+        type: boolean
+        default: false
       arch:
         description: 'Arquitectura a publicar'
         type: choice
@@ -71,6 +75,8 @@ jobs:
 
   publish:
     needs: validate
+    # CI-002: solo workflow_dispatch con publish=true explícito.
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish == true }}
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     outputs:
@@ -138,6 +144,9 @@ jobs:
           REMOTE_FLAKE_ASSET_URL_TEMPLATE: https://github.com/${{ github.repository }}/releases/download/${{ inputs.snapshot_tag || 'catalog-snapshots' }}/termux-multiarch-{id}.tar.gz
         run: |
           set -euo pipefail
+          python3 scripts/release-policy.py publication-decision \
+            --event "${{ github.event_name }}" --publish "${{ inputs.publish }}" \
+            --state promotion_eligible >/dev/null
           [ -n "${CACHE_SECRET_KEY:-}" ] || {
             echo "falta el secret TERMUX_CACHE_SECRET_KEY (clave de producción)" >&2
             exit 1
@@ -209,7 +218,7 @@ jobs:
     needs: publish
     # Solo se despliega un índice auditado completo: un índice parcial dejaría
     # la cache publicada peor que no tocarla.
-    if: ${{ inputs.deploy_pages && needs.publish.outputs.complete == 'true' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish == true && inputs.deploy_pages && needs.publish.outputs.complete == 'true' }}
     runs-on: ubuntu-24.04
     # Mismo grupo que pages.yml: dos runs (x86_64/aarch64) no pueden desplegar
     # Pages a la vez o uno de los dos falla.
@@ -225,6 +234,12 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - name: Política de publicación completada para Pages
+        run: |
+          set -euo pipefail
+          python3 scripts/release-policy.py publication-decision \
+            --event "${{ github.event_name }}" --publish "${{ inputs.publish }}" \
+            --state promotion_eligible --pages --publication-completed >/dev/null
       - name: Árbol de Pages (sitio + cache)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -249,7 +264,7 @@ jobs:
 
   verify:
     needs: [publish, pages]
-    if: ${{ inputs.verify }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish == true && inputs.verify }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4

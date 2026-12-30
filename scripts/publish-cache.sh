@@ -207,19 +207,34 @@ verify_uploaded_assets() { # tag file...
   return 1
 }
 
-ensure_release() { # tag title notes
-  local tag=$1 title=$2 notes=$3 attempt
+release_lookup_state() { # tag -> present|absent; rc!=0 si error/ambiguo
+  local tag=$1 out rc=0
+  out=$(python3 "$SCRIPT_DIR/gh-release-state.py" --repo "$REPO" --tag "$tag" 2>/dev/null) || rc=$?
+  [ "$rc" -eq 0 ] || return 1
+  printf '%s' "$out" | python3 -c \
+    'import json,sys; print(json.load(sys.stdin)["state"])' 2>/dev/null
+}
+
+ensure_release() { # tag title notes  (lookup fail-closed, CI-006)
+  local tag=$1 title=$2 notes=$3 attempt state
   for attempt in 1 2 3 4 5; do
-    if gh release view "$tag" --repo "$REPO" >/dev/null 2>&1; then
-      return 0
-    fi
-    if gh release create "$tag" --repo "$REPO" --title "$title" \
-        --latest=false --notes "$notes" >/dev/null 2>&1; then
-      return 0
-    fi
-    # Otro run (otra arquitectura) pudo crearlo en paralelo.
-    if gh release view "$tag" --repo "$REPO" >/dev/null 2>&1; then
-      return 0
+    if state=$(release_lookup_state "$tag"); then
+      case "$state" in
+        present) return 0 ;;
+        absent)
+          if gh release create "$tag" --repo "$REPO" --title "$title" \
+              --latest=false --notes "$notes" >/dev/null 2>&1; then
+            return 0
+          fi
+          # Otro run (otra arquitectura) pudo crearlo en paralelo; re-lookup
+          # fail-closed (un error de auth/red nunca se interpreta como ausencia).
+          state=$(release_lookup_state "$tag") || return 1
+          [ "$state" = present ] && return 0
+          ;;
+        *) return 1 ;;
+      esac
+    else
+      return 1
     fi
     note "no se pudo crear el Release $tag (intento $attempt); reintentando"
     sleep $((attempt * 5))
@@ -1119,7 +1134,9 @@ PY
   fi
   note "metadatos firmados: catalog.tsv, manifest.json${meta_files[3]:+, termux-flake.tar.gz}, snapshot.json"
 elif [ "$all_processed" -eq 1 ]; then
-  note "AVISO: sin METADATA_KEY_FILE; catalog.tsv/manifest.json/snapshot quedan sin firmar (solo desarrollo)"
+  [ "${ALLOW_UNSIGNED_DEV:-0}" = 1 ] || \
+    die "publicación de producción exige METADATA_KEY_FILE (CI-005); para desarrollo local aislado usa ALLOW_UNSIGNED_DEV=1"
+  note "AVISO: sin METADATA_KEY_FILE; catalog.tsv/manifest.json/snapshot sin firmar (ALLOW_UNSIGNED_DEV=1)"
   rm -f "$INDEX/snapshot.json" "$INDEX/snapshot.json.sig"
 else
   note "índice parcial: sin firma de metadatos hasta completar los tars"
@@ -1137,7 +1154,9 @@ if [ "$all_processed" -eq 1 ]; then
   if [ -n "${METADATA_KEY_FILE:-}" ]; then
     bash "$SCRIPT_DIR/sign-metadata.sh" "$METADATA_KEY_FILE" "$inventory_file"
   else
-    note "AVISO: sin METADATA_KEY_FILE; inventario sin firmar (no se publica)"
+    [ "${ALLOW_UNSIGNED_DEV:-0}" = 1 ] || \
+      die "inventario sin firmar en publicación de producción (CI-005)"
+    note "AVISO: sin METADATA_KEY_FILE; inventario sin firmar (ALLOW_UNSIGNED_DEV=1)"
   fi
 fi
 tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf "$NARINFO_INDEX_TAR.tmp" -C "$INDEX" .

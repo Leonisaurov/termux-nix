@@ -403,6 +403,10 @@ shebang, wrappers de perfil, aislamiento): PASS en dispositivo**
   AND-003…008 se declaran **corregidos en candidato privado**, no publicados.
 - El desajuste de pin/snapshot de `termuxpkgs` sigue siendo responsabilidad F,
   visible y sin ocultar ni modificar snapshots públicos.
+- **Actualización F1 (2026-12-30)**: en la rama F1 (PR #11) ya se construyeron
+  bindings S2 v2 privados y firmados en CI para aarch64 y x86_64, con el
+  adaptador v2 y el pin resuelto desde el tag de release; siguen siendo
+  privados y no publicados. Detalle en §9.
 
 ### Requisitos para NPS-006 / Recipe v4 (STAGED)
 
@@ -431,9 +435,94 @@ publicadora en verde sobre el SHA de producción `20df4288…`, regresiones
 locales en verde y cualificación física B+D en SM-G781U completada:
 bootstrap/perfil, dependencias NPS-013/NPS-015, runtime nativo
 Vim/Neovim/libandroid-spawn/libc++/shebang/wrappers, rollback/restore y
-persistencia tras reinicio de Termux **PASS**; S2 v2 **unavailable** (sin
-artefacto/bindings privados construidos) y hueco 16 KiB **abierto**. **No debe
-fusionarse** hasta revisión del propietario. Los bloqueos abiertos que quedan
-son externos al código de integración física: infraestructura real 16 KiB,
-promoción firmada S2 v2 en F, publicación de un catálogo/flake combinado con
+persistencia tras reinicio de Termux **PASS**. En la integración B+D original
+S2 v2 estaba **unavailable**; la rama F1 (PR #11) ya cualificó en privado S2
+v2 con bindings firmados para ambas arquitecturas y candidatos coherentes
+(§9), sin publicarlos ni promoverlos, y el hueco 16 KiB sigue **abierto**.
+**No debe fusionarse** hasta revisión del propietario. Los bloqueos abiertos
+que quedan son externos al código de integración física: infraestructura real
+16 KiB, publicación/promoción de S2 v2 y de un catálogo/flake combinado con
 `runtimeDeps`/referencias lógicas, y migración Recipe v4 para NPS-006.
+
+
+## 9. Workstream F1 — coherencia, procedencia y cualificación privada S2 v2 (2026-12-30)
+
+- **Rama y PR**: `fix/audit-snapshot-candidate-integrity`, worktree
+  `/home/leonisauro/Develop/Termux/wt-f1-snapshot`, PR #11
+  (<https://github.com/Leonisaurov/termux-nix/pull/11>) abierto contra
+  `integration/audit-dependency-native-runtime`, **sin fusionar**. Código:
+  `d53c63774b11162c75bede5f7ea31f84a0ba461e` +
+  `bfde358f094189c2f483f0ae4725635898b75c66`. `main` `071dcca5…`,
+  integración `279bf4f3…` y `v0.4.2-m22` `5088563917c1` intactos; sin tocar
+  snapshots, caché, bindings públicos, tags, Releases ni Pages.
+- **Procedencia y manifiesto**: `scripts/candidate-provenance.py` y
+  `ci/build-candidate-fixture.py` generan `candidate-info.json(.sig)` como
+  metadato separado (schema 1, `private_only=true`, `published=false`,
+  `not_stable=true`, `stable_release=false`, source commit/ref y hashes de
+  snapshot/flake/catálogo/termuxpkgs), sin modificar el manifiesto bootstrap
+  schema 1 ni añadir claves a su contrato.
+- **Entrada congelada coherente**: `ci/prepare-frozen-catalog.py` deriva
+  `catalog.tsv` canónico del flake base publicado y filtra `packages.json`
+  vivo a ese inventario para `gen-flake.py --reuse-flake-tar`, usado por
+  fixture candidata, `repair-package.yml` y `s2-candidate-v2.yml`. Causa raíz
+  de los fallos previos sobre `d53c637`: el `catalog.tsv` público arm tenía
+  144 filas ausentes del flake y el índice APT vivo añadía altas nuevas no
+  publicadas; `gen-flake` falla cerrado ante `skipped>0`. En `bfde358` el
+  inventario expuesto se conserva completo (aarch64 2928, x86_64 3064) y
+  `skipped=0`.
+- **Pin y GEN-004/GEN-005**: `scripts/qualification-pin.py` resuelve el pin
+  `termuxpkgs` desde el tag de release en `m22-declarative.yml` y
+  `android-emulator.yml`; `scripts/prune-snapshots.py` verifica NARs también
+  en el retorno temprano rc=3 (GEN-004) y rechaza retención negativa antes de
+  mutar preservando retención cero (GEN-005), con regresiones en
+  `tests/test_remote_flake.py`, `tests/test_qualification_pin.py` y
+  `tests/test_m22_declarative.py`.
+- **CI no publicadora sobre `bfde358`**:
+
+| Workflow / run | Resultado | Evidencia |
+|---|---|---|
+| `lint` `52735276569` (push) y `52735286261` (PR) | success | sin cambios públicos |
+| `candidate-bootstrap` x86_64 `52735352023` | success | artefacto `candidate-bootstrap-x86_64-52735352023` id `18233893374`, 75 490 885 B, digest `sha256:0dfb93f197c9d5a0b00576315bdaa6ccd3569882b6172e323b8871bbbd66b4a1` |
+| `candidate-bootstrap` aarch64 `52735356865` | success | artefacto `candidate-bootstrap-aarch64-52735356865` id `18232794835`, 74 940 899 B, digest `sha256:2ee46a4c359ab1801e1f7f91fd0a930128e2466fefcf8bc7c8748848af0c9dab` |
+| `repair-package` `52735361266` (`arch=both`, `publish=false`) | success | artefactos `repair-build-aarch64-52735361266` id `18233548998` (1 134 095 B, `sha256:074281a2…`) y `repair-build-x86_64-52735361266` id `18232794653` (1 199 515 B, `sha256:f12be67c…`) |
+| S2 v2 privado `52735366063` (aarch64) | success | artefacto `s2-candidate-v2-aarch64-52735366063` id `18234366976`, 85 278 B, `sha256:21328d6c…` |
+| S2 v2 privado `52735370187` (x86_64) | success | artefacto `s2-candidate-v2-x86_64-52735370187` id `18234692759`, 85 172 B, `sha256:9c052a06…` |
+
+- **Candidatos privados firmados**: snapshot x86_64
+  `136746d7d81b81c107a928385600910c78054c0f147506bc11e9941a235f6792`,
+  `catalogId` `eea92db0…`, bootstrap sha256
+  `bce927fc6699a05f87599073f6d2c07732e765ce85f767c0e04cf5939c566213`;
+  snapshot aarch64
+  `d24fd2311dfa69a7d28fd8567e33013fc9c7a684459720ca47ab3f32f3582cab`,
+  `catalogId` `4b359b50…`, bootstrap sha256
+  `a08d00ee1d792459981f4ef091566ff9ba0fda0c3d6e127403b48c3d78cfc6f5`.
+  En ambos bundles `SHA256SUMS` completo verificó OK y las firmas Ed25519 de
+  `candidate-info.json`, `snapshot.json`, `catalog.tsv`, `termux-flake.tar.gz`
+  y manifiesto bootstrap se verificaron con `keys/catalog-metadata.pub.pem`.
+- **Reparación**: `repair-package` congelado usa inventario 2928/3064 con
+  `skipped=0`; `vim` construido dos veces de forma reproducible e
+  independiente (`aarch64` narHash `sha256:1jz74wdv…`, `x86_64` narHash
+  `sha256:1jxpr85k…`), sin referencia directa S1 ni symlinks rotos/absolutos;
+  0 fallos de validate/build.
+- **S2 v2 privado**: 12 paquetes candidatos v2 en ambas arquitecturas,
+  `adapterVersion=2`, `s2Skipped=0`, reproducción independiente en dos builds
+  con store/estado frescos y sustituto desactivado, `privateOnly=true`,
+  `published=false`, `notStable=true`, `stableRelease=false`,
+  `publicBindingsModified=false`, `candidateAdapterSha256=13cb105c…`,
+  `publicAdapterV1Sha256=c3345721…` y `publicRecipeSha256=5e6e97b4…`.
+  Bindings privados firmados: aarch64 sha256
+  `7c01d6490fe673bf9e5599a836a5b8be67c0a734990b54e74a0dbcf0555e9c72`
+  (firma `d8dd62b8…`), x86_64 sha256
+  `d7c9885c949dd7027bf4d2474a59aba96ee061407ca4260ca430753b67a24ded`
+  (firma `6d4ec761…`), ambas firmas verificadas OK. `s2/packages.json` y
+  `scripts/s2-adapt.py` públicos no cambiaron.
+- **Pruebas locales**: suite completa **1410 OK (skipped=1)**; focalizadas de
+  provenance/repair/S2/pin/declarative OK; `py_compile`, `git diff --check`,
+  YAML y `bash -n` OK; reproducción local congelada con `skipped=0` en ambas
+  arquitecturas. No se ejecutó Docker/QEMU/MicroVM/emulador local ni se
+  modificó el teléfono físico en F1; no se relanzó la matriz AVD/declarativa
+  pesada (el pin queda cubierto por tests unitarios y estáticos).
+- **Límites**: NPS-006 sigue STAGED; hueco 16 KiB abierto; S2 v2 y candidatos
+  son privados de Actions, no distribuidos ni promovidos; no se declara
+  readiness de release estable. **Siguiente**: revisión del propietario en PR
+  #11 y, solo con autorización explícita, promoción/publicación.

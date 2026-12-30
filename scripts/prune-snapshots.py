@@ -102,6 +102,9 @@ def prune(index_path: Path, arch: str, retention: int, snap: dict, sid: str,
           assets: set[str] | None = None,
           aggregator_docs: list[tuple[Path, dict]] | None = None,
           release_tag: str = "catalog-snapshots") -> tuple[int, dict, list[str]]:
+    if retention < 0:
+        raise ValueError(
+            f"retención negativa no válida: {retention} (debe ser >= 0)")
     entries: list[dict] = []
     if index_path.is_file():
         try:
@@ -142,27 +145,11 @@ def prune(index_path: Path, arch: str, retention: int, snap: dict, sid: str,
             f"pin vigente referencia snapshot ausente de snapshots-{arch}.json "
             f"(o agregador retenido): {detail}")
     pins_by_sid = protected_by_sid
-    if existing_entry is not None:
-        # Re-run del mismo snapshot: valida pins/agregadores (fail-closed) y
-        # conserva el índice byte a byte.
-        return 3, {}, []
 
-    entries.sort(key=lambda e: (e.get("generated", ""), e.get("snapshot", "")))
-    keep_pinned = [e for e in entries if e.get("snapshot") in pins_by_sid]
-    keep_pinned_ids = {e.get("snapshot") for e in keep_pinned}
-    # Ventana de retención sobre el resto (los pins no consumen la ventana).
-    unpinned = [e for e in entries if e.get("snapshot") not in keep_pinned_ids]
-    keep_unpinned = unpinned[-retention:] if retention > 0 else []
-    removed = unpinned[:-retention] if retention > 0 else unpinned
-    kept = sorted(keep_pinned + keep_unpinned,
-                  key=lambda e: (e.get("generated", ""), e.get("snapshot", "")))
-    pruned_lines = [
-        f"{e.get('release') or 'catalog-snapshots'}\t{name}"
-        for e in removed
-        for name in (e.get("assets") or {}).values()
-    ]
-    pruned_assets = [line.split("\t", 1)[1] for line in pruned_lines]
-
+    # Verificación de NAR de snapshots pinneados vigentes. Se ejecuta tanto
+    # para un snapshot nuevo (rc=0) como para un re-run de un snapshot ya
+    # presente (rc=3): GEN-004 exigía no saltarse --verify-nars en el
+    # early-return de idempotencia.
     if verify_nars:
         if narinfo_index_dir is None or assets is None:
             raise ValueError(
@@ -183,6 +170,27 @@ def prune(index_path: Path, arch: str, retention: int, snap: dict, sid: str,
             today=today)
         if report["errors"] or report["missing"]:
             raise FileNotFoundError(json.dumps(report, sort_keys=True))
+
+    if existing_entry is not None:
+        # Re-run del mismo snapshot: valida pins/agregadores (fail-closed) y
+        # conserva el índice byte a byte.
+        return 3, {}, []
+
+    entries.sort(key=lambda e: (e.get("generated", ""), e.get("snapshot", "")))
+    keep_pinned = [e for e in entries if e.get("snapshot") in pins_by_sid]
+    keep_pinned_ids = {e.get("snapshot") for e in keep_pinned}
+    # Ventana de retención sobre el resto (los pins no consumen la ventana).
+    unpinned = [e for e in entries if e.get("snapshot") not in keep_pinned_ids]
+    keep_unpinned = unpinned[-retention:] if retention > 0 else []
+    removed = unpinned[:-retention] if retention > 0 else unpinned
+    kept = sorted(keep_pinned + keep_unpinned,
+                  key=lambda e: (e.get("generated", ""), e.get("snapshot", "")))
+    pruned_lines = [
+        f"{e.get('release') or 'catalog-snapshots'}\t{name}"
+        for e in removed
+        for name in (e.get("assets") or {}).values()
+    ]
+    pruned_assets = [line.split("\t", 1)[1] for line in pruned_lines]
 
     out = {
         "schema": 1,
@@ -225,6 +233,11 @@ def main() -> int:
     ap.add_argument("--assets-file", type=Path, default=None)
     ap.add_argument("--today", default=None)
     args = ap.parse_args()
+
+    if args.retention < 0:
+        print(f"prune-snapshots: retención negativa no válida: "
+              f"{args.retention} (debe ser >= 0)", file=sys.stderr)
+        return 2
 
     try:
         snap = json.loads(args.snapshot_json.read_text(encoding="utf-8"))

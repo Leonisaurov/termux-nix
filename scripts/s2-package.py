@@ -64,6 +64,15 @@ AUTONOMY_DEFAULT = "unclassified"
 VERIFIABLE_S2_CLASSES = ("autonomous",)
 
 S2_SCRIPTS = ("s2-build.py", "s2-adapt.py", "classify-autonomy.py")
+# Candidato privado S2 v2 (Workstream F): el adaptador público v1 y su SHA en
+# s2/packages.json permanecen intactos. Este modo solo se usa con
+# --candidate-adapter-v2 / candidate_v2=True en flujos privados de Actions.
+CANDIDATE_V2_ADAPTER_SCRIPT = "s2-adapt-v2.py"
+CANDIDATE_V2_ADAPTER_VERSION = 2
+CANDIDATE_V2_ADAPTER_SHA256 = (
+    "13cb105cb06a68f44a6cacf1241ebf5a506f5feed6843df5c0ee83698e2029e8")
+CANDIDATE_V2_SCRIPTS = ("s2-build.py", "s2-adapt-v2.py",
+                        "classify-autonomy.py")
 HOST_TOOL_KEYS = ("version", "artifactUrl", "artifactSha256", "binarySha256",
                   "path")
 BINDING_TOOL_KEYS = HOST_TOOL_KEYS
@@ -683,6 +692,24 @@ def _read_script(scripts_dir: Path, name: str) -> dict:
     }
 
 
+def _check_candidate_v2_adapter(script: dict) -> None:
+    """Fija el adaptador v2 privado por sha256 y versión declarada.
+
+    Fail-closed: si ``s2-adapt-v2.py`` cambia sin actualizar el pin de
+    candidato (o si no declara ADAPTER_VERSION = 2), no se genera el candidato.
+    El adaptador v1 público no se lee ni se modifica en este modo.
+    """
+    if script.get("sha256") != CANDIDATE_V2_ADAPTER_SHA256:
+        raise SystemExit(
+            "s2-package: s2-adapt-v2.py sha256 "
+            f"{script.get('sha256')} != {CANDIDATE_V2_ADAPTER_SHA256}")
+    content = script.get("content", "")
+    expected = f"ADAPTER_VERSION = {CANDIDATE_V2_ADAPTER_VERSION}"
+    if expected not in content.splitlines():
+        raise SystemExit(
+            f"s2-package: s2-adapt-v2.py no declara {expected!r}")
+
+
 def _builder_command(*, build_py: str, adapt_py: str, classify_py: str,
                      origin_out: str, prefix: str, attr: str, origin_apt: str,
                      builder_id: str, transform: dict, closure_libs: list[str],
@@ -734,8 +761,18 @@ def _builder_command(*, build_py: str, adapt_py: str, classify_py: str,
 def build_s2_packages(*, packages: dict, drvs: dict, exposed_s1: dict,
                       recipe: dict, arch: str, system: str,
                       scripts_dir: Path,
-                      main_programs: dict | None = None) -> tuple[dict, dict]:
-    """Construye los datos S2 que consume el flake y el informe."""
+                      main_programs: dict | None = None,
+                      candidate_v2: bool = False) -> tuple[dict, dict]:
+    """Construye los datos S2 que consume el flake y el informe.
+
+    ``candidate_v2`` es opt-in y solo para cualificación privada: usa
+    ``s2-adapt-v2.py`` (pin sha256/versión) en lugar del adaptador v1 y marca
+    la salida como candidata no publicada. El valor por defecto conserva
+    exactamente la v1 pública.
+    """
+    script_names = CANDIDATE_V2_SCRIPTS if candidate_v2 else S2_SCRIPTS
+    adapt_script_name = (CANDIDATE_V2_ADAPTER_SCRIPT
+                         if candidate_v2 else "s2-adapt.py")
     data = {
         "schema": 1,
         "arch": arch,
@@ -745,6 +782,13 @@ def build_s2_packages(*, packages: dict, drvs: dict, exposed_s1: dict,
         "hostTools": {},
         "packages": {},
     }
+    if candidate_v2:
+        data.update({
+            "adapterVersion": CANDIDATE_V2_ADAPTER_VERSION,
+            "candidateOnly": True,
+            "privateOnly": True,
+            "published": False,
+        })
     report = {
         "packages": 0,
         "skipped": 0,
@@ -765,6 +809,9 @@ def build_s2_packages(*, packages: dict, drvs: dict, exposed_s1: dict,
         if name not in scripts:
             scripts[name] = _read_script(scripts_dir, name)
         return scripts[name]
+
+    if candidate_v2:
+        _check_candidate_v2_adapter(script(CANDIDATE_V2_ADAPTER_SCRIPT))
 
     def host_tool(name: str) -> dict | None:
         if name in host_tools_data:
@@ -865,7 +912,7 @@ def build_s2_packages(*, packages: dict, drvs: dict, exposed_s1: dict,
         use_patchelf = "patchelf" in pkg_host_tools
         build_script = _builder_command(
             build_py=script("s2-build.py")["storePath"],
-            adapt_py=script("s2-adapt.py")["storePath"],
+            adapt_py=script(adapt_script_name)["storePath"],
             classify_py=script("classify-autonomy.py")["storePath"],
             origin_out=origin_out,
             prefix=transform["prefix"],
@@ -880,7 +927,7 @@ def build_s2_packages(*, packages: dict, drvs: dict, exposed_s1: dict,
         )
         args = ["-c", build_script]
         input_src_paths = sorted(
-            {script(name)["storePath"] for name in S2_SCRIPTS}
+            {script(name)["storePath"] for name in script_names}
             | set(host_tool_store_paths.values()))
 
         input_apts = list(dict.fromkeys(input_apts))
@@ -911,7 +958,7 @@ def build_s2_packages(*, packages: dict, drvs: dict, exposed_s1: dict,
             "text", "sha256:" + sha256_hex(full.encode()), drv_name + ".drv")
 
         scripts_hashes = {
-            name: script(name)["sha256"] for name in S2_SCRIPTS
+            name: script(name)["sha256"] for name in script_names
         }
         transform_hash = sha256_hex(_canonical_json(transform).encode())
         recipe_core = {
@@ -956,6 +1003,9 @@ def build_s2_packages(*, packages: dict, drvs: dict, exposed_s1: dict,
             "s2Origin": origin_apt,
             "s2Recipe": key,
         }
+        if candidate_v2:
+            meta["s2AdapterVersion"] = CANDIDATE_V2_ADAPTER_VERSION
+            meta["s2CandidateOnly"] = True
         main = main_programs.get(origin_pkg["pname"])
         if main:
             meta["mainProgram"] = main
@@ -989,9 +1039,9 @@ def build_s2_packages(*, packages: dict, drvs: dict, exposed_s1: dict,
                 sanitize_attr(apt): info["drv_path"]
                 for apt, info in sorted(input_infos)
             },
-            "scriptNames": sorted(S2_SCRIPTS),
+            "scriptNames": sorted(script_names),
             "scriptStorePaths": {
-                name: script(name)["storePath"] for name in S2_SCRIPTS
+                name: script(name)["storePath"] for name in script_names
             },
             "scriptSha256": scripts_hashes,
             "recipeHash": recipe_hash,
@@ -1018,7 +1068,7 @@ def build_s2_packages(*, packages: dict, drvs: dict, exposed_s1: dict,
         report["packages"] += 1
 
     if data["packages"]:
-        for name in sorted(S2_SCRIPTS):
+        for name in sorted(script_names):
             data["scripts"][name] = script(name)
         for name in sorted(host_tools_data):
             data["hostTools"][name] = host_tools_data[name]
@@ -1046,6 +1096,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--recipe", required=True, type=Path)
     ap.add_argument("--arch", required=True, choices=SUPPORTED_ARCHES)
     ap.add_argument("--out", type=Path, default=None)
+    ap.add_argument("--candidate-adapter-v2", action="store_true",
+                    help="cualificación privada: usa s2-adapt-v2.py fijado "
+                         "por sha256 (no modifica la v1 pública)")
     args = ap.parse_args(argv)
 
     try:
@@ -1080,6 +1133,7 @@ def main(argv: list[str] | None = None) -> int:
         system=system,
         scripts_dir=Path(__file__).resolve().parent,
         main_programs=getattr(gen, "MAIN_PROGRAMS", DEFAULT_MAIN_PROGRAMS),
+        candidate_v2=args.candidate_adapter_v2,
     )
     doc = dict(data)
     doc["report"] = report

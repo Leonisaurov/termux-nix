@@ -10,9 +10,9 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Release del bootstrap firmado (p. ej. v0.3.1-m21 o v0.3.0-m21)'
-        default: 'v0.4.0-m22-rc3'
-        required: false
+        description: 'Release del bootstrap firmado (OBLIGATORIO: candidato explícito; sin default obsoleto)'
+        required: true
+        type: string
       bootstrap_url:
         description: 'URL alternativa del tar.gz (vacío: asset del Release)'
         default: ''
@@ -22,9 +22,9 @@ on:
         default: ''
         required: false
       base_release_tag:
-        description: 'Release estable base para la migración M21 (p. ej. v0.3.0-m21)'
-        default: 'v0.3.0-m21'
-        required: false
+        description: 'Release estable base explícita para la migración (OBLIGATORIO; sin default obsoleto)'
+        required: true
+        type: string
       skip_avd:
         description: 'Omitir jobs AVD/migración ya validados (reintento focalizado MicroVM)'
         type: boolean
@@ -33,9 +33,8 @@ on:
     inputs:
       release_tag:
         description: 'Release del bootstrap firmado'
-        required: false
+        required: true
         type: string
-        default: 'v0.4.0-m22-rc3'
       bootstrap_url:
         description: 'URL alternativa del tar.gz'
         required: false
@@ -47,10 +46,9 @@ on:
         type: string
         default: ''
       base_release_tag:
-        description: 'Release estable base para la migración M21'
-        required: false
+        description: 'Release estable base para la migración'
+        required: true
         type: string
-        default: 'v0.3.0-m21'
 
 permissions:
   contents: read
@@ -64,7 +62,24 @@ env:
   PROOT_COMMIT: '0317fa618432d7350f2f2d7a4bc941144cde5643'
 
 jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Exigir release de candidato y base explícitos
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          BASE_RELEASE_TAG: ${{ inputs.base_release_tag }}
+        run: |
+          set -euo pipefail
+          [ -n "${RELEASE_TAG:-}" ] || { echo "FAIL: release_tag vacío" >&2; exit 1; }
+          [ -n "${BASE_RELEASE_TAG:-}" ] || { echo "FAIL: base_release_tag vacío" >&2; exit 1; }
+          case "$RELEASE_TAG" in
+            v0.4.0-m22-rc3) echo "FAIL: default obsoleto v0.4.0-m22-rc3 no permitido" >&2; exit 1 ;;
+          esac
+          echo "qualification-target=$RELEASE_TAG base=$BASE_RELEASE_TAG"
+
   avd-x86_64:
+    needs: preflight
     name: AVD x86_64 4K (bootstrap firmado + matriz P0)
     if: ${{ !inputs.skip_avd }}
     uses: ./.github/workflows/android-emulator.yml
@@ -72,12 +87,13 @@ jobs:
       api_level: '33'
       page_size: 4k
       mode: freshp0
-      release_tag: ${{ inputs.release_tag || 'v0.4.0-m22-rc3' }}
+      release_tag: ${{ inputs.release_tag }}
       bootstrap_url: ${{ inputs.bootstrap_url || '' }}
       bootstrap_sha256: ${{ inputs.bootstrap_sha256 || '' }}
       termux_apk_source: release
 
   migration-avd:
+    needs: preflight
     name: Migración real M21->candidato (AVD x86_64 4K, canal Pages)
     if: ${{ !inputs.skip_avd }}
     uses: ./.github/workflows/android-emulator.yml
@@ -85,10 +101,11 @@ jobs:
       api_level: '33'
       page_size: 4k
       mode: p0migrate
-      release_tag: ${{ inputs.base_release_tag || 'v0.3.0-m21' }}
+      release_tag: ${{ inputs.base_release_tag }}
       termux_apk_source: release
 
   ndk-shims:
+    needs: preflight
     name: NDK shims aarch64 (bionic-compat)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -237,7 +254,7 @@ jobs:
       - name: Prefetch signed bootstrap into /system (host cache)
         id: bootstrap-prefetch
         env:
-          RELEASE_TAG: ${{ inputs.release_tag || 'v0.4.0-m22-rc3' }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
           RELEASE_REPO: ${{ github.repository }}
           BOOTSTRAP_URL_IN: ${{ inputs.bootstrap_url }}
           BOOTSTRAP_SHA256_IN: ${{ inputs.bootstrap_sha256 }}
@@ -304,6 +321,7 @@ jobs:
             --seccomp-dir proot-termux/termux-runtime/policies/seccomp \
             --size-mb 6144 \
             --extra "$PWD/termux-nix/ci/android-fresh-p0.sh:/data/data/com.termux/files/usr/bin/android-fresh-p0.sh" \
+            --extra "$PWD/termux-nix/ci/android-neovim-functional-gate.sh:/data/data/com.termux/files/usr/bin/android-neovim-functional-gate.sh" \
             --extra "$PWD/termux-nix/ci/android-full.sh:/data/data/com.termux/files/usr/bin/android-full.sh" \
             "${prefetch_args[@]}"
 
@@ -311,7 +329,7 @@ jobs:
         env:
           TMPDIR: ${{ runner.temp }}
           TERMUX_MICROVM_RAM: '8192M'
-          RELEASE_TAG: ${{ inputs.release_tag || 'v0.4.0-m22-rc3' }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
           RELEASE_REPO: ${{ github.repository }}
           BOOTSTRAP_URL_IN: ${{ inputs.bootstrap_url }}
           BOOTSTRAP_SHA256_IN: ${{ inputs.bootstrap_sha256 }}

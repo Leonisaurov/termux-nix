@@ -1137,8 +1137,13 @@ jobs:
           set -euo pipefail
           [ -f ci/android-m22-declarative.sh ] || {
             echo "modo m22decl: falta ci/android-m22-declarative.sh" >&2; exit 1; }
-          TP_SHA=$(python3 scripts/termuxpkgs-hash.py nix/termuxpkgs)
-          echo "termuxpkgs esperado del commit: $TP_SHA"
+          # El pin esperado es el de la fuente del release (tag), no el HEAD
+          # del checkout del workflow (que puede tener cambios posteriores).
+          git rev-parse -q --verify "refs/tags/${RELEASE_TAG}^{commit}" >/dev/null \
+            || git fetch --depth=1 origin "+refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
+          TP_SHA=$(python3 scripts/qualification-pin.py \
+            source-hash --repo . --ref "$RELEASE_TAG" --format hash)
+          echo "termuxpkgs esperado de la fuente $RELEASE_TAG: $TP_SHA"
           timeout 10800 adb shell run-as com.termux files/usr/bin/env \
             HOME=/data/data/com.termux/files/home \
             PREFIX=/data/data/com.termux/files/usr \
@@ -1490,6 +1495,53 @@ jobs:
             files/usr/bin/bash files/home/android-pagesize.sh \
             | tee -a "$RUNNER_TEMP/pagesize.log"
 
+      - name: Clasificar entorno de ejecución (CI-008)
+        if: always() && !cancelled()
+        run: |
+          set -euo pipefail
+          # Clasificación explícita: solo ejecución real Android; nunca se
+          # deduce 16 KiB de inspección ELF, host Ubuntu o emulación 4 KiB.
+          actual=$(grep -oE 'PASS: PAGE_SIZE=[0-9]+' "$RUNNER_TEMP/pagesize.log" 2>/dev/null \
+            | tail -n 1 | cut -d= -f2 || true)
+          [ -n "$actual" ] || {
+            echo "FAIL: pagesize.log sin evidencia de PAGE_SIZE real; no se clasifica el entorno" >&2
+            exit 1
+          }
+          if [ "$actual" = "16384" ]; then
+            env_class="android-emulator-16k"
+            claims=true
+          elif [ "$actual" = "4096" ]; then
+            env_class="android-emulator-4k"
+            claims=false
+          else
+            echo "FAIL: PAGE_SIZE real inesperado: $actual" >&2
+            exit 1
+          fi
+          [ "$actual" = "$PAGE_SIZE_BYTES" ] || {
+            echo "FAIL: PAGE_SIZE real $actual != solicitado $PAGE_SIZE_BYTES" >&2
+            exit 1
+          }
+          python3 - "$RUNNER_TEMP/environment-evidence.json" "$env_class" \
+            "$actual" "$claims" "${{ inputs.mode }}" \
+            "${{ inputs.release_tag }}" "$GITHUB_SHA" "$GITHUB_RUN_ID" <<'PY'
+          import json, sys
+          out, env_class, actual, claims, mode, release_tag, sha, run_id = sys.argv[1:]
+          json.dump({
+              "schema": 1,
+              "kind": "termux-nix-environment-evidence",
+              "environment": env_class,
+              "arch": "x86_64",
+              "pageSizeBytes": int(actual),
+              "actualExecution": True,
+              "claims16k": claims == "true",
+              "mode": mode,
+              "releaseTag": release_tag,
+              "sourceCommit": sha,
+              "runId": run_id,
+          }, open(out, "w"), indent=2, sort_keys=True)
+          print(f"environment={env_class} PAGE_SIZE={actual} actualExecution=true")
+          PY
+
       - name: Collect evidence
         if: always()
         run: |
@@ -1587,6 +1639,7 @@ jobs:
             ${{ runner.temp }}/termux-apk-verify.log
             ${{ runner.temp }}/termux-install.log
             ${{ runner.temp }}/pagesize.log
+            ${{ runner.temp }}/environment-evidence.json
             ${{ runner.temp }}/avd-config.log
             ${{ runner.temp }}/logcat.txt
             ${{ runner.temp }}/logcat-kernel.txt

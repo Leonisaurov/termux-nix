@@ -1,0 +1,672 @@
+name: s2-candidate-v2
+
+# Cualificación PRIVADA del adaptador S2 v2 (Workstream F).
+# - No modifica scripts/s2-adapt.py, s2/packages.json ni la cache pública.
+# - Reconstruye una generación coherente desde el snapshot/flake/catalog
+#   publicados firmados (reutilizados como respaldo congelado) y la receta
+#   candidata derivada de la receta pública (sin heredar bindings v1).
+# - Construye con s2-adapt-v2.py fijado por sha256, verifica adaptador/versión
+#   en metadata, doble build reproducible, y firma bindings candidatos
+#   privados con la clave de metadatos (secret de Actions), marcados
+#   privateOnly/published=false. Solo sube artefactos privados de Actions.
+on:
+  workflow_call:
+    inputs:
+      arch:
+        description: 'Arquitectura a cualificar: both | x86_64 | aarch64'
+        type: string
+        default: both
+      packages:
+        description: 'Atributos S2 separados por espacios (vacío = todos los de la receta)'
+        type: string
+        default: ''
+        required: false
+  workflow_dispatch:
+    inputs:
+      arch:
+        description: 'Arquitectura a cualificar'
+        type: choice
+        options: [both, x86_64, aarch64]
+        default: both
+      packages:
+        description: 'Atributos S2 separados por espacios (vacío = todos los de la receta)'
+        default: ''
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: s2-candidate-v2-${{ github.ref }}-${{ github.event.inputs.arch || 'both' }}
+  cancel-in-progress: false
+
+env:
+  PREFIX: /data/data/com.termux/files/usr
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sintaxis, tests y YAML
+        run: |
+          set -euo pipefail
+          python3 -m py_compile scripts/s2-package.py scripts/s2-build.py \
+            scripts/s2-verify.py scripts/s2-adapt.py scripts/s2-adapt-v2.py \
+            scripts/s2-candidate-v2-bindings.py scripts/gen-flake.py \
+            ci/s2-candidate-v2-recipe.py
+          python3 -m unittest tests.test_s2_packages tests.test_s2_adapt \
+            tests.test_s2_adapt_v2 tests.test_s2_candidate_v2 -v
+          python3 - <<'PY'
+          try:
+              import yaml
+          except ImportError:
+              print("PyYAML no disponible; validación YAML omitida")
+          else:
+              with open(".github/workflows/s2-candidate-v2.yml", encoding="utf-8") as fh:
+                  yaml.safe_load(fh)
+              print("YAML OK")
+          PY
+
+  build:
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJSON(inputs.arch == 'x86_64' && '["x86_64"]' || inputs.arch == 'aarch64' && '["aarch64"]' || '["x86_64","aarch64"]') }}
+    env:
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc \
+            /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
+      - name: Instalar Nix 2.36.0 oficial
+        run: |
+          set -euo pipefail
+          sudo mkdir -p /nix
+          sudo chown "$(id -u):$(id -g)" /nix
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/nix.tar.xz" \
+            https://releases.nixos.org/nix/nix-2.36.0/nix-2.36.0-x86_64-linux.tar.xz
+          tar -xf "$RUNNER_TEMP/nix.tar.xz" -C /nix --strip-components=1
+          NIX_BIN=$(ls -d /nix/store/*-nix-2.36.0/bin | head -1)
+          echo "$NIX_BIN" >> "$GITHUB_PATH"
+          "$NIX_BIN/nix" --version
+
+      - name: Prefijo Termux falso y patchelf 0.19.3 fijado por sha256
+        run: |
+          set -euo pipefail
+          sudo mkdir -p "$PREFIX/bin" "$PREFIX/nix/store" "$PREFIX/host-tools"
+          sudo chown -R "$(id -u):$(id -g)" /data/data
+          for tool in bash sh python3 mkdir cp rm mv find head printf \
+                      cat sed grep tar xz gzip env ls chmod touch mktemp \
+                      sha256sum readlink dirname basename sort comm awk stat date; do
+            src=$(type -P "$tool" || true)
+            [ -n "$src" ] && ln -sf "$src" "$PREFIX/bin/$tool"
+          done
+          PATCHELF_VERSION=0.19.3
+          PATCHELF_ARTIFACT_SHA256=38861b171079e440b25ac86483284f690d0ee7921dba98b0c8fe04a9b0a11667
+          PATCHELF_BINARY_SHA256=3acab15a88e5150b394a051fa573a0bc4faf354decfa8710c901bfa1a051ed56
+          PATCHELF_PREFIX="$PREFIX/host-tools/patchelf-$PATCHELF_VERSION"
+          PATCHELF_TARBALL="$RUNNER_TEMP/patchelf-$PATCHELF_VERSION-x86_64.tar.gz"
+          curl -fsSL --retry 3 -o "$PATCHELF_TARBALL" \
+            "https://github.com/NixOS/patchelf/releases/download/$PATCHELF_VERSION/patchelf-$PATCHELF_VERSION-x86_64.tar.gz"
+          echo "$PATCHELF_ARTIFACT_SHA256  $PATCHELF_TARBALL" | sha256sum -c -
+          PATCHELF_SRC="$RUNNER_TEMP/patchelf-bin-$PATCHELF_VERSION"
+          rm -rf "$PATCHELF_SRC" "$PATCHELF_PREFIX"
+          mkdir -p "$PATCHELF_SRC" "$PATCHELF_PREFIX"
+          tar -xzf "$PATCHELF_TARBALL" -C "$PATCHELF_SRC"
+          cp -a "$PATCHELF_SRC/." "$PATCHELF_PREFIX/"
+          PATCHELF_HOST="$PATCHELF_PREFIX/bin/patchelf"
+          test "$(sha256sum "$PATCHELF_HOST" | awk '{print $1}')" = "$PATCHELF_BINARY_SHA256"
+          test "$("$PATCHELF_HOST" --version)" = "patchelf $PATCHELF_VERSION"
+          echo "PATCHELF_HOST=$PATCHELF_HOST" >> "$GITHUB_ENV"
+          echo "PATCHELF_ARTIFACT_SHA256=$PATCHELF_ARTIFACT_SHA256" >> "$GITHUB_ENV"
+          echo "PATCHELF_BINARY_SHA256=$PATCHELF_BINARY_SHA256" >> "$GITHUB_ENV"
+          "$PREFIX/bin/bash" --version | head -1
+          "$PREFIX/bin/python3" --version
+          "$PATCHELF_HOST" --version
+          sha256sum "$PATCHELF_HOST"
+
+      - name: Store lógico de Termux y nix.conf con cache publicada firmada
+        run: |
+          set -euo pipefail
+          sudo chown -R "$(id -u):$(id -g)" /data/data
+          mkdir -p "$RUNNER_TEMP/nix-state" "$RUNNER_TEMP/nix-log" \
+            "$RUNNER_TEMP/nix-conf"
+          PAGES_URL="https://$(echo "$GITHUB_REPOSITORY" | cut -d/ -f1 | tr 'A-Z' 'a-z').github.io/$(echo "$GITHUB_REPOSITORY" | cut -d/ -f2)"
+          cat > "$RUNNER_TEMP/nix-conf/nix.conf" <<EOF
+          experimental-features = nix-command flakes
+          build-users-group =
+          sandbox = false
+          allow-symlinked-store = true
+          auto-optimise-store = false
+          system = ${ARCH}-android
+          substituters = ${PAGES_URL}/cache/${ARCH}
+          trusted-public-keys = $(cat keys/cache-public.key)
+          require-sigs = true
+          http-connections = 4
+          max-substitution-jobs = 4
+          connect-timeout = 10
+          stalled-download-timeout = 60
+          filetransfer-retry-attempts = 3
+          ssl-cert-file = /etc/ssl/certs/ca-certificates.crt
+          EOF
+          {
+            echo "NIX_STORE_DIR=$PREFIX/nix/store"
+            echo "NIX_STATE_DIR=$RUNNER_TEMP/nix-state"
+            echo "NIX_LOG_DIR=$RUNNER_TEMP/nix-log"
+            echo "NIX_CONF_DIR=$RUNNER_TEMP/nix-conf"
+          } >> "$GITHUB_ENV"
+          export NIX_STORE_DIR="$PREFIX/nix/store"
+          export NIX_STATE_DIR="$RUNNER_TEMP/nix-state"
+          export NIX_LOG_DIR="$RUNNER_TEMP/nix-log"
+          export NIX_CONF_DIR="$RUNNER_TEMP/nix-conf"
+          nix-store --init
+
+      - name: Generar receta candidata privada v2 y flake coherente
+        run: |
+          set -euo pipefail
+          # La receta pública s2/packages.json NO se modifica: se deriva una
+          # copia candidata sin bindings/verified-s2 v1.
+          python3 ci/s2-candidate-v2-recipe.py \
+            --recipe s2/packages.json \
+            --out "$RUNNER_TEMP/s2-candidate-v2-recipe.json"
+          PAGES_URL="https://$(echo "$GITHUB_REPOSITORY" | cut -d/ -f1 | tr 'A-Z' 'a-z').github.io/$(echo "$GITHUB_REPOSITORY" | cut -d/ -f2)"
+          base="$PAGES_URL/cache/$ARCH"
+          for f in snapshot.json termux-flake.tar.gz catalog.tsv; do
+            curl -fsSL --retry 3 -o "$RUNNER_TEMP/base-$f" "$base/$f"
+            curl -fsSL --retry 3 -o "$RUNNER_TEMP/base-$f.sig" "$base/$f.sig"
+            openssl pkeyutl -verify -pubin -inkey keys/catalog-metadata.pub.pem \
+              -rawin -in "$RUNNER_TEMP/base-$f" \
+              -sigfile "$RUNNER_TEMP/base-$f.sig" >/dev/null
+          done
+          python3 - "$RUNNER_TEMP/base-snapshot.json" "$ARCH" \
+            "$RUNNER_TEMP/base-termux-flake.tar.gz" \
+            "$RUNNER_TEMP/base-catalog.tsv" <<'PY'
+          import hashlib, json, sys
+          from pathlib import Path
+          snap_path, arch, flake, cat = sys.argv[1:5]
+          snap = json.load(open(snap_path))
+          if snap.get("schema") != 1 or snap.get("arch") != arch:
+              raise SystemExit("snapshot publicado inesperado")
+          comps = snap.get("components") or {}
+          for path, name in ((flake, "termux-flake.tar.gz"),
+                             (cat, "catalog.tsv")):
+              meta = comps.get(name) or {}
+              p = Path(path)
+              if hashlib.sha256(p.read_bytes()).hexdigest() != meta.get("sha256"):
+                  raise SystemExit(f"sha256 base de {name} no coincide con snapshot")
+              if "size" in meta and int(meta["size"]) != p.stat().st_size:
+                  raise SystemExit(f"tamaño base de {name} no coincide con snapshot")
+          print(f"generación base firmada verificada: {snap.get('snapshot')} arch={arch}")
+          PY
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/Packages-$ARCH" \
+            "https://packages-cf.termux.dev/apt/termux-main/dists/stable/main/binary-$ARCH/Packages"
+          bash scripts/verify-termux-index.sh "$ARCH" "$RUNNER_TEMP/Packages-$ARCH" \
+            "$RUNNER_TEMP/verify-index-$ARCH" >/dev/null
+          mkdir -p "$RUNNER_TEMP/catalog-meta-$ARCH"
+          python3 scripts/termux-apt-to-nix.py \
+            --index "$RUNNER_TEMP/Packages-$ARCH" --arch "$ARCH" --all \
+            --out-dir "$RUNNER_TEMP/catalog-meta-$ARCH" >/dev/null
+          # Entrada congelada coherente con el flake base publicado: catálogo
+          # canónico derivado del flake e índice vivo filtrado a ese inventario
+          # (sin filas fantasma del catalog.tsv antiguo ni altas no publicadas).
+          rm -rf "$RUNNER_TEMP/base-flake-$ARCH"
+          python3 ci/prepare-frozen-catalog.py \
+            --base-flake-tar "$RUNNER_TEMP/base-termux-flake.tar.gz" \
+            --packages-json "$RUNNER_TEMP/catalog-meta-$ARCH/packages.json" \
+            --out-catalog "$RUNNER_TEMP/base-catalog-frozen.tsv" \
+            --out-packages "$RUNNER_TEMP/catalog-meta-$ARCH/packages.json" \
+            --work-dir "$RUNNER_TEMP/base-flake-$ARCH"
+          python3 scripts/gen-flake.py \
+            --packages-json "$RUNNER_TEMP/catalog-meta-$ARCH/packages.json" \
+            --catalog-tsv "$RUNNER_TEMP/base-catalog-frozen.tsv" \
+            --reuse-flake-tar "$RUNNER_TEMP/base-termux-flake.tar.gz" \
+            --s2-packages "$RUNNER_TEMP/s2-candidate-v2-recipe.json" \
+            --candidate-adapter-v2 \
+            --arch "$ARCH" \
+            --out-dir "$RUNNER_TEMP/termux-flake-$ARCH" \
+            --generated "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --report "$RUNNER_TEMP/s2-flake-report-$ARCH.json"
+          python3 - "$RUNNER_TEMP/termux-flake-$ARCH/s2-packages.json" \
+            "$RUNNER_TEMP/s2-flake-report-$ARCH.json" \
+            "$RUNNER_TEMP/s2-candidate-v2-recipe.json" <<'PY'
+          import hashlib, json, sys
+          s2 = json.load(open(sys.argv[1]))
+          report = json.load(open(sys.argv[2]))
+          recipe = json.load(open(sys.argv[3]))
+          if report.get("skipped"):
+              raise SystemExit(f"catálogo S1 incompleto: skipped={report['skipped']}")
+          if (report.get("s2") or {}).get("skipped"):
+              raise SystemExit(f"receta S2 candidata omitió paquetes: {report['s2']}")
+          if len(s2.get("packages") or {}) != len(recipe.get("packages") or {}):
+              raise SystemExit("el flake no expuso todos los paquetes S2 de la receta")
+          if s2.get("adapterVersion") != 2 or s2.get("candidateOnly") is not True:
+              raise SystemExit("s2-packages.json no es candidato v2")
+          if s2.get("privateOnly") is not True or s2.get("published") is not False:
+              raise SystemExit("s2-packages.json candidato no es privado/no publicado")
+          actual = hashlib.sha256(
+              open("scripts/s2-adapt-v2.py", "rb").read()).hexdigest()
+          script = (s2.get("scripts") or {}).get("s2-adapt-v2.py") or {}
+          if script.get("sha256") != actual:
+              raise SystemExit("scriptSha256 de s2-adapt-v2 no coincide con el checkout")
+          if "s2-adapt.py" in (s2.get("scripts") or {}):
+              raise SystemExit("candidato v2 no debe incluir adaptador v1")
+          for attr in sorted(s2["packages"]):
+              p = s2["packages"][attr]
+              print(f"S2 v2 {attr}: out={p['outPath']} autonomy={p['meta']['autonomy']}")
+          print(f"adapterVersion={s2['adapterVersion']} candidateOnly={s2['candidateOnly']} adaptV2={actual}")
+          PY
+          test -s "$RUNNER_TEMP/termux-flake-$ARCH/s2-packages.json"
+
+      - name: Construir derivaciones S2 v2, verificar referencias y reproducibilidad
+        env:
+          S2_PACKAGES_INPUT: ${{ inputs.packages || '' }}
+        run: |
+          set -euo pipefail
+          flake="$RUNNER_TEMP/termux-flake-$ARCH"
+          python3 - "$flake/s2-packages.json" "$PATCHELF_HOST" \
+            "$PATCHELF_ARTIFACT_SHA256" "$PATCHELF_BINARY_SHA256" <<'PY'
+          import hashlib, json, sys
+          data = json.load(open(sys.argv[1]))
+          host, artifact_sha, binary_sha = sys.argv[2], sys.argv[3], sys.argv[4]
+          pin = (data.get("hostTools") or {}).get("patchelf") or {}
+          if pin.get("path") != host:
+              raise SystemExit(f"hostTools.patchelf.path {pin.get('path')!r} != {host!r}")
+          if pin.get("artifactSha256") != artifact_sha:
+              raise SystemExit("hostTools.patchelf.artifactSha256 no coincide con el runner")
+          if pin.get("binarySha256") != binary_sha:
+              raise SystemExit("hostTools.patchelf.binarySha256 no coincide con el runner")
+          actual = hashlib.sha256(open(host, "rb").read()).hexdigest()
+          if actual != binary_sha:
+              raise SystemExit(f"sha256 real de patchelf {actual} != {binary_sha}")
+          print(f"hostTool patchelf fijado: {pin.get('version')} binary={binary_sha}")
+          PY
+          mapfile -t attrs < <(python3 - "$flake/s2-packages.json" \
+              "${S2_PACKAGES_INPUT:-}" <<'PY'
+          import json, sys
+          data = json.load(open(sys.argv[1]))
+          pkgs = data.get("packages") or {}
+          requested = sys.argv[2].split()
+          if not pkgs:
+              raise SystemExit("s2-packages.json sin paquetes S2")
+          if requested:
+              chosen = []
+              for token in requested:
+                  hits = [a for a, p in sorted(pkgs.items())
+                          if token in (a, p.get("origin"), p.get("recipe"))]
+                  if not hits:
+                      raise SystemExit(f"paquete S2 desconocido: {token}")
+                  for h in hits:
+                      if h not in chosen:
+                          chosen.append(h)
+              attrs = chosen
+          else:
+              attrs = sorted(pkgs)
+          print("\n".join(attrs))
+          PY
+          )
+          [ "${#attrs[@]}" -gt 0 ] || { echo "sin atributos S2 que construir" >&2; exit 1; }
+          pkg_field_for() { # attr field
+            python3 - "$flake/s2-packages.json" "$1" "$2" <<'PY'
+          import json, sys
+          data = json.load(open(sys.argv[1]))
+          pkg = (data.get("packages") or {})[sys.argv[2]]
+          print(pkg.get(sys.argv[3], "") or "")
+          PY
+          }
+          expected_class_for() { # attr
+            local cls
+            cls=$(pkg_field_for "$1" expectedClass) || return 1
+            [ -n "$cls" ] || cls=autonomous
+            printf '%s\n' "$cls"
+          }
+          expected_out_for() { # attr
+            python3 - "$flake/s2-packages.json" "$1" <<'PY'
+          import json, sys
+          data = json.load(open(sys.argv[1]))
+          print(data["packages"][sys.argv[2]]["outPath"])
+          PY
+          }
+          pre_realize_s1_for() { # attr state_dir log_dir
+            local attr=$1 state_dir=$2 log_dir=$3 s1attr
+            while IFS= read -r s1attr; do
+              [ -n "$s1attr" ] || continue
+              echo "== pre-realizar input S1 $s1attr para $attr"
+              NIX_STATE_DIR="$state_dir" NIX_LOG_DIR="$log_dir" \
+                NIX_CONF_DIR="$NIX_CONF_DIR" \
+                timeout 1200 nix build --no-link --print-out-paths \
+                  "path:$flake#$s1attr" >/dev/null
+            done < <(python3 - "$flake/s2-packages.json" "$attr" <<'PY'
+          import json, sys
+          data = json.load(open(sys.argv[1]))
+          pkg = data["packages"][sys.argv[2]]
+          for a in pkg.get("inputDrvAttrs") or []:
+              print(a)
+          PY
+            )
+          }
+          reports="$RUNNER_TEMP/s2-verify-$ARCH"
+          rm -rf "$reports" && mkdir -p "$reports"
+          for attr in "${attrs[@]}"; do
+            echo "== construir $attr (build 1, adaptador v2)"
+            pre_realize_s1_for "$attr" "$NIX_STATE_DIR" "$NIX_LOG_DIR"
+            expected_out=$(expected_out_for "$attr")
+            if [ -e "$expected_out" ]; then
+              echo "ERROR: outPath S2 $expected_out ya existía antes del build 1" >&2
+              exit 1
+            fi
+            out=$(timeout 1800 nix build --no-link --print-out-paths \
+              --option substitute false --option substituters '' \
+              "path:$flake#$attr")
+            [ "$out" = "$expected_out" ] || {
+              echo "ERROR: outPath inesperado en build 1: $out != $expected_out" >&2; exit 1; }
+            drv=$(timeout 300 nix eval --raw \
+              "path:$flake#packages.$ARCH-android.$attr.drvPath")
+            expected_class=$(expected_class_for "$attr")
+            python3 scripts/s2-verify.py \
+              --s2-packages-json "$flake/s2-packages.json" \
+              --attr "$attr" \
+              --out-path "$out" \
+              --drv-path "$drv" \
+              --prefix "$PREFIX" \
+              --classify-script scripts/classify-autonomy.py \
+              --require-class "$expected_class" \
+              --require-adapter-version 2 \
+              --report-out "$reports/$attr.json"
+          done
+          # Segunda construcción independiente en store lógico limpio.
+          reports_repro="$RUNNER_TEMP/s2-verify-repro-$ARCH"
+          rm -rf "$reports_repro" && mkdir -p "$reports_repro"
+          store_first="$PREFIX/nix/store-run1"
+          rm -rf "$store_first"
+          mv "$PREFIX/nix/store" "$store_first"
+          mkdir -p "$PREFIX/nix/store" "$RUNNER_TEMP/nix-state-repro" \
+            "$RUNNER_TEMP/nix-log-repro"
+          NIX_STATE_DIR="$RUNNER_TEMP/nix-state-repro" \
+            NIX_LOG_DIR="$RUNNER_TEMP/nix-log-repro" nix-store --init
+          for attr in "${attrs[@]}"; do
+            echo "== construir $attr (build 2 limpio, adaptador v2)"
+            pre_realize_s1_for "$attr" "$RUNNER_TEMP/nix-state-repro" \
+              "$RUNNER_TEMP/nix-log-repro"
+            expected_out2=$(expected_out_for "$attr")
+            if [ -e "$expected_out2" ]; then
+              echo "ERROR: outPath S2 $expected_out2 ya existía antes del build 2" >&2
+              exit 1
+            fi
+            out2=$(NIX_STATE_DIR="$RUNNER_TEMP/nix-state-repro" \
+              NIX_LOG_DIR="$RUNNER_TEMP/nix-log-repro" \
+              timeout 1800 nix build --no-link --print-out-paths \
+              --option substitute false --option substituters '' \
+              "path:$flake#$attr")
+            [ "$out2" = "$expected_out2" ] || {
+              echo "ERROR: outPath inesperado en build 2: $out2 != $expected_out2" >&2; exit 1; }
+            drv2=$(NIX_STATE_DIR="$RUNNER_TEMP/nix-state-repro" \
+              NIX_LOG_DIR="$RUNNER_TEMP/nix-log-repro" \
+              timeout 300 nix eval --raw \
+              "path:$flake#packages.$ARCH-android.$attr.drvPath")
+            expected_class=$(expected_class_for "$attr")
+            NIX_STATE_DIR="$RUNNER_TEMP/nix-state-repro" \
+              NIX_LOG_DIR="$RUNNER_TEMP/nix-log-repro" \
+              python3 scripts/s2-verify.py \
+                --s2-packages-json "$flake/s2-packages.json" \
+                --attr "$attr" \
+                --out-path "$out2" \
+                --drv-path "$drv2" \
+                --prefix "$PREFIX" \
+                --classify-script scripts/classify-autonomy.py \
+                --require-class "$expected_class" \
+                --require-adapter-version 2 \
+                --report-out "$reports_repro/$attr.json"
+          done
+          python3 - "$reports" "$reports_repro" \
+            "$RUNNER_TEMP/s2-reproducibility-$ARCH.json" "$ARCH" <<'PY'
+          import json, sys
+          from pathlib import Path
+          first_dir, second_dir, out_file, arch = sys.argv[1:5]
+          first = {p.stem: json.loads(p.read_text())
+                   for p in sorted(Path(first_dir).glob("*.json"))}
+          second = {p.stem: json.loads(p.read_text())
+                    for p in sorted(Path(second_dir).glob("*.json"))}
+          if sorted(first) != sorted(second) or not first:
+              raise SystemExit("builds reproducibles con attrs distintos o vacíos")
+          fields = ("outPath", "drvPath", "narHash", "class", "references",
+                    "recipeHash", "transformHash", "scriptSha256", "hostTools")
+          for attr in sorted(first):
+              diffs = [f for f in fields
+                       if first[attr].get(f) != second[attr].get(f)]
+              if diffs:
+                  raise SystemExit(f"reproducibilidad falló en {attr}: difieren {diffs}")
+          doc = {
+              "schema": 1, "mode": "s2-candidate-v2-reproducibility",
+              "arch": arch, "builds": 2, "independent": True,
+              "freshStoreAndState": True,
+              "s1PreRealizedInEachCleanStore": True,
+              "s2SubstituteDisabled": True,
+              "s2BuilderExecutedInBothBuilds": True,
+              "preExistingOutPathChecked": True,
+              "adapterVersion": 2, "ok": True,
+              "packages": sorted(first),
+          }
+          Path(out_file).write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n")
+          print(json.dumps({"reproducible": True, "arch": arch,
+                            "packages": len(first)}, sort_keys=True))
+          PY
+          python3 scripts/s2-candidate-v2-bindings.py build \
+            --reports-dir "$reports" \
+            --s2-packages-json "$flake/s2-packages.json" \
+            --repo-root "$GITHUB_WORKSPACE" \
+            --arch "$ARCH" \
+            --commit "$GITHUB_SHA" \
+            --run-id "$GITHUB_RUN_ID" \
+            --date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --out "$RUNNER_TEMP/s2-candidate-v2-bindings-$ARCH.json"
+          python3 - "$RUNNER_TEMP/s2-candidate-v2-report-$ARCH.json" \
+            "$RUNNER_TEMP/s2-candidate-v2-bindings-$ARCH.json" \
+            "$RUNNER_TEMP/s2-reproducibility-$ARCH.json" \
+            "$RUNNER_TEMP/s2-flake-report-$ARCH.json" "$ARCH" \
+            "$GITHUB_SHA" "$GITHUB_RUN_ID" \
+            "$flake/termuxpkgs.sha256" <<'PY'
+          import json, sys
+          from pathlib import Path
+          out, bindings, repro, flake_report, arch, commit, run_id, tp = sys.argv[1:9]
+          b = json.load(open(bindings))
+          r = json.load(open(repro))
+          fr = json.load(open(flake_report))
+          doc = {
+              "schema": 1, "mode": "s2-candidate-v2",
+              "arch": arch, "commit": commit, "runId": run_id,
+              "adapterVersion": b["adapterVersion"],
+              "adapterScript": b["adapterScript"],
+              "candidateAdapterSha256": b["candidateAdapterSha256"],
+              "publicAdapterV1Sha256": b["publicAdapterV1Sha256"],
+              "publicRecipeSha256": b["publicRecipeSha256"],
+              "publicBindingsModified": False,
+              "privateOnly": True, "published": False,
+              "notStable": True, "stableRelease": False,
+              "termuxpkgsSha256": Path(tp).read_text().strip(),
+              "flake": {"packages": fr.get("packages"),
+                        "s2Packages": (fr.get("s2") or {}).get("packages"),
+                        "s2Skipped": (fr.get("s2") or {}).get("skipped"),
+                        "s2Autonomy": (fr.get("s2") or {}).get("autonomy")},
+              "reproducibility": r,
+              "packages": sorted(b["packages"]),
+          }
+          Path(out).write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n")
+          print(json.dumps(doc, indent=2, sort_keys=True))
+          PY
+
+      - name: Exportar NARs privados S2 v2 (sin publicar)
+        run: |
+          set -euo pipefail
+          # Transporte privado de los artefactos construidos para cualificación
+          # física en dispositivo. No toca cache/bindings públicos ni publica.
+          flake="$RUNNER_TEMP/termux-flake-$ARCH"
+          outdir="$RUNNER_TEMP/s2-candidate-v2-nars-$ARCH"
+          rm -rf "$outdir" && mkdir -p "$outdir"
+          mapfile -t outs < <(python3 - "$flake/s2-packages.json" <<'PY'
+          import json, os, sys
+          data = json.load(open(sys.argv[1]))
+          for attr in sorted(data.get("packages") or {}):
+              out = data["packages"][attr]["outPath"]
+              if os.path.exists(out):
+                  print(out)
+          PY
+          )
+          [ "${#outs[@]}" -gt 0 ] || {
+            echo "sin outPaths S2 v2 construidos para exportar" >&2; exit 1; }
+          mapfile -t closure < <(
+            nix-store --query --requisites "${outs[@]}" | LC_ALL=C sort -u
+          )
+          nix-store --export "${closure[@]}" \
+            > "$outdir/s2-candidate-v2-nars-$ARCH.export"
+          (cd "$outdir" && sha256sum "s2-candidate-v2-nars-$ARCH.export" \
+            > SHA256SUMS)
+          python3 - "$flake/s2-packages.json" "$outdir/packages-$ARCH.json" <<'PY'
+          import json, os, sys
+          data = json.load(open(sys.argv[1]))
+          pkgs = {}
+          for attr, entry in sorted((data.get("packages") or {}).items()):
+              out = entry.get("outPath")
+              if out and os.path.exists(out):
+                  pkgs[attr] = {
+                      "attr": attr,
+                      "outPath": out,
+                      "narHash": entry.get("narHash"),
+                      "drvPath": entry.get("drvPath"),
+                  }
+          if not pkgs:
+              raise SystemExit("sin paquetes S2 v2 para índice de exportación")
+          json.dump({
+              "schema": 1,
+              "kind": "termux-nix-private-s2-candidate-nars",
+              "arch": os.environ.get("ARCH", ""),
+              "privateOnly": True,
+              "published": False,
+              "packages": pkgs,
+          }, open(sys.argv[2], "w"), indent=2, sort_keys=True)
+          print(f"NARs privados exportados: {len(pkgs)} paquetes")
+          PY
+          ls -lh "$outdir"
+
+      - name: Firmar bindings candidatos privados v2 y verificar
+        env:
+          METADATA_SECRET_KEY: ${{ secrets.TERMUX_CATALOG_METADATA_KEY }}
+        run: |
+          set -euo pipefail
+          [ -n "${METADATA_SECRET_KEY:-}" ] \
+            || { echo "FAIL: falta el secreto TERMUX_CATALOG_METADATA_KEY" >&2; exit 1; }
+          key="$RUNNER_TEMP/prod-metadata.key"
+          printf '%s\n' "$METADATA_SECRET_KEY" > "$key"
+          chmod 600 "$key"
+          got=$(openssl pkey -in "$key" -pubout 2>/dev/null \
+            | openssl pkey -pubin -outform DER 2>/dev/null | sha256sum | cut -d' ' -f1)
+          want=$(openssl pkey -pubin -in keys/catalog-metadata.pub.pem \
+            -outform DER 2>/dev/null | sha256sum | cut -d' ' -f1)
+          [ -n "$got" ] && [ "$got" = "$want" ] \
+            || { echo "FAIL: la clave de metadatos no coincide con la pública" >&2; exit 1; }
+          bindings="$RUNNER_TEMP/s2-candidate-v2-bindings-$ARCH.json"
+          bash scripts/sign-metadata.sh "$key" "$bindings"
+          openssl pkeyutl -verify -pubin -inkey keys/catalog-metadata.pub.pem \
+            -rawin -in "$bindings" -sigfile "$bindings.sig" >/dev/null
+          python3 scripts/s2-candidate-v2-bindings.py verify \
+            --bindings "$bindings" --sig "$bindings.sig" \
+            --pubkey keys/catalog-metadata.pub.pem \
+            --repo-root "$GITHUB_WORKSPACE" \
+            --reports-dir "$RUNNER_TEMP/s2-verify-$ARCH" \
+            --arch "$ARCH" --commit "$GITHUB_SHA"
+          echo "bindings candidatos v2 firmados y verificados (privados, no publicados)"
+
+      - name: Verificar contrato de promoción S2 v2 sin publicar
+        run: |
+          set -euo pipefail
+          # Dry-run del contrato de promoción futura: sin evidencia nativa
+          # Android cualificada NO es promotionReady y nunca publica.
+          python3 - "$RUNNER_TEMP/s2-native-evidence-$ARCH.json" "$ARCH" \
+            "$GITHUB_SHA" "$RUNNER_TEMP/s2-candidate-v2-bindings-$ARCH.json" <<'PY'
+          import json, sys
+          out, arch, sha, bindings = sys.argv[1:]
+          doc = json.load(open(bindings, encoding="utf-8"))
+          json.dump({
+              "schema": 1,
+              "kind": "termux-nix-s2-native-evidence",
+              "sourceCommit": sha,
+              "adapterVersion": 2,
+              "adapterSha256": doc["candidateAdapterSha256"],
+              "arch": arch,
+              "environment": "android-emulator-4k",
+              "actualExecution": False,
+              "status": "unavailable",
+              "claims16k": False,
+              "packages": sorted(doc.get("packages") or {}),
+          }, open(out, "w"), indent=2, sort_keys=True)
+          PY
+          adapter_sha=$(python3 - "$RUNNER_TEMP/s2-candidate-v2-bindings-$ARCH.json" <<'PY'
+          import json, sys
+          print(json.load(open(sys.argv[1]))["candidateAdapterSha256"])
+          PY
+          )
+          set +e
+          python3 scripts/release-policy.py s2-v2-promotion \
+            --bindings "$RUNNER_TEMP/s2-candidate-v2-bindings-$ARCH.json" \
+            --sig "$RUNNER_TEMP/s2-candidate-v2-bindings-$ARCH.json.sig" \
+            --pubkey keys/catalog-metadata.pub.pem \
+            --repro "$RUNNER_TEMP/s2-reproducibility-$ARCH.json" \
+            --commit "$GITHUB_SHA" --adapter-sha "$adapter_sha" \
+            --native-evidence "$RUNNER_TEMP/s2-native-evidence-$ARCH.json" \
+            --repo-root "$GITHUB_WORKSPACE" > "$RUNNER_TEMP/s2-promotion-contract-$ARCH.json"
+          rc=$?
+          set -e
+          [ "$rc" -eq 2 ] || {
+            echo "FAIL: contrato S2 v2 esperaba promotionReady=false (rc=2), recibido rc=$rc" >&2; exit 1; }
+          python3 - "$RUNNER_TEMP/s2-promotion-contract-$ARCH.json" "$RUNNER_TEMP/s2-native-evidence-$ARCH.json" <<'PY'
+          import json, sys
+          doc = json.load(open(sys.argv[1]))
+          assert doc.get("promotionReady") is False, doc
+          assert doc.get("publicationPerformed") is False, doc
+          assert doc.get("publicBindingsModified") is False, doc
+          assert doc.get("state") == "constructed_private", doc
+          assert doc.get("nativeExecutionQualified") is False, doc
+          json.dump({
+              "schema": 1,
+              "kind": "termux-nix-s2-v2-promotion-contract-verification",
+              "result": doc,
+          }, open(sys.argv[1].replace("s2-promotion-contract", "s2-promotion-contract-verified"), "w"),
+              indent=2, sort_keys=True)
+          print("contrato S2 v2 verificado: no publica y permanece privado")
+          PY
+          git diff --exit-code -- s2/packages.json scripts/s2-adapt.py
+
+      - name: Subir evidencia privada S2 v2 (sin publicar)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: s2-candidate-v2-${{ matrix.arch }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/s2-candidate-v2-bindings-${{ matrix.arch }}.json
+            ${{ runner.temp }}/s2-candidate-v2-bindings-${{ matrix.arch }}.json.sig
+            ${{ runner.temp }}/s2-candidate-v2-report-${{ matrix.arch }}.json
+            ${{ runner.temp }}/s2-candidate-v2-recipe.json
+            ${{ runner.temp }}/s2-reproducibility-${{ matrix.arch }}.json
+            ${{ runner.temp }}/s2-promotion-contract-${{ matrix.arch }}.json
+            ${{ runner.temp }}/s2-promotion-contract-verified-${{ matrix.arch }}.json
+            ${{ runner.temp }}/s2-native-evidence-${{ matrix.arch }}.json
+            ${{ runner.temp }}/s2-flake-report-${{ matrix.arch }}.json
+            ${{ runner.temp }}/s2-verify-${{ matrix.arch }}
+            ${{ runner.temp }}/s2-verify-repro-${{ matrix.arch }}
+            ${{ runner.temp }}/termux-flake-${{ matrix.arch }}/s2-packages.json
+            ${{ runner.temp }}/termux-flake-${{ matrix.arch }}/s2-packages.tsv
+            ${{ runner.temp }}/s2-candidate-v2-nars-${{ matrix.arch }}
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Limpiar clave de metadatos
+        if: always()
+        run: rm -f "$RUNNER_TEMP/prod-metadata.key"

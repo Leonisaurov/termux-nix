@@ -1,20 +1,29 @@
 name: promote-release
 
-# Promociona un release existente a estable copiando sus assets byte a byte
-# (sin reconstruirlos ni descargarlos en la máquina del operador). Verifica
-# hashes, tamaños, firmas y que el commit de destino coincide con el origen;
-# conserva intacto el release original (p. ej. el candidato RC).
+# Promociona un candidato privado CUALIFICADO a release estable.
+#
+# Contrato (Workstream F2):
+# - CI-001: el tag de origen debe resolver exactamente al commit declarado.
+# - CI-002/CI-005: solo workflow_dispatch con publish=true explícito; nunca
+#   push/PR. La evidencia y candidate-info deben estar firmados con la clave
+#   de producción (clave pública del repo).
+# - CI-003: la evidencia de cualificación ligada al commit/digests/arch/
+#   generación/política debe evaluarse como promotion_eligible.
+# - CI-004: creación draft-first; solo se publica tras verificar todos los
+#   assets; un fallo deja un draft reanudable.
+# - CI-006: lookup de release fail-closed (auth/red/ambiguo aborta);
+#   nunca se sobrescribe un release existente.
 on:
   workflow_dispatch:
     inputs:
       source_tag:
-        description: 'Release de origen (p. ej. v0.3.0-m21-rc2)'
+        description: 'Release candidato de origen (prerelease)'
         required: true
       target_tag:
-        description: 'Tag estable de destino (p. ej. v0.3.0-m21)'
+        description: 'Tag estable de destino'
         required: true
       target_commit:
-        description: 'Commit del release de origen que debe apuntar el tag destino'
+        description: 'Commit fuente completo (40 hex) que debe apuntar el tag destino'
         required: true
       title:
         description: 'Título del release estable'
@@ -22,6 +31,16 @@ on:
       body_file:
         description: 'Ruta versionada con las notas del release'
         required: true
+      candidate_info:
+        description: 'Ruta versionada al candidate-info.json firmado del candidato'
+        required: true
+      qualification_evidence:
+        description: 'Ruta versionada a la evidencia de cualificación firmada (JSON)'
+        required: true
+      publish:
+        description: 'Autorización explícita de publicación (debe ser true)'
+        type: boolean
+        default: false
 
 concurrency:
   group: promote-release-${{ inputs.target_tag }}
@@ -32,6 +51,7 @@ permissions:
 
 jobs:
   promote:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish == true }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -42,42 +62,99 @@ jobs:
       COMMIT: ${{ inputs.target_commit }}
       TITLE: ${{ inputs.title }}
       BODY_FILE: ${{ inputs.body_file }}
+      CANDIDATE_INFO: ${{ inputs.candidate_info }}
+      QUALIFICATION_EVIDENCE: ${{ inputs.qualification_evidence }}
+
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Validar origen, destino y notas
+      - name: Autorización explícita y política de publicación
+        run: |
+          set -euo pipefail
+          [ "${{ github.event_name }}" = "workflow_dispatch" ] || {
+            echo "FAIL: solo workflow_dispatch puede publicar" >&2; exit 1; }
+          [ "${{ inputs.publish }}" = "true" ] || {
+            echo "FAIL: publish debe ser explícitamente true" >&2; exit 1; }
+          python3 scripts/release-policy.py publication-decision \
+            --event "${{ github.event_name }}" --publish "${{ inputs.publish }}" \
+            --state promotion_eligible
+
+      - name: Validar origen, destino, binding y elegibilidad
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           [ "$SOURCE" != "$TARGET" ] || { echo "FAIL: origen y destino iguales" >&2; exit 1; }
           [ -f "$BODY_FILE" ] || { echo "FAIL: no existe $BODY_FILE" >&2; exit 1; }
-          git rev-parse --verify "$COMMIT^{commit}" >/dev/null
-          if gh release view "$TARGET" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            # Permite un release destino vacío ya creado (p. ej. si el token
-            # de Actions no puede crearlo): debe ser estable, apuntar al
-            # mismo commit y no tener assets todavía.
+          [ -f "$CANDIDATE_INFO" ] && [ -f "$CANDIDATE_INFO.sig" ] || {
+            echo "FAIL: faltan candidate-info firmado o su .sig" >&2; exit 1; }
+          [ -f "$QUALIFICATION_EVIDENCE" ] && [ -f "$QUALIFICATION_EVIDENCE.sig" ] || {
+            echo "FAIL: faltan evidencia de cualificación firmada o su .sig" >&2; exit 1; }
+
+          # CI-001: tag de origen -> commit exacto (40 hex).
+          python3 scripts/release-policy.py source-binding \
+            --repo . --tag "$SOURCE" --commit "$COMMIT"
+
+          # CI-003: evidencia firmada ligada al candidato y a la política.
+          python3 scripts/release-policy.py evaluate \
+            --candidate-info "$CANDIDATE_INFO" \
+            --pubkey keys/catalog-metadata.pub.pem \
+            --evidence "$QUALIFICATION_EVIDENCE" \
+            --expected-source-commit "$COMMIT" > "$RUNNER_TEMP/policy.json"
+          python3 - "$RUNNER_TEMP/policy.json" <<'PY'
+          import json, sys
+          doc = json.load(open(sys.argv[1], encoding="utf-8"))
+          if doc.get("promotionEligible") is not True:
+              raise SystemExit(f"FAIL: candidato no elegible: {doc.get('state')}")
+          if doc.get("localDevPolicy") is not False:
+              raise SystemExit("FAIL: promoción estable no admite política local dev")
+          print(f"elegible para promoción: {doc['candidate']['commit']} arch={doc['candidate']['arch']}")
+          PY
+
+          # CI-006: lookup fail-closed del release destino.
+          set +e
+          lookup_json=$(python3 scripts/gh-release-state.py \
+            --repo "$GITHUB_REPOSITORY" --tag "$TARGET" 2>"$RUNNER_TEMP/lookup.err")
+          lookup_rc=$?
+          set -e
+          if [ "$lookup_rc" -ne 0 ]; then
+            cat "$RUNNER_TEMP/lookup.err" >&2 || true
+            echo "FAIL: lookup de $TARGET no concluyente (fail-closed)" >&2
+            exit 1
+          fi
+          target_state=$(printf '%s' "$lookup_json" | python3 -c \
+            'import json,sys; print(json.load(sys.stdin)["state"])')
+          if [ "$target_state" = "present" ]; then
             python3 - "$GITHUB_REPOSITORY" "$TARGET" "$COMMIT" <<'PY'
           import json, subprocess, sys
           repo, target, commit = sys.argv[1:]
           rel = json.loads(subprocess.check_output(
               ["gh", "api", f"repos/{repo}/releases/tags/{target}"], text=True))
-          if rel.get("prerelease") is not False or rel.get("draft") is not False:
-              raise SystemExit(f"FAIL: release destino {target} no es estable publicado")
-          if rel.get("target_commitish") != commit:
-              raise SystemExit(f"FAIL: release destino {target} apunta a {rel.get('target_commitish')}, no a {commit}")
-          if rel.get("assets"):
-              raise SystemExit(f"FAIL: release destino {target} ya tiene assets; no se sobrescribe")
-          print(f"release destino vacío verificado: {target}")
+          if rel.get("draft") is True:
+              if rel.get("tag_name") != target:
+                  raise SystemExit(f"FAIL: draft destino con tag distinto: {rel.get('tag_name')}")
+              if rel.get("target_commitish") not in (commit, target):
+                  raise SystemExit("FAIL: draft destino apunta a otro commit")
+              print(f"draft existente reanudable: {target}")
+          else:
+              if rel.get("prerelease") is not False:
+                  raise SystemExit(f"FAIL: release destino {target} no es estable")
+              if rel.get("target_commitish") != commit:
+                  raise SystemExit(f"FAIL: release destino {target} apunta a {rel.get('target_commitish')}, no a {commit}")
+              print(f"release destino existente (sin sobrescritura): {target}")
           PY
-          else
+          elif [ "$target_state" = "absent" ]; then
             if git ls-remote --exit-code --tags origin "refs/tags/$TARGET" >/dev/null 2>&1; then
               echo "FAIL: el tag destino ya existe sin release: $TARGET" >&2
               exit 1
             fi
+          else
+            echo "FAIL: estado de lookup ambiguo: $target_state" >&2
+            exit 1
           fi
+
           src_json=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$SOURCE")
           src_tag=$(printf '%s' "$src_json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"])')
           src_pre=$(printf '%s' "$src_json" | python3 -c 'import json,sys; print(str(json.load(sys.stdin)["prerelease"]).lower())')
@@ -85,18 +162,9 @@ jobs:
             echo "FAIL: tag_name del release origen ($src_tag) != $SOURCE" >&2
             exit 1
           }
-          # El commit de origen es el del tag $SOURCE. target_commitish de la
-          # API puede ser un nombre de rama (p. ej. "main") si el release se
-          # creó sin --target, aunque el tag apunte a un commit concreto.
-          git fetch --tags --force origin >/dev/null 2>&1 || true
-          src_commit=$(git rev-parse --verify "refs/tags/$SOURCE^{commit}")
-          [ "$src_commit" = "$COMMIT" ] || {
-            echo "FAIL: target_commit=$COMMIT no coincide con el commit del tag $SOURCE ($src_commit)" >&2
-            exit 1
-          }
           [ "$src_pre" = "true" ] || { echo "FAIL: $SOURCE no es prerelease" >&2; exit 1; }
 
-      - name: Descargar y verificar assets del origen
+      - name: Descargar y verificar assets firmados del origen
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -149,27 +217,144 @@ jobs:
             || { echo "FAIL: asset ausente en $SOURCE: termux-nix-bootstrap" >&2; exit 1; }
           cmp -s "$src/termux-nix-bootstrap" scripts/termux-nix-bootstrap \
             || { echo "FAIL: termux-nix-bootstrap difiere del repo" >&2; exit 1; }
-          echo "assets de $SOURCE verificados: $(find "$src" -maxdepth 1 -type f | wc -l) ficheros"
+          # Plan de assets esperados (tamaños/sha256) para inmutabilidad.
+          python3 - "$src" "$RUNNER_TEMP/expected-assets.json" "$TARGET" "$COMMIT" <<'PY'
+          import hashlib, json, sys
+          from pathlib import Path
+          src, out, tag, commit = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], sys.argv[4]
+          assets = {}
+          for p in sorted(src.iterdir()):
+              if p.is_file():
+                  data = p.read_bytes()
+                  assets[p.name] = {
+                      "sha256": hashlib.sha256(data).hexdigest(),
+                      "size": len(data)}
+          out.write_text(json.dumps(
+              {"tag": tag, "commit": commit, "assets": assets},
+              indent=2, sort_keys=True) + "\n")
+          print(f"assets de $SOURCE verificados: {len(assets)} ficheros")
+          PY
 
-      - name: Publicar release estable con assets idénticos
+      - name: Crear o reanudar draft y subir assets
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           src="$RUNNER_TEMP/source-assets"
-          if ! gh release view "$TARGET" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          plan="$RUNNER_TEMP/expected-assets.json"
+          state="$RUNNER_TEMP/release-state.json"
+          # Estado actual del release destino (fail-closed).
+          set +e
+          lookup=$(python3 scripts/gh-release-state.py \
+            --repo "$GITHUB_REPOSITORY" --tag "$TARGET" 2>"$RUNNER_TEMP/lookup2.err")
+          rc=$?
+          set -e
+          [ "$rc" -eq 0 ] || { cat "$RUNNER_TEMP/lookup2.err" >&2 || true; exit 1; }
+          st=$(printf '%s' "$lookup" | python3 -c \
+            'import json,sys; print(json.load(sys.stdin)["state"])')
+          if [ "$st" = "absent" ]; then
             gh release create "$TARGET" --repo "$GITHUB_REPOSITORY" \
-              --target "$COMMIT" --title "$TITLE" --notes-file "$BODY_FILE" \
-              --latest=true
+              --draft --target "$COMMIT" --title "$TITLE" \
+              --notes-file "$BODY_FILE" --latest=false
+          elif [ "$st" != "present" ]; then
+            echo "FAIL: lookup ambiguo ($st)" >&2; exit 1
           fi
-          mapfile -t files < <(find "$src" -maxdepth 1 -type f -printf '%p\n' | LC_ALL=C sort)
-          gh release upload "$TARGET" --repo "$GITHUB_REPOSITORY" "${files[@]}"
+          # Descargar estado actual como JSON serializado y decidir draft.
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TARGET" > "$state"
+          python3 - "$plan" "$state" "$RUNNER_TEMP/draft.json" <<'PY'
+          import json, sys
+          plan = json.load(open(sys.argv[1], encoding="utf-8"))
+          rel = json.load(open(sys.argv[2], encoding="utf-8"))
+          if rel.get("draft") is False:
+              # Release ya publicado: solo se permite si es idéntico (inmutable).
+              json.dump({"tag": plan["tag"], "commit": plan["commit"],
+                         "assets": plan["assets"]},
+                        open(sys.argv[3], "w"))
+              print("published")
+          else:
+              json.dump({"tag": plan["tag"], "commit": plan["commit"],
+                         "required_assets": sorted(plan["assets"].keys())},
+                        open(sys.argv[3], "w"))
+              print("draft")
+          PY
+          # Si ya está publicado y es idéntico, no se toca nada.
+          if python3 - "$state" <<'PY'
+          import json, sys
+          rel = json.load(open(sys.argv[1], encoding="utf-8"))
+          raise SystemExit(0 if rel.get("draft") is False else 1)
+          PY
+          then
+            python3 scripts/release-policy.py immutability \
+              --expected "$plan" --actual "$state"
+            echo "release publicado idéntico ya verificado; no se reescribe"
+            exit 0
+          fi
+          # Draft: reanudar subiendo solo assets ausentes.
+          mapfile -t todo < <(python3 - "$plan" "$state" <<'PY'
+          import json, sys
+          plan = json.load(open(sys.argv[1], encoding="utf-8"))
+          rel = json.load(open(sys.argv[2], encoding="utf-8"))
+          present = {a.get("name") for a in (rel.get("assets") or [])}
+          for name, meta in sorted(plan["assets"].items()):
+              if name not in present:
+                  print(name)
+          PY
+          )
+          if [ ${#todo[@]} -gt 0 ]; then
+            files=()
+            for name in "${todo[@]}"; do files+=("$src/$name"); done
+            gh release upload "$TARGET" --repo "$GITHUB_REPOSITORY" "${files[@]}"
+          fi
+          # Verificar draft completo (tamaño/digest) antes de finalizar.
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TARGET" > "$RUNNER_TEMP/draft-after.json"
+          python3 - "$plan" "$RUNNER_TEMP/draft-after.json" <<'PY'
+          import json, sys
+          plan = json.load(open(sys.argv[1], encoding="utf-8"))
+          rel = json.load(open(sys.argv[2], encoding="utf-8"))
+          if rel.get("draft") is not True:
+              raise SystemExit("FAIL: release destino no está en draft")
+          assets = {a.get("name"): a for a in (rel.get("assets") or [])}
+          missing = sorted(set(plan["assets"]) - set(assets))
+          if missing:
+              raise SystemExit(f"FAIL: draft incompleto; faltan {missing}")
+          for name, meta in plan["assets"].items():
+              a = assets[name]
+              if a.get("size") != meta["size"]:
+                  raise SystemExit(f"FAIL: tamaño draft distinto para {name}")
+              digest = a.get("digest")
+              if digest and digest != f"sha256:{meta['sha256']}":
+                  raise SystemExit(f"FAIL: digest draft distinto para {name}")
+          print(f"draft verificado: {len(plan['assets'])} assets")
+          PY
 
-      - name: Verificar release estable publicado
+      - name: Finalizar y verificar release estable
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          # Publicar solo tras draft completo verificado.
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TARGET" > "$RUNNER_TEMP/pre-final.json"
+          if python3 - "$RUNNER_TEMP/pre-final.json" <<'PY'
+          import json, sys
+          rel = json.load(open(sys.argv[1], encoding="utf-8"))
+          raise SystemExit(0 if rel.get("draft") is True else 1)
+          PY
+          then
+            # draft-state exige plan completo y draft con todos los assets.
+            python3 - "$RUNNER_TEMP/expected-assets.json" \
+              "$RUNNER_TEMP/draft-plan.json" <<'PY'
+          import json, sys
+          plan = json.load(open(sys.argv[1], encoding="utf-8"))
+          plan["required_assets"] = sorted(plan["assets"])
+          json.dump(plan, open(sys.argv[2], "w"))
+          PY
+            python3 scripts/release-policy.py draft-state \
+              --plan "$RUNNER_TEMP/draft-plan.json" \
+              --release "$RUNNER_TEMP/pre-final.json" >/dev/null
+            gh release edit "$TARGET" --repo "$GITHUB_REPOSITORY" \
+              --draft=false --prerelease=false --latest=true \
+              --title "$TITLE" --notes-file "$BODY_FILE"
+          fi
           python3 - "$GITHUB_REPOSITORY" "$SOURCE" "$TARGET" <<'PY'
           import json, os, subprocess, sys
           repo, source, target = sys.argv[1:]

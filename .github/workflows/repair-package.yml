@@ -17,9 +17,9 @@ on:
         options: [both, x86_64, aarch64]
         default: both
       publish:
-        description: 'Firmar y publicar la reparación en la cache/release'
+        description: 'Firmar y publicar la reparación en la cache/release (solo dispatch explícito)'
         type: boolean
-        default: true
+        default: false
 
 concurrency:
   group: repair-package-${{ github.ref }}
@@ -159,6 +159,23 @@ jobs:
           python3 scripts/termux-apt-to-nix.py \
             --index "$RUNNER_TEMP/Packages-$ARCH" --arch "$ARCH" --all \
             --out-dir "$RUNNER_TEMP/catalog-meta-$ARCH" >/dev/null
+          # La generación publicada es un snapshot firmado inmutable: se
+          # verifica su firma y la pertenencia de flake/catalog al snapshot
+          # antes de reutilizarla como respaldo congelado.
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/snapshot-$ARCH.json" \
+            "$PAGES_URL/cache/$ARCH/snapshot.json"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/snapshot-$ARCH.json.sig" \
+            "$PAGES_URL/cache/$ARCH/snapshot.json.sig"
+          openssl pkeyutl -verify -pubin -inkey keys/catalog-metadata.pub.pem -rawin \
+            -in "$RUNNER_TEMP/snapshot-$ARCH.json" \
+            -sigfile "$RUNNER_TEMP/snapshot-$ARCH.json.sig" >/dev/null
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/base-flake-$ARCH.tar.gz" \
+            "$PAGES_URL/cache/$ARCH/termux-flake.tar.gz"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/base-flake-$ARCH.tar.gz.sig" \
+            "$PAGES_URL/cache/$ARCH/termux-flake.tar.gz.sig"
+          openssl pkeyutl -verify -pubin -inkey keys/catalog-metadata.pub.pem -rawin \
+            -in "$RUNNER_TEMP/base-flake-$ARCH.tar.gz" \
+            -sigfile "$RUNNER_TEMP/base-flake-$ARCH.tar.gz.sig" >/dev/null
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/catalog-$ARCH.tsv" \
             "$PAGES_URL/cache/$ARCH/catalog.tsv"
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/catalog-$ARCH.tsv.sig" \
@@ -166,16 +183,56 @@ jobs:
           openssl pkeyutl -verify -pubin -inkey keys/catalog-metadata.pub.pem -rawin \
             -in "$RUNNER_TEMP/catalog-$ARCH.tsv" \
             -sigfile "$RUNNER_TEMP/catalog-$ARCH.tsv.sig" >/dev/null
+          python3 - "$RUNNER_TEMP/snapshot-$ARCH.json" "$ARCH" \
+            "$RUNNER_TEMP/base-flake-$ARCH.tar.gz" termux-flake.tar.gz \
+            "$RUNNER_TEMP/catalog-$ARCH.tsv" catalog.tsv <<'PY'
+          import hashlib, json, sys
+          from pathlib import Path
+          snap_path, arch, flake_path, flake_name, cat_path, cat_name = sys.argv[1:7]
+          snap = json.load(open(snap_path))
+          if snap.get("schema") != 1 or snap.get("arch") != arch:
+              raise SystemExit("snapshot publicado inesperado")
+          comps = snap.get("components") or {}
+          for path, name in ((flake_path, flake_name), (cat_path, cat_name)):
+              meta = comps.get(name)
+              if not isinstance(meta, dict):
+                  raise SystemExit(f"snapshot publicado sin componente {name}")
+              p = Path(path)
+              got = hashlib.sha256(p.read_bytes()).hexdigest()
+              if got != meta.get("sha256"):
+                  raise SystemExit(f"sha256 de {name} no coincide con snapshot")
+              if "size" in meta and int(meta["size"]) != p.stat().st_size:
+                  raise SystemExit(f"tamaño de {name} no coincide con snapshot")
+          print(f"snapshot publicado verificado: {snap.get('snapshot')} arch={arch}")
+          PY
+          # La generación publicada es la fuente de verdad del inventario:
+          # derivar el catálogo canónico de su flake base (puede haber filas
+          # del catalog.tsv público que el flake no expone) y filtrar el
+          # índice vivo a ese inventario, sin altas nuevas ni recortes.
+          rm -rf "$RUNNER_TEMP/base-flake-$ARCH"
+          python3 ci/prepare-frozen-catalog.py \
+            --base-flake-tar "$RUNNER_TEMP/base-flake-$ARCH.tar.gz" \
+            --packages-json "$RUNNER_TEMP/catalog-meta-$ARCH/packages.json" \
+            --out-catalog "$RUNNER_TEMP/catalog-frozen-$ARCH.tsv" \
+            --out-packages "$RUNNER_TEMP/catalog-meta-$ARCH/packages.json" \
+            --work-dir "$RUNNER_TEMP/base-flake-$ARCH"
           python3 scripts/gen-flake.py \
             --packages-json "$RUNNER_TEMP/catalog-meta-$ARCH/packages.json" \
-            --catalog-tsv "$RUNNER_TEMP/catalog-$ARCH.tsv" \
+            --catalog-tsv "$RUNNER_TEMP/catalog-frozen-$ARCH.tsv" \
+            --reuse-flake-tar "$RUNNER_TEMP/base-flake-$ARCH.tar.gz" \
             --arch "$ARCH" \
             --out-dir "$RUNNER_TEMP/termux-flake-$ARCH" \
             --generated "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --report "$RUNNER_TEMP/repair-flake-report-$ARCH.json"
-          python3 - "$RUNNER_TEMP/termux-flake-$ARCH/catalog.json" <<'PY'
+          python3 - "$RUNNER_TEMP/termux-flake-$ARCH/catalog.json" \
+            "$RUNNER_TEMP/repair-flake-report-$ARCH.json" <<'PY'
           import json, sys
           data = json.load(open(sys.argv[1]))
+          report = json.load(open(sys.argv[2]))
+          if report.get("skipped"):
+              raise SystemExit(
+                  f"gen-flake omitió {report['skipped']} paquetes del catálogo "
+                  "publicado; no se continúa con un inventario reducido")
           pkg = (data.get("packages") or {}).get("vim") or {}
           if not pkg.get("outPath"):
               raise SystemExit("el flake no expuso vim S1")
@@ -402,19 +459,24 @@ jobs:
           retention-days: 14
 
       - name: Firmar y publicar cache de reparación
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish == true }}
         env:
           GH_TOKEN: ${{ github.token }}
           CACHE_SECRET_KEY: ${{ secrets.TERMUX_CACHE_SECRET_KEY }}
           METADATA_SECRET_KEY: ${{ secrets.TERMUX_CATALOG_METADATA_KEY }}
         run: |
           set -euo pipefail
+          python3 scripts/release-policy.py publication-decision \
+            --event "${{ github.event_name }}" --publish "${{ inputs.publish }}" \
+            --state promotion_eligible >/dev/null
           # El store vigente es el del build 2 (el build 1 quedó en
           # store-run1); usa su estado Nix para firmar/copiar.
           export NIX_STATE_DIR="$RUNNER_TEMP/nix-state-repro"
           export NIX_LOG_DIR="$RUNNER_TEMP/nix-log-repro"
           [ -n "${CACHE_SECRET_KEY:-}" ] || {
             echo "falta el secret TERMUX_CACHE_SECRET_KEY" >&2; exit 1; }
+          [ -n "${METADATA_SECRET_KEY:-}" ] || {
+            echo "falta el secret TERMUX_CATALOG_METADATA_KEY (firma de producción obligatoria; CI-005)" >&2; exit 1; }
           key=$RUNNER_TEMP/cache-secret.key
           printf '%s\n' "$CACHE_SECRET_KEY" > "$key"
           chmod 600 "$key"
@@ -425,10 +487,14 @@ jobs:
             chmod 600 "$meta_key"
           fi
           release_tag=repair-cache
-          if ! gh release view "$release_tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          state_json=$(python3 scripts/gh-release-state.py --repo "$GITHUB_REPOSITORY" --tag "$release_tag")
+          state=$(printf '%s' "$state_json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["state"])')
+          if [ "$state" = "absent" ]; then
             gh release create "$release_tag" --repo "$GITHUB_REPOSITORY" \
               --title "Cache de reparación termux-nix" --latest=false \
               --notes "Derivaciones reparadas de termux-nix (envoltorios con enlaces limpios), firmadas con la clave de la binary cache. Manifiestos repair-manifest-<arch>.json y NAR en nar-repair-<arch>-N."
+          elif [ "$state" != "present" ]; then
+            echo "FAIL: lookup ambiguo/error para $release_tag (fail-closed)" >&2; exit 1
           fi
           out=$(python3 - "$RUNNER_TEMP/repair-build-report-$ARCH.json" <<'PY'
           import json, sys
@@ -516,12 +582,12 @@ jobs:
 
       - name: Marcar publicación
         id: publish-result
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish == true }}
         run: echo "published=true" >> "$GITHUB_OUTPUT"
 
   pages:
     needs: build
-    if: ${{ needs.build.outputs.published == 'true' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish == true && needs.build.outputs.published == 'true' }}
     runs-on: ubuntu-24.04
     concurrency:
       group: pages
