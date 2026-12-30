@@ -25,8 +25,12 @@
   **Evidencia**: el commit de este documento (registrado en PR #10).
 - No se modificaron `main`, las ramas originales, releases, snapshots,
   cachés, Pages, bindings públicos ni tags. `v0.4.2-m22` permanece en
-  `5088563917c1ede8b7ed6cf00436c108faf3fb50`. Tampoco se tocó el teléfono
-  físico ni se ejecutó infraestructura local Docker/QEMU/MicroVM/emulador.
+  `5088563917c1ede8b7ed6cf00436c108faf3fb50`. No se ejecutó infraestructura
+  local Docker/QEMU/MicroVM/emulador.
+- **Sesión física autorizada (2026-12-29/30)**: se cualificó el teléfono
+  SM-G781U `RFCNB036HWV` (Android 13, aarch64, 4 KiB) con instalación
+  reversible del bundle privado `20df4288…` + reconstrucción local no
+  publicada de su flake B+D para runtime. Resultado detallado en §7.
 
 ## 2. Reconciliación NPS-013 y NPS-015
 
@@ -90,7 +94,7 @@ Contrato implementado de extremo a extremo (conversor → catálogo → derivaci
 | NPS-004 | Corregido en fuente | Closure planifica por capacidad/`Provides`, verifica satisfacción final. | Sin mutación de perfil ni instalación física en esta integración. |
 | NPS-005 | Corregido en fuente | Convergencia acotada, fallo explícito por presupuesto, validación final de dependencias/conflictos/colisiones; camino greedy conservado. | La consistencia se prueba dentro del universo modelado; mutación de perfil fuera de alcance. |
 | NPS-009 | Corregido en fuente | Virtuales de plataforma explícitos (`sh`, `libc`); desconocidas se reportan rotas/ausentes, sin desaparecer. | Allowlist estática determinista, sin sondeo de dispositivo. |
-| **NPS-013** | **Reconciliado en integración** | Ciclos runtime válidos como metadatos; corte determinista a `inputDrvs` Nix acíclicos en conversor y `gen-flake reconstruct()`; `nixInputDepends`/`cycleDroppedDeps` condicionales; ciclos de build y `nixInputDepends` cíclicos fallan cerrado; `declaredDeps` conserva cierre runtime efectivo. Regresiones `test_converter` + `test_gen_flake` + `test_closure_plan`. | Sin ciclo de build verificado en runtime físico; la semántica Nix queda cualificada en fuente + CI. |
+| **NPS-013** | **Reconciliado y probado en dispositivo** | Ciclos runtime válidos como metadatos; corte determinista a `inputDrvs` Nix acíclicos en conversor y `gen-flake reconstruct()`; `nixInputDepends`/`cycleDroppedDeps` condicionales; ciclos de build y `nixInputDepends` cíclicos fallan cerrado; `declaredDeps` conserva cierre runtime efectivo. Regresiones `test_converter` + `test_gen_flake` + `test_closure_plan`; **físico:** 127 tests (incl. `test_nps013_*`) OK en Android aarch64 y ausencia de campos en catálogo acíclico real. | Sin ciclo de build verificado en runtime Nix físico; la semántica Nix queda cualificada en fuente + tests en dispositivo + CI. |
 | NPS-016 | Corregido en fuente (búsqueda acotada) | Búsqueda determinista acotada con deduplicación de estados, camino greedy, resultados distintos `solution`/`unsatisfiable`/`incomplete`, validación final independiente. | Completitud acotada al modelo y presupuesto (default 20000 estados); no es una promesa de completitud incondicional. |
 | TNX-001 | Corregido en fuente (familia) | `pacman_db.py` parsea `base`/`pkgbase`, split packages, `.db` y archivos de paquete. | Solo metadatos; no ejecuta pacman ni instala. |
 | TNX-002 | Corregido en fuente (familia) | Comparación epoch/pkgver/pkgrel y tilde; satisfacción de versiones en resolvedor/import. | Python puro; comparación con metadatos reales en `m22-pacman`. |
@@ -108,12 +112,12 @@ Contrato implementado de extremo a extremo (conversor → catálogo → derivaci
 |---|---|---|---|
 | **NPS-006** | **STAGED** | `S1_BUILDER_CONTRACT` declara `stage=parity-locked-s1`, `pinned=false`, builder/PATH en `$PREFIX/bin`, herramientas mutables (`bash`, `coreutils`, `findutils`, `dpkg-deb`), motivo y migración a Recipe v4; expuesto como `s1BuilderContract` en `catalog.json` y output del flake. `test_nps006_contrato_builder_s1_declarado`. | Derivaciones S1 publicadas siguen fijadas por paridad de `.drv`/`outPath` a herramientas mutables del prefijo. **No corregido**; requiere Recipe v4 (ver §7). |
 | NPS-007 | Preservado | Filtrado de `lib/` del cierre en wrapper de reparación; sin `builtins.pathExists` en evaluación. Regresiones `test_gen_flake`, `test_repair_package`. | Sin reapertura. |
-| NPS-008 | Implementado en fuente; parcial en Android | `RUNTIME_DEPENDENCY_OWNERS = {"libandroid-spawn": ["libc++"]}`, `runtimeDeps` del catálogo/meta, cierre recursivo, sin `extraDeps` de Neovim; `compat-gate.py` lo exige. | B debe publicar `runtimeDeps` en catálogo combinado; falta ejecución nativa representativa Neovim/libandroid-spawn en Android. |
+| NPS-008 | Implementado en fuente; **cualificado en Android con flake reconstruido** | `RUNTIME_DEPENDENCY_OWNERS = {"libandroid-spawn": ["libc++"]}`, `runtimeDeps` del catálogo/meta, cierre recursivo, sin `extraDeps` de Neovim; `compat-gate.py` lo exige. **Físico:** `libandroid-spawn` declara `runtimeDeps=["libc++"]`, ELF con `DT_NEEDED libc++_shared.so`, carga OK con la ruta del proveedor Nix; wrapper de Neovim incluye `libc++` y ejecuta LuaJIT/tree-sitter. | El catálogo/flake instalado por el bundle firmado es el snapshot público (`2026-12-17T10:46:33Z`) y no lleva `runtimeDeps`; falta publicar el catálogo combinado B+D (sin publicación en esta sesión). |
 | NPS-010 | Implementado en fuente | `default.nix`: `PATH` solo con `nativeBuildInputs`; `buildInputs`/`propagated` en variables de rol `TERMUXPKGS_*`; `dependencyRoles`; compatibilidad de env clásico. Regresiones `test_termuxpkgs`. | Falta build/evaluación real con paquetes nativos en Android/aarch64. |
 | NPS-011 | Preservado / corregido | `fixupPhase` valida ELF con `dontStrip`/`dontPatchELF`, procesa `.so` no ejecutables y trata fallo de `patchelf` como fatal; intérprete Bionic/glibc. Regresiones `test_native_runtime`. | Sin ejecución nueva de build real que dispare el fallo fatal en dispositivo/AVD. |
-| NPS-012 | Preservado / corregido | `termuxpkgs_rewrite_shebang` conserva argumentos directos, `env -S`, CRLF, sin newline final, espacios/`&`, modo/inodo. Regresiones `test_native_runtime`, `test_termuxpkgs`. | Ruta pública S2 v1 bloqueada por bindings; cubierta aparte en candidato v2 (AND-005). |
-| NPS-014 | Corregido en fuente | Wrappers Vim/Neovim resuelven symlinks y limpian `LD_LIBRARY_PATH`/`LD_PRELOAD`/variables Lua/Vim heredadas; fijan solo cierre/preload previsto; `compat-gate.py` rechaza concatenación heredada. Regresiones `test_gen_flake`, `test_compat_gate`. | Falta ejecución nativa nueva de Vim/Neovim reparados en Android. |
-| **NPS-015** | **Reconciliado en integración** | Traza de proveedor lógico cualificado (B) contra referencias inmutables embebidas (D); `logicalReferences`/`preservedReferences`, `providerSources`, `selectedProviderQualified`, `effectiveRuntimeClosure`; referencias históricas materializadas en `hiddenDrvs`; no se sustituye una referencia inmutable embebida; fallo cerrado si falta referencia embebida/materialización requerida por S2. Regresiones `test_closure_plan` + `test_gen_flake`. | Falta cualificación de runtime Android con un caso real de proveedor lógico sustituido frente a referencia histórica; sin publicación de nueva generación. |
+| NPS-012 | Preservado / corregido; **probado en dispositivo** | `termuxpkgs_rewrite_shebang` conserva argumentos directos, `env -S`, CRLF, sin newline final, espacios/`&`, modo/inodo. Regresiones `test_native_runtime`, `test_termuxpkgs`; **físico:** `test_patch_shebangs_conserva_argumentos_y_sin_newline` OK en Android aarch64 (bash real del dispositivo). | Ruta pública S2 v1 bloqueada por bindings; cubierta aparte en candidato v2 (AND-005). |
+| NPS-014 | Corregido en fuente; **cualificado en Android** | Wrappers Vim/Neovim resuelven symlinks y limpian `LD_LIBRARY_PATH`/`LD_PRELOAD`/variables Lua/Vim heredadas; fijan solo cierre/preload previsto; `compat-gate.py` rechaza concatenación heredada. Regresiones `test_gen_flake`, `test_compat_gate`. **Físico:** Vim 9.2 reparado (`vim-ok`, entorno hostil rc=0) y Neovim 0.13.0 reparado (LuaJIT, lpeg, tree-sitter C/Lua, `functional-ok`) con wrappers que hacen `unset` y fijan solo su cierre. | El flake reconstruido localmente no se publica; la generación pública sigue siendo el snapshot anterior. |
+| **NPS-015** | **Reconciliado y probado en dispositivo** | Traza de proveedor lógico cualificado (B) contra referencias inmutables embebidas (D); `logicalReferences`/`preservedReferences`, `providerSources`, `selectedProviderQualified`, `effectiveRuntimeClosure`; referencias históricas materializadas en `hiddenDrvs`; no se sustituye una referencia inmutable embebida; fallo cerrado si falta referencia embebida/materialización requerida por S2. Regresiones `test_closure_plan` + `test_gen_flake`. **Físico:** catálogo reconstruido expone trazas reales en `c-toxcore-static` y `fcgiwrap` (proveedor seleccionado distinto de la referencia histórica embebida, `hiddenDrvs/hiddenInputs` presentes y materializados en store, `drvPath` evaluable); 127 tests en dispositivo incl. preservación/fallo cerrado. | Sin publicación de nueva generación del catálogo combinado. |
 | AND-001 | Corregido en fuente (estático) | `s2-align.py` valida límites de segmentos, `p_filesz<=p_memsz`, `p_align` y congruencia `(p_vaddr-p_offset) % align`. Regresiones `test_s2_align`. | Evidencia estática; no acredita runtime Android 16 KiB. |
 | AND-002 | Corregido en fuente | `s2-align.py --strict` devuelve 1 con incompatibles/errores; modo informe conserva 0. Regresión `test_and002_strict_exit_status_y_modo_informe`. | No existe consumidor CI automático actual; el contrato enforceable es `--strict`. |
 | AND-003 | Corregido en candidato privado v2 | `s2-adapt-v2.py` convierte `DT_RPATH` a `DT_RUNPATH` con `--set-rpath`, valida ausencia de RPATH persistente; metadatos `convertedFrom`/`adapterVersion`. Regresiones `test_s2_adapt_v2`. | No publicado: bindings públicos fijan v1. Requiere promoción F y resolución dinámica representativa en Android. |
@@ -125,10 +129,11 @@ Contrato implementado de extremo a extremo (conversor → catálogo → derivaci
 | AND-009 | Corregido en fuente (estático) | `compat-audit.py` inspecciona args/env con `shlex.split`: flags unidas/separadas, `-Wl`/`-Xlinker`, `--sysroot`, allowlist y traversal; rpath `$ORIGIN/../..` legítimo. Regresiones `test_compat_audit` (11 ataques + legítimos). | Análisis estático: construcciones dinámicas de shell no enumerables escapan; auditoría con Nix real/AVD pendiente. |
 
 Resumen: **17 entradas B + 17 entradas D = 34**. B mantiene su 17/17 en
-fuente; D conserva 1 STAGED (NPS-006), 1 implementado/parcial (NPS-008), 1
-corregido en candidato privado no publicado (AND-003…008), y las dos
-coordinaciones B×D (NPS-013, NPS-015) quedan reconciliadas en el SHA
-`20df4288…`.
+fuente; D conserva 1 STAGED (NPS-006), NPS-008/NPS-012/NPS-014/NPS-015
+cualificados en Android con el flake/catálogo reconstruido localmente (sin
+publicar el catálogo combinado), AND-003…008 corregidos en candidato privado
+no publicado, y las dos coordinaciones B×D (NPS-013, NPS-015) reconciliadas
+en el SHA `20df4288…` y probadas en dispositivo.
 
 ## 4. CI no publicadora sobre `20df42880a3d6ba59c9dbeae835875ef6d8f5246`
 
@@ -194,19 +199,184 @@ privada de candidato**, no una distribución pública.
 
 ## 7. Cualificación física, 16 KiB y requisitos restantes
 
-### Dispositivo físico (pendiente de autorización)
+### Dispositivo físico — cualificación B+D ejecutada (2026-12-29/30)
 
-- **No se modificó ni se cualificó el teléfono físico SM-G781U
-  (`RFCNB036HWV`, Android 13) en esta sesión.** Cualquier sesión física
-  requiere confirmación separada del propietario y acceso exclusivo antes de
-  tocar el dispositivo.
-- La evidencia física previa de A+C es de **4 KiB** y no se reutiliza como
-  prueba de la integración B+D ni de 16 KiB.
-- Sesión física combinada propuesta (solo tras autorización): upgrade
-  reversible con staging y respaldo del prefijo, **sin `pm clear`**, sin
-  desinstalar Termux ni borrar datos, ejecución con `setsid`/log en disco,
-  agrupada y reanudable, registrando `PAGE_SIZE=4096` (aarch64 4 KiB) y sin
-  declarar 16 KiB.
+Teléfono SM-G781U `RFCNB036HWV`, acceso vía `tx` con `setsid` y logs en
+disco (`$HOME/bd-qual/`). No se ejecutó Docker/QEMU/MicroVM/emulador local.
+No se hizo `pm clear`, no se desinstaló Termux, no se borraron ficheros de
+usuario ni se tocaron SELinux/root/particiones.
+
+**Características registradas:**
+
+- Android 13 (SDK 33), security patch `2025-10-01`, modelo SM-G781U,
+  `arm64-v8a` / `aarch64`, kernel `4.19.113-27223811`.
+- **`PAGE_SIZE=4096` (4 KiB)**; no se declara 16 KiB.
+- SELinux `Enforcing` (`getenforce`), contexto del proceso
+  `u:r:untrusted_app_27:s0:c12,c259,c512,c768`.
+- `Seccomp: 2`, `NoNewPrivs: 0`; uid `u0_a780` (`uid=10780`).
+- Termux app `0.119.0-beta.3`; `termux-tools 1.46.0+really1.45.0-1`.
+- Al iniciar la sesión **no había entorno A+C ni Nix previo** en el
+  teléfono: el prefijo era un bootstrap pacman fresco de la sesión. No se
+  borró nada del usuario; los scratch A+C previos se preservaron en host
+  (`/tmp/opencode/aplusc-preserved/`) antes de liberar espacio en
+  `/data/local/tmp`. El prefijo pacman anterior quedó como respaldo `usr-n`.
+
+**Verificación del artefacto privado (reutilizado exacto):**
+
+- Worktree `integration/audit-dependency-native-runtime`, producción
+  `20df42880a3d6ba59c9dbeae835875ef6d8f5246`, evidencia HEAD previa
+  `c1dd19e38b7895c0fe50f9f9bb54f58b8640e26e`.
+- `candidate-bootstrap-aarch64-52687267295` de run `52687267295` (id de
+  artefacto `18213568706`, 74 950 590 B, digest
+  `sha256:f53654fbe52c62f3c2ca948ca9aeeb789bd5a31f6381c125424f0c8a93e6efcf`).
+- `bootstrap-aarch64.tar.gz` interno: 72 324 396 B, sha256
+  `01600cbda97c87e85890ab9c22f65dfe69b86d12159636ed2c7f453899d824a5`;
+  manifiesto sha256
+  `e868ff8c9c45cc69268df8c33e48167df6170bab9555b0f81e495cd41c177304`;
+  firma sha256
+  `e2400cee817fa60bbe3566d993e2111267623233a3475b1864bbfdc27e33f468`.
+- `SHA256SUMS` y firmas Ed25519 de `bootstrap-aarch64.tar.gz.json`,
+  `snapshot.json`, `termux-flake.tar.gz` y `catalog.tsv` verificadas contra
+  `keys/catalog-metadata.pub.pem`; hash interno coincide con manifiesto,
+  `candidate-info.json` y metadatos del artefacto de Actions. No se
+  sustituyó por el artefacto A+C ni por `v0.4.2-m22` público.
+
+**Grupo 1 — bootstrap y paridad de perfil: PASS**
+
+- `prepare` + `install --swap --yes` rc=0; swap `usr` ↔ `usr-n`; Nix
+  `2.36.0`. Procedencia activa:
+  `auth_policy=production`, `artifact_sha256=01600cb…`,
+  `manifest_sha256=e868ff8c…`, `release_version=v0.4.2-m22-62-g20df428`,
+  `freshness=initial`, `generation=hqkqci173m2sxkiqb05687k6jkmpd80v-profile`.
+- `$HOME/.nix-profile` y `$PREFIX/nix/var/nix/profiles/default` resuelven a
+  la misma generación `hqkqci173…` (`default -> default-2-link`); generación
+  previa `default-1-link` conservada; `nix profile list --json` devuelve los
+  elementos del perfil con `originalUrl=flake:termux`.
+- Scripts instalados en `$PREFIX/nix/bin` coinciden byte a byte con
+  `20df4288…`: `termux-nix-closure.py` `82c2884f…`, `termux-nix-migrate-profile.py`
+  `f84e5cd1…`, `termux-nix-profile-hook` `484a579d…`, `termux-nix-bootstrap`
+  `08edf906…`, `termux-nix` `6ce3c45a…`, `termux-nix-activate` `3321582b…`,
+  `termux-nix-env.py` `c388b94d…`.
+- Wrapper de perfil `$PREFIX/bin/pkg` (shim al frontend `termux-nix pkg`)
+  responde `--help` rc=0.
+- **Matiz de procedencia:** el flake/catálogo **instalado por el bundle
+  firmado** es la instantánea pública firmada
+  (`generated=2026-12-17T10:46:33Z`, `count=2928`, flake sha256
+  `f7e2fc2e278a4afb701ce1db41922012ab89b34eb0333c3f6d9f5da56f1b0b4a`,
+  catálogo `e1ed1f49…`): `libandroid-spawn` **no** declara `runtimeDeps` en
+  ese catálogo. El bundle re-firma el snapshot público; no regenera el flake
+  desde B+D. Por eso la cualificación de runtime B+D se hizo con un flake
+  reconstruido localmente (sin publicar) en `$HOME/bd-flake` desde
+  `scripts/gen-flake.py` (`fed1a2da…`) + `catalog.tsv` firmado del candidato:
+  flake `d49d01e7…`, catálogo `fccacebb…`, `catalogId=4b359b50…`,
+  `runtimeDeps=["libc++"]` en `libandroid-spawn`, `hiddenDrvs=6` y trazas
+  NPS-015 reales.
+
+**Grupo 2 — resolución de dependencias corregida (NPS-013/NPS-015, proveedores
+alternativos, referencias lógicas): PASS en dispositivo**
+
+- En el teléfono, con el árbol fuente `20df4288…` y fixtures del repo:
+  `python3 -m unittest -v tests.test_gen_flake tests.test_closure_plan
+  tests.test_multirepo_catalog tests.test_converter` → **127 tests OK**
+  (25.089 s). Incluye ciclos runtime válidos NPS-013, rechazo de ciclos de
+  build, preservación/fallo cerrado NPS-015, alternativas OR/proveedores
+  virtuales y selección por capacidad.
+- Catálogo reconstruido real: `c-toxcore-static` declara `deps=["c-toxcore"]`,
+  `hiddenInputs=[…kgyjqc0y…-termux-c-toxcore-0.2.23-aarch64.drv]`,
+  `logicalReferences` con `embeddedInputDrvs=[kgyjqc0y…]`,
+  `selectedProviderDrvs={c-toxcore: jfhjdds5…}`,
+  `effectiveRuntimeClosure=[jfhjdds5…, kgyjqc0y…]`,
+  `providerSources={"c-toxcore": "same-name-attr"}`. `fcgiwrap` análogo con
+  `embeddedInputDrvs=[lf19p0v0…fcgi-2.4.7]` y proveedor seleccionado
+  `infb9h9i…fcgi-2.4.11`; ambos `hiddenInputs` existen en el store
+  (`exists=True`) y `nix eval …drvPath` evalúa. El catálogo real no tiene
+  ciclos runtime, por lo que los campos NPS-013 condicionales quedan ausentes
+  (contrato de bytes intacto); la semántica de ciclos se cubrió con las
+  regresiones anteriores en dispositivo.
+
+**Grupo 3 — runtime nativo (Vim, Neovim, libandroid-spawn/libc++, exec/ELF,
+shebang, wrappers de perfil, aislamiento): PASS en dispositivo**
+
+- Derivaciones reales producidas/ejecutadas:
+  - `libc++`: `3xc4qnjl2npfk3b2pn9g9z9ri036nf9r-termux-libc++-30-aarch64`
+    (`libc++_shared.so`).
+  - `libandroid-spawn`: `7j0qjizd91f2vngnazbp4yfmp5c77r2q-termux-libandroid-spawn-0.3-aarch64`;
+    `lib/libandroid-spawn.so` ELF aarch64 con cadenas `DT_NEEDED`
+    `libc++_shared.so`, `libc.so`, `libdl.so`; `ctypes.CDLL` carga OK con
+    `LD_LIBRARY_PATH=<libc++>/lib`. Control negativo: también carga sin
+    `LD_LIBRARY_PATH` porque el prefijo Termux tiene su propio
+    `$PREFIX/lib/libc++_shared.so`; se registra así y **no** se usa como
+    prueba de aislamiento. La evidencia de cierre es que el wrapper/closure
+    B+D incluye el `libc++` del store.
+  - Vim reparado: drv `mkz0j2kkp75lxvl3k217kn7hfk5k322k-…-termux-repair.drv`,
+    out `brhanndcw8d5pmv8489ds2xxdayxs26-termux-vim-9.2.1550-aarch64-termux-repair`;
+    `VIM - Vi IMproved 9.2` (patches 1-228, 230-1550); edición headless
+    escribe `vim-ok`; con `LD_LIBRARY_PATH=/tmp/evil`, `VIMRUNTIME=/tmp/evil`,
+    `LUA_PATH=/tmp/evil`, `LUA_CPATH=/tmp/evil` sale rc=0; wrapper
+    `VIM_WRAPPER_ISOLATION=PASS` (hace `unset` y fija solo su cierre).
+  - Neovim reparado: drv `4zalcvqf37gkn5m84l2hcsqja5d69mxs-…-termux-repair.drv`,
+    out `xahrkz3a6kjziskp21ym475sdivyvki6-termux-neovim-0.13.0-1-aarch64-termux-repair`;
+    `NVIM v0.13.0`, LuaJIT 2.1; wrapper
+    `NVIM_WRAPPER_ISOLATION=PASS` y `NVIM_CLOSURE_LIBCXX=PASS` (incluye la
+    ruta `3xc4qnjl…libc++-30/lib`); con entorno hostil, Lua `lpeg` carga,
+    tree-sitter C/Lua parsea (`root_c translation_unit`, `root_lua chunk`),
+    escribe `nvim-ok` y devuelve `functional-ok` rc=0.
+  - Shebang/argumentos: `test_patch_shebangs_conserva_argumentos_y_sin_newline`
+    sobre `nix/termuxpkgs/setup.sh` en el teléfono → OK (conserva `-e -x`,
+    `env bash -e`, `env -S`, CRLF, sin newline, nombres con espacios/`&`).
+- Todo se ejecutó con el flake reconstruido local desde fuente `20df4288…`;
+  no se publicó ni se sustituyó el snapshot público.
+
+**Grupo 4 — S2 v2: NO DISPONIBLE (no aprobado)**
+
+- No existe artefacto/bindings privados construidos de S2 v2. El run público
+  `52687340757` (`s2-package`, `publish=false`) produce el artefacto S2 v1
+  público inspeccionado en host; existe el script privado
+  `scripts/s2-adapt-v2.py` y el fixture
+  `tests/fixtures/s2-adapter-v2-candidate-bindings.json`, pero no un
+  candidato v2 construido con bindings privados. Se registra **unavailable**,
+  no pass. La vía física S2 v2 y AND-003…008 siguen pendientes de promoción
+  firmada en F.
+
+**Grupo 5 — persistencia transaccional, rollback y reinicio de Termux: PASS**
+
+- Rollback real: `termux-nix-bootstrap rollback --yes` rc=0; transacción
+  `20261230T061905Z.30175` pasa a `phase=rolled-back` (`rolled_back_at`
+  `2026-12-30T06:51:07Z`), `usr` vuelve al prefijo pacman anterior, el
+  candidato queda en `usr-n`, `nix` deja de estar en el prefijo activo.
+- Restauración real del candidato sin re-descargar: `install --swap --yes
+  --dest /data/data/com.termux/files/usr-n` rc=0; nuevo `txid`
+  `20261230T065110Z.5861`, journal `phase=done`, transacción `committed`
+  (`2026-12-30T06:51:11Z`), procedencia y generación idénticas
+  (`hqkqci173…`), `nix 2.36.0`, wrapper `pkg --help` rc=0, Vim/Neovim
+  post-restore rc=0.
+- Marcadores de usuario antes/después de rollback/restore/reinicio con
+  sha256 idéntico: `$HOME/bd-qual/user-marker.txt`
+  `4c16d7d45b9906b2c9f0dd5c94f5b89d2c129906e4bae1f64a1f3b3940b9e342` y
+  `$HOME/.config/tn-bd-marker`
+  `e2deea4700cbb0024af37970a5263151d3624beb2b504272ca62eb1da07ba714`.
+- **Reinicio de Termux:** `adb shell am force-stop com.termux` +
+  relanzamiento de `com.termux/.HomeActivity` (pid nuevo `7193`, token de
+  bridge nuevo en logcat, `tx status` ok). Tras el reinicio: `nix 2.36.0`,
+  procedencia `v0.4.2-m22-62-g20df428`, perfil `hqkqci173…`, marcadores
+  idénticos, Vim/Neovim/`libandroid-spawn`/`libc++` presentes y ejecutables,
+  `STATUS_FROM_STAGED_RC=0`, `PKG_HELP_RC=0`.
+
+**Estado final del dispositivo y recuperación:**
+
+- `usr` = prefijo candidato B+D activo; `usr-n` = prefijo pacman anterior
+  conservado como respaldo de rollback; sidecars `usr-n.provenance`,
+  `usr-n.sha256`; transacción `.usr.bootstrap-tx` `phase=committed`; journal
+  `phase=done`; lock `.usr.bootstrap.lock` presente. `/data` 108 G total,
+  ~107 G usado, ~970 MiB libres (100 %, sin cambios destructivos).
+- Logs completos en dispositivo `$HOME/bd-qual/group3a.log`,
+  `group3b.log`, `group4.log`, `group4c*.log`, `group5.log`,
+  `group6-{pre,post}.log`; copia en host
+  `/tmp/opencode/bd-qual/final-logs/bd-qual/`.
+- **Fallos preexistentes, sin ocultar ni debilitar:** `repair-package` run
+  `52687345236` failure por deriva del índice `Packages` upstream; desajuste
+  de pin `termuxpkgs`; NPS-006/Recipe v4 STAGED; promoción pública pendiente
+  de S2 v2. Ninguno se declara corregido por esta sesión física.
 
 ### Hueco 16 KiB (explícito, no cerrado)
 
@@ -257,8 +427,13 @@ privada de candidato**, no una distribución pública.
 ## 8. Estado de readiness
 
 El PR combinado #10 está **abierto y listo para revisión**, con CI no
-publicadora en verde sobre el SHA de producción `20df4288…` y regresiones
-locales en verde. **No debe fusionarse** hasta revisión del propietario. Los
-bloqueos abiertos son externos al código de integración: autorización/acceso
-exclusivo para la sesión física SM-G781U, infraestructura real 16 KiB,
-promoción firmada S2 v2 en F y migración Recipe v4 para NPS-006.
+publicadora en verde sobre el SHA de producción `20df4288…`, regresiones
+locales en verde y cualificación física B+D en SM-G781U completada:
+bootstrap/perfil, dependencias NPS-013/NPS-015, runtime nativo
+Vim/Neovim/libandroid-spawn/libc++/shebang/wrappers, rollback/restore y
+persistencia tras reinicio de Termux **PASS**; S2 v2 **unavailable** (sin
+artefacto/bindings privados construidos) y hueco 16 KiB **abierto**. **No debe
+fusionarse** hasta revisión del propietario. Los bloqueos abiertos que quedan
+son externos al código de integración física: infraestructura real 16 KiB,
+promoción firmada S2 v2 en F, publicación de un catálogo/flake combinado con
+`runtimeDeps`/referencias lógicas, y migración Recipe v4 para NPS-006.
