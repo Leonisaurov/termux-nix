@@ -526,3 +526,84 @@ que quedan son externos al código de integración física: infraestructura real
   son privados de Actions, no distribuidos ni promovidos; no se declara
   readiness de release estable. **Siguiente**: revisión del propietario en PR
   #11 y, solo con autorización explícita, promoción/publicación.
+
+## 10. Integración final B+D+F en `main` (2026-12-30, sesión 66)
+
+> Esta sección actualiza el estado de la §8: el propietario autorizó la
+> integración de fuentes de PR #11 y PR #10 con merges normales, sin por ello
+> habilitar promoción ni publicación estable.
+
+- **SHA autoritativo de integración de fuentes en `main`**:
+  `d4f138198f830d2884672afdf78d2a692289ec4e`. El bloque documental que añade
+  esta sección es el commit inmediatamente posterior en `main` y no cambia
+  código fuente.
+- **Secuencia de merges normales**:
+  - PR #11 (`fix/audit-snapshot-candidate-integrity` →
+    `integration/audit-dependency-native-runtime`), HEAD `7f638c555e4ef8595402b2ff6884314b408adb99`,
+    merge commit `b1ac7f9c3bacc8bda3d48699f8e3ac8302182f91`, padres
+    `279bf4f372318da69ec107eb90cd21b3c0a0f0c5` + `7f638c55…`.
+  - PR #10 (`integration/audit-dependency-native-runtime` → `main`), HEAD
+    `b1ac7f9c…`, merge commit `d4f13819…`, padres
+    `071dcca5b8df755ff1d1cbbe398d38aca4c5e46e` + `b1ac7f9c…`.
+  - Sin squash, rebase ni force-push; ramas de desarrollo conservadas. PRs
+    #8 y #9 siguen abiertos y quedan integrados vía PR #10.
+- **Historia preservada**: B producción `38b3f5d04055fad80f10be89ca7d5bd234d85ae6`,
+  D producción `1271410eec6688ba5400db8464b91efe8921e7ee`, F1
+  `7c35f1c24f182b33a4958515ca875bb2f91c88b5`/`bfde358f094189c2f483f0ae4725635898b75c66`,
+  F2 `0d414b7d6bc70fcc1c4e81ca7cb72ccfb8adf68d`, F3
+  `9871402939248a3d145312fab856a7e96c24b154` y corrección CI `7f638c5`
+  presentes en integración y `main`. El árbol de `b1ac7f9c…` es idéntico al
+  de `7f638c5` (`93712d108262282237c29d88879f67d60f336324`).
+- **Salvaguardas de publicación verificadas**:
+  - `.github/workflows/catalog.yml`: job `release` exige
+    `github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'`;
+    nunca publica en `push`/`pull_request`; regresión en
+    `tests/test_ci_plan.py`.
+  - `build.yml`, `s2-package.yml`, `publish.yml`, `pages.yml` y
+    `promote-release.yml`: mutación pública solo con `workflow_dispatch`
+    explícito y `publish=true` (más política de elegibilidad en promoción);
+    sin rutas de mutación automática en push/PR.
+  - Verificado en runs push: `catalog` y `release` **skipped**; `pages`
+    **skipped** en `s2-package`.
+- **CI pre-merge (`7f638c5`)**: `lint` push `52847242730` success; `lint` PR
+  `52847249922` success; `catalog` push `52847242841` success
+  (`catalog`/`release` skipped); `flake-eval` push `52847242752` success.
+- **CI post-merge no publicadora (`d4f1381`)**: `lint` `52848525673` success;
+  `catalog` `52848525722` success (`validate`/`check` OK, `catalog`/`release`
+  skipped); `flake-eval` `52848525671` success (x86_64/aarch64); `s2-package`
+  `52848526042` success (`validate`, `build x86_64/aarch64`, `pages` skipped).
+  Pruebas locales focalizadas: **90 OK** (`test_release_policy`,
+  `test_candidate_manifest`, `test_candidate_provenance`,
+  `test_s2_candidate_v2`, `test_ci_plan`, `test_p0_fresh_gate`,
+  `test_android_update_flow`); `git diff --check` OK.
+- **Distribución pública sin cambios**: tag `v0.4.2-m22` sigue en
+  `5088563917c1ede8b7ed6cf00436c108faf3fb50` con sus 11 assets del
+  2026-12-26; sin releases/tags/assets/snapshots/bindings/Pages nuevos o
+  reemplazados por la integración; sin exportación de secretos de firma; sin
+  Docker/QEMU/MicroVM/emulador local; dispositivo físico no modificado.
+- **Matriz de disposición actualizada B+D+F**:
+
+| Elemento | Estado | Evidencia / límite |
+| --- | --- | --- |
+| Integración B+D | Fusionada en `main` vía PR #10 | merge `9c18ac7`/`228137c`, producción `20df428`, evidencia §1–§8 |
+| Workstream F1 (procedencia, candidatos privados, S2 v2 privado) | Fusionado en `main` vía PR #11→#10 | `bfde358`; runs `52735352023`/`52735356865`/`52735361266` |
+| Workstream F2 (política/gobernanza/salvaguardas) | Fusionado en `main`; `catalog` guard añadido en `7f638c5` | `0d414b7`; `workstream-f2-2026-12-30.md` |
+| Workstream F3 (schema 2 privado, NARs S2 v2, sesión física acotada) | Fusionado en `main`; evidencia preservada | `9871402`; runs `52832010589`/`52832005764`; `workstream-f3-2026-12-30.md` |
+| NPS-006 / Recipe v4 | **STAGED / pendiente** | sin cambio; requiere Recipe v4 |
+| B22 Android 16 KiB | **Pendiente/BLOCKED** | sin entorno/hardware real 16 KiB; SM-G781U es 4 KiB |
+| PERF-005 | **Diferido a Workstream E** | mecanismo de mutaciones intermedias de perfil no corregido |
+| Workstreams E y G | **No iniciados** | baseline autoritativo `main` `d4f13819…` |
+| S2 v2 | Cualificado en privado aarch64 12/12; **no promovido** | `s2-v2-promotion` rc=2 `constructed_private`, `nativeExecutionQualified=false`; bindings públicos v1 intactos |
+| Gates no ejercitados | **Pendientes** | Vim/Neovim funcional, emulador 4 KiB, fresh-install/migration/S2 v1 compat, x86_64 nativo |
+| Firma de producción de evidencia de cualificación | **Ausente** | política real `qualification_incomplete`, `signaturesVerified=false`, `--allow-local-dev` |
+| Elegibilidad release estable | **NO concedida** | `promotionEligible=false`, `stableReleaseReady=false`; publicación requiere autorización explícita |
+
+- **Límites y siguiente**: se preservan NPS-006 STAGED/Recipe v4 pendiente,
+  B22 16 KiB pendiente/BLOCKED, PERF-005 diferido a Workstream E, hallazgos
+  E/G no iniciados, S2 v2 privado sin promoción pública, casos de cualificación
+  no ejercitados, x86_64 nativo pendiente y ausencia de evidencia firmada de
+  producción; la promoción a release estable **no fue autorizada ni
+  concedida**. No se reabrió cualificación completada ni se tocó el
+  dispositivo físico. Baseline autoritativo para futuros Workstreams E/G:
+  `main` `d4f138198f830d2884672afdf78d2a692289ec4e` (más este bloque
+  documental).
