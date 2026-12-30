@@ -16,6 +16,10 @@ on:
         description: 'Solo valida sintaxis de recetas y evalúa el overlay (sin construir)'
         type: boolean
         default: false
+      publish:
+        description: 'Publicar .deb en el Release interno nix-debs (solo dispatch explícito; push/PR nunca publican)'
+        type: boolean
+        default: false
   push:
     paths:
       - 'packages/**'
@@ -299,14 +303,23 @@ jobs:
           if-no-files-found: error
 
       - name: Publicar .deb en el Release nix-debs
-        if: ${{ github.event_name != 'pull_request' && !inputs.eval_only && matrix.want_nix == 'true' }}
+        # CI-002: push/pull_request nunca publican. Solo workflow_dispatch con
+        # publish=true explícito y evaluación de política favorable.
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish == true && !inputs.eval_only && matrix.want_nix == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
           METADATA_SECRET_KEY: ${{ secrets.TERMUX_CATALOG_METADATA_KEY }}
         run: |
           set -euo pipefail
+          python3 scripts/release-policy.py publication-decision \
+            --event "${{ github.event_name }}" --publish "${{ inputs.publish }}" \
+            --state promotion_eligible >/dev/null
           tag=nix-debs
-          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          # Lookup fail-closed: solo un 404 confirmado crea; error/auth/red aborta.
+          state_json=$(python3 scripts/gh-release-state.py --repo "$GITHUB_REPOSITORY" --tag "$tag")
+          state=$(printf '%s' "$state_json" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("state","error"))' 2>/dev/null || echo error)
+          [ "$state" != "error" ] || { echo "FAIL: no se pudo verificar el Release $tag (fail-closed)" >&2; exit 1; }
+          if [ "$state" = "absent" ]; then
             gh release create "$tag" --repo "$GITHUB_REPOSITORY" --title "$tag" \
               --latest=false \
               --notes "Ports de Nix y del overlay para Termux (.deb por arquitectura). Los consume el bootstrap independiente."

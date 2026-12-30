@@ -3,20 +3,29 @@ name: pages
 # Despliega el sitio Y la binary cache plana (narinfos) del Release del
 # catálogo. Un deploy de Pages reemplaza el árbol completo: si solo se subiera
 # site/, la cache desaparecería del sitio.
+# CI-002/CI-004: un push (o PR) NUNCA despliega Pages. El despliegue solo
+# ocurre con autorización explícita y tras una publicación completada.
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'site/**'
-      - 'scripts/build-pages-tree.sh'
-      - 'scripts/validate-pages-cache.py'
-      - 'scripts/site-data.py'
-      - 'pins/*.json'
-      - 's2/packages.json'
-      - 'nix/termuxpkgs/templates/**'
-      - '.github/workflows/pages.yml'
   workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Autorización explícita de publicación (debe ser true)'
+        type: boolean
+        default: false
+      publication_completed:
+        description: 'Confirmación de publicación completada (debe ser true)'
+        type: boolean
+        default: false
   workflow_call:
+    inputs:
+      publish:
+        description: 'Autorización explícita de publicación'
+        type: boolean
+        default: false
+      publication_completed:
+        description: 'Publicación completada por el llamador'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -29,6 +38,8 @@ concurrency:
 
 jobs:
   deploy:
+    # Sin autorización explícita y publicación completada no se despliega.
+    if: ${{ inputs.publish == true && inputs.publication_completed == true }}
     runs-on: ubuntu-24.04
     environment:
       name: github-pages
@@ -38,6 +49,11 @@ jobs:
       - name: No desplegar con un generador obsoleto
         run: |
           set -euo pipefail
+          python3 scripts/release-policy.py publication-decision \
+            --event "${{ github.event_name }}" \
+            --publish "${{ inputs.publish }}" \
+            --state authorized_for_publication \
+            --pages --publication-completed >/dev/null
           # Un run que despertó tarde desde un commit viejo (cola fantasma)
           # no debe pisar el Pages actual con un generador anterior.
           git fetch --depth=1 origin main

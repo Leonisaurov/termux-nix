@@ -531,6 +531,66 @@ jobs:
             --arch "$ARCH" --commit "$GITHUB_SHA"
           echo "bindings candidatos v2 firmados y verificados (privados, no publicados)"
 
+      - name: Verificar contrato de promoción S2 v2 sin publicar
+        run: |
+          set -euo pipefail
+          # Dry-run del contrato de promoción futura: sin evidencia nativa
+          # Android cualificada NO es promotionReady y nunca publica.
+          python3 - "$RUNNER_TEMP/s2-native-evidence-$ARCH.json" "$ARCH" \
+            "$GITHUB_SHA" "$RUNNER_TEMP/s2-candidate-v2-bindings-$ARCH.json" <<'PY'
+          import json, sys
+          out, arch, sha, bindings = sys.argv[1:]
+          doc = json.load(open(bindings, encoding="utf-8"))
+          json.dump({
+              "schema": 1,
+              "kind": "termux-nix-s2-native-evidence",
+              "sourceCommit": sha,
+              "adapterVersion": 2,
+              "adapterSha256": doc["candidateAdapterSha256"],
+              "arch": arch,
+              "environment": "android-emulator-4k",
+              "actualExecution": False,
+              "status": "unavailable",
+              "claims16k": False,
+              "packages": sorted(doc.get("packages") or {}),
+          }, open(out, "w"), indent=2, sort_keys=True)
+          PY
+          adapter_sha=$(python3 - "$RUNNER_TEMP/s2-candidate-v2-bindings-$ARCH.json" <<'PY'
+          import json, sys
+          print(json.load(open(sys.argv[1]))["candidateAdapterSha256"])
+          PY
+          )
+          set +e
+          python3 scripts/release-policy.py s2-v2-promotion \
+            --bindings "$RUNNER_TEMP/s2-candidate-v2-bindings-$ARCH.json" \
+            --sig "$RUNNER_TEMP/s2-candidate-v2-bindings-$ARCH.json.sig" \
+            --pubkey keys/catalog-metadata.pub.pem \
+            --repro "$RUNNER_TEMP/s2-reproducibility-$ARCH.json" \
+            --commit "$GITHUB_SHA" --adapter-sha "$adapter_sha" \
+            --native-evidence "$RUNNER_TEMP/s2-native-evidence-$ARCH.json" \
+            --repo-root "$GITHUB_WORKSPACE" > "$RUNNER_TEMP/s2-promotion-contract-$ARCH.json"
+          rc=$?
+          set -e
+          [ "$rc" -eq 2 ] || {
+            echo "FAIL: contrato S2 v2 esperaba promotionReady=false (rc=2), recibido rc=$rc" >&2; exit 1; }
+          python3 - "$RUNNER_TEMP/s2-promotion-contract-$ARCH.json" "$RUNNER_TEMP/s2-native-evidence-$ARCH.json" <<'PY'
+          import json, sys
+          doc = json.load(open(sys.argv[1]))
+          assert doc.get("promotionReady") is False, doc
+          assert doc.get("publicationPerformed") is False, doc
+          assert doc.get("publicBindingsModified") is False, doc
+          assert doc.get("state") == "constructed_private", doc
+          assert doc.get("nativeExecutionQualified") is False, doc
+          json.dump({
+              "schema": 1,
+              "kind": "termux-nix-s2-v2-promotion-contract-verification",
+              "result": doc,
+          }, open(sys.argv[1].replace("s2-promotion-contract", "s2-promotion-contract-verified"), "w"),
+              indent=2, sort_keys=True)
+          print("contrato S2 v2 verificado: no publica y permanece privado")
+          PY
+          git diff --exit-code -- s2/packages.json scripts/s2-adapt.py
+
       - name: Subir evidencia privada S2 v2 (sin publicar)
         if: always()
         uses: actions/upload-artifact@v4
@@ -542,6 +602,9 @@ jobs:
             ${{ runner.temp }}/s2-candidate-v2-report-${{ matrix.arch }}.json
             ${{ runner.temp }}/s2-candidate-v2-recipe.json
             ${{ runner.temp }}/s2-reproducibility-${{ matrix.arch }}.json
+            ${{ runner.temp }}/s2-promotion-contract-${{ matrix.arch }}.json
+            ${{ runner.temp }}/s2-promotion-contract-verified-${{ matrix.arch }}.json
+            ${{ runner.temp }}/s2-native-evidence-${{ matrix.arch }}.json
             ${{ runner.temp }}/s2-flake-report-${{ matrix.arch }}.json
             ${{ runner.temp }}/s2-verify-${{ matrix.arch }}
             ${{ runner.temp }}/s2-verify-repro-${{ matrix.arch }}

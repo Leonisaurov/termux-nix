@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Tests offline del manifiesto firmado de candidato M21."""
+import copy
 import hashlib
 import importlib.util
 import json
@@ -182,6 +183,7 @@ class CandidateManifestTests(unittest.TestCase):
             "--rp-dir", str(self.rp), "--cs-dir", str(self.cs),
             "--out-dir", str(self.out), "--config", str(self.config),
             "--pubkey", str(self.pub), "--key-file", str(self.key),
+            "--source-commit", "a" * 40,
             "--created", "2026-12-21T12:00:00Z")
         self.assertEqual(r.returncode, 0, r.stderr)
         manifest = self.out / "candidate-v0.3.0-m21-rc2-test.json"
@@ -222,6 +224,7 @@ class CandidateManifestTests(unittest.TestCase):
             "--out-dir", str(self.tmp / "out2"),
             "--config", str(self.config), "--pubkey", str(self.pub),
             "--key-file", str(self.key),
+            "--source-commit", "a" * 40,
             "--created", "2026-12-21T12:00:00Z")
         self.assertEqual(fresh.returncode, 0, fresh.stderr)
         m2 = self.tmp / "out2" / "candidate-v0.3.0-m21-rc2-test2.json"
@@ -242,6 +245,7 @@ class CandidateManifestTests(unittest.TestCase):
         self._sign(ck_path)
         r = self._run(
             "build", "--tag", "v0.3.0-m21-rc2-test",
+            "--source-commit", "a" * 40,
             "--rp-dir", str(self.rp), "--cs-dir", str(self.cs),
             "--out-dir", str(self.out), "--config", str(self.config),
             "--pubkey", str(self.pub))
@@ -253,11 +257,68 @@ class CandidateManifestTests(unittest.TestCase):
         cat.write_text("alterado\t9\t/store/x\n", encoding="utf-8")
         r = self._run(
             "build", "--tag", "v0.3.0-m21-rc2-test",
+            "--source-commit", "a" * 40,
             "--rp-dir", str(self.rp), "--cs-dir", str(self.cs),
             "--out-dir", str(self.out), "--config", str(self.config),
             "--pubkey", str(self.pub))
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("firma inválida", r.stderr)
+
+    def test_schema2_liga_commit_completo_y_schema1_historico_valida(self):
+        out = self.tmp / "out-schema"
+        r = self._run(
+            "build", "--tag", "v0.3.0-m21-rc2-test",
+            "--source-commit", "b" * 40,
+            "--rp-dir", str(self.rp), "--cs-dir", str(self.cs),
+            "--out-dir", str(out), "--config", str(self.config),
+            "--pubkey", str(self.pub), "--key-file", str(self.key),
+            "--created", "2026-12-21T12:00:00Z")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        manifest = out / "candidate-v0.3.0-m21-rc2-test.json"
+        doc = json.loads(manifest.read_text())
+        self.assertEqual(doc["schema"], 2)
+        self.assertEqual(doc["source_commit"], "b" * 40)
+        self.assertEqual(doc["release_tag"], "v0.3.0-m21-rc2-test")
+        r = self._run(
+            "verify", "--manifest", str(manifest),
+            "--config", str(self.config), "--pubkey", str(self.pub))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        # Un schema 2 con commit corto o sin él falla cerrado.
+        for field, value in (("source_commit", "b" * 7),
+                             ("source_commit", None),
+                             ("release_tag", "otro-tag")):
+            bad = copy.deepcopy(doc)
+            if value is None:
+                bad.pop(field, None)
+            else:
+                bad[field] = value
+            bp = out / f"bad-{field}-{value}.json"
+            bp.write_text(json.dumps(bad, indent=2, sort_keys=True) + "\n")
+            self._sign(bp)
+            r = self._run(
+                "verify", "--manifest", str(bp),
+                "--config", str(self.config), "--pubkey", str(self.pub))
+            self.assertNotEqual(r.returncode, 0, (field, value))
+        # Compatibilidad histórica: un manifiesto schema 1 sigue validando.
+        hist = copy.deepcopy(doc)
+        hist["schema"] = 1
+        hist.pop("source_commit", None)
+        hist.pop("release_tag", None)
+        hp = out / "historical-schema1.json"
+        hp.write_text(json.dumps(hist, indent=2, sort_keys=True) + "\n")
+        self._sign(hp)
+        r = self._run(
+            "verify", "--manifest", str(hp),
+            "--config", str(self.config), "--pubkey", str(self.pub))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        # El build nuevo no acepta un commit corto.
+        r = self._run(
+            "build", "--tag", "v0.3.0-m21-rc2-test",
+            "--source-commit", "b" * 7,
+            "--rp-dir", str(self.rp), "--cs-dir", str(self.cs),
+            "--out-dir", str(out), "--config", str(self.config),
+            "--pubkey", str(self.pub))
+        self.assertNotEqual(r.returncode, 0)
 
 
 if __name__ == "__main__":

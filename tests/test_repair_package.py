@@ -61,7 +61,11 @@ class RepairWorkflowStaticTests(unittest.TestCase):
             self.assertEqual(inputs["arch"]["default"], "both")
             self.assertEqual(inputs["arch"]["options"],
                              ["both", "x86_64", "aarch64"])
-            self.assertTrue(inputs["publish"]["default"])
+            # F2/CI-002: publicación nunca por defecto; exige dispatch + true.
+            self.assertIs(inputs["publish"]["default"], False)
+            self.assertIn(
+                "github.event_name == 'workflow_dispatch' && inputs.publish == true",
+                self.text)
             self.assertEqual(set(doc["jobs"]), {"validate", "build", "pages"})
             self.assertEqual(doc["jobs"]["build"]["needs"], "validate")
             self.assertEqual(doc["jobs"]["build"]["timeout-minutes"], 90)

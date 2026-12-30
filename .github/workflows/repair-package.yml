@@ -17,9 +17,9 @@ on:
         options: [both, x86_64, aarch64]
         default: both
       publish:
-        description: 'Firmar y publicar la reparación en la cache/release'
+        description: 'Firmar y publicar la reparación en la cache/release (solo dispatch explícito)'
         type: boolean
-        default: true
+        default: false
 
 concurrency:
   group: repair-package-${{ github.ref }}
@@ -459,19 +459,24 @@ jobs:
           retention-days: 14
 
       - name: Firmar y publicar cache de reparación
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish == true }}
         env:
           GH_TOKEN: ${{ github.token }}
           CACHE_SECRET_KEY: ${{ secrets.TERMUX_CACHE_SECRET_KEY }}
           METADATA_SECRET_KEY: ${{ secrets.TERMUX_CATALOG_METADATA_KEY }}
         run: |
           set -euo pipefail
+          python3 scripts/release-policy.py publication-decision \
+            --event "${{ github.event_name }}" --publish "${{ inputs.publish }}" \
+            --state promotion_eligible >/dev/null
           # El store vigente es el del build 2 (el build 1 quedó en
           # store-run1); usa su estado Nix para firmar/copiar.
           export NIX_STATE_DIR="$RUNNER_TEMP/nix-state-repro"
           export NIX_LOG_DIR="$RUNNER_TEMP/nix-log-repro"
           [ -n "${CACHE_SECRET_KEY:-}" ] || {
             echo "falta el secret TERMUX_CACHE_SECRET_KEY" >&2; exit 1; }
+          [ -n "${METADATA_SECRET_KEY:-}" ] || {
+            echo "falta el secret TERMUX_CATALOG_METADATA_KEY (firma de producción obligatoria; CI-005)" >&2; exit 1; }
           key=$RUNNER_TEMP/cache-secret.key
           printf '%s\n' "$CACHE_SECRET_KEY" > "$key"
           chmod 600 "$key"
@@ -482,10 +487,14 @@ jobs:
             chmod 600 "$meta_key"
           fi
           release_tag=repair-cache
-          if ! gh release view "$release_tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          state_json=$(python3 scripts/gh-release-state.py --repo "$GITHUB_REPOSITORY" --tag "$release_tag")
+          state=$(printf '%s' "$state_json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["state"])')
+          if [ "$state" = "absent" ]; then
             gh release create "$release_tag" --repo "$GITHUB_REPOSITORY" \
               --title "Cache de reparación termux-nix" --latest=false \
               --notes "Derivaciones reparadas de termux-nix (envoltorios con enlaces limpios), firmadas con la clave de la binary cache. Manifiestos repair-manifest-<arch>.json y NAR en nar-repair-<arch>-N."
+          elif [ "$state" != "present" ]; then
+            echo "FAIL: lookup ambiguo/error para $release_tag (fail-closed)" >&2; exit 1
           fi
           out=$(python3 - "$RUNNER_TEMP/repair-build-report-$ARCH.json" <<'PY'
           import json, sys
@@ -573,12 +582,12 @@ jobs:
 
       - name: Marcar publicación
         id: publish-result
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish == true }}
         run: echo "published=true" >> "$GITHUB_OUTPUT"
 
   pages:
     needs: build
-    if: ${{ needs.build.outputs.published == 'true' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish == true && needs.build.outputs.published == 'true' }}
     runs-on: ubuntu-24.04
     concurrency:
       group: pages

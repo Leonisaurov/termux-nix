@@ -11,7 +11,9 @@ Este módulo define el contrato de ``candidate-info.json`` (metadato SEPARADO
 del manifiesto de bootstrap, que mantiene su schema 1 y sus claves exactas) y
 lo valida fail-closed:
 
-- ``source.commit`` identifica el checkout;
+- ``source.commit`` identifica el checkout con el SHA completo de 40 hex
+  (los manifiestos históricos con prefijo corto ya no son válidos como
+  candidatos nuevos; el verificador fail-closed los rechaza);
 - ``source.termuxpkgs_sha256`` es el hash del árbol ``nix/termuxpkgs`` del
   checkout;
 - ``flake.termuxpkgs_sha256`` debe coincidir con el del flake candidato y con
@@ -39,7 +41,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
-COMMIT = re.compile(r"^[0-9a-f]{7,64}$")
+# CI-012: los manifiestos de candidato firmados nuevos deben fijar el commit
+# fuente COMPLETO (40 hex), no un prefijo ambiguo.
+COMMIT = re.compile(r"^[0-9a-f]{40}$")
 STORE_DIR = "/data/data/com.termux/files/usr/nix/store"
 
 KIND = "termux-nix-private-candidate"

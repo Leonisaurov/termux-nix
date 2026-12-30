@@ -10,9 +10,9 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Release del bootstrap firmado'
-        default: 'v0.4.0-m22-rc3'
-        required: false
+        description: 'Release del bootstrap firmado (OBLIGATORIO: candidato explícito; sin default obsoleto)'
+        required: true
+        type: string
 
       skip_avd:
         description: 'Omitir job AVD ya validado (reintento focalizado MicroVM)'
@@ -30,7 +30,22 @@ env:
   PROOT_COMMIT: '0317fa618432d7350f2f2d7a4bc941144cde5643'
 
 jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Exigir release de candidato explícito
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          [ -n "${RELEASE_TAG:-}" ] || { echo "FAIL: release_tag vacío" >&2; exit 1; }
+          case "$RELEASE_TAG" in
+            v0.4.0-m22-rc3) echo "FAIL: default obsoleto v0.4.0-m22-rc3 no permitido" >&2; exit 1 ;;
+          esac
+          echo "qualification-target=$RELEASE_TAG"
+
   avd-x86_64:
+    needs: preflight
     if: ${{ !inputs.skip_avd }}
     name: M22.3/M22.4 declarativo (AVD x86_64 4 KiB)
     uses: ./.github/workflows/android-emulator.yml
@@ -38,10 +53,11 @@ jobs:
       api_level: '33'
       page_size: 4k
       mode: m22decl
-      release_tag: ${{ inputs.release_tag || 'v0.4.0-m22-rc3' }}
+      release_tag: ${{ inputs.release_tag }}
       termux_apk_source: release
 
   ndk-shims:
+    needs: preflight
     name: NDK shims aarch64 (bionic-compat)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -174,7 +190,7 @@ jobs:
       - name: Prefetch signed bootstrap into /system (host cache)
         id: bootstrap-prefetch
         env:
-          RELEASE_TAG: ${{ inputs.release_tag || 'v0.4.0-m22-rc3' }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
           RELEASE_REPO: ${{ github.repository }}
           BOOTSTRAP_URL_IN: ''
           BOOTSTRAP_SHA256_IN: ''
@@ -239,7 +255,7 @@ jobs:
         env:
           TMPDIR: ${{ runner.temp }}
           TERMUX_MICROVM_RAM: '8192M'
-          RELEASE_TAG: ${{ inputs.release_tag || 'v0.4.0-m22-rc3' }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
           RELEASE_REPO: ${{ github.repository }}
           PREFETCH_ENABLED: ${{ steps.bootstrap-prefetch.outputs.enabled }}
           PREFETCH_SHA256: ${{ steps.bootstrap-prefetch.outputs.sha256 }}
