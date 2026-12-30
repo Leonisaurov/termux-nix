@@ -4,6 +4,14 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
+## Workstream F3 — cualificación privada finita (2026-12-30, sesión 65)
+
+- **Estado Git**: rama `fix/audit-snapshot-candidate-integrity` (worktree `/home/leonisauro/Develop/Termux/wt-f1-snapshot`), base de producción `9871402939248a3d145312fab856a7e96c24b154` sobre F2 `0d414b7`; PR #11 abierto sin fusionar. `main` `071dcca5…`, integración `279bf4f3…`, `v0.4.2-m22` y distribución pública intactos.
+- **Implementación**: `s2-candidate-v2.yml` exporta/subir NARs privados S2 v2 a Actions (sin tocar bindings/caché pública); test asociado. Sin otros cambios de producto.
+- **Aplicabilidad**: bootstrap F1 (`52735352023`/`52735356865`), repair `52735361266` y bindings S2 v2 F1 siguen aplicables; ruta schema 2 regenerada y verificada en runs `52830544884`/`52832010589` (`publish=false`, firmas/pin OK). S2 v2 aarch64 run `52832005764` reproduce 12/12 identidades y exporta NARs privados; `s2-v2-promotion` rc=2 sin cualificación nativa.
+- **Política**: evaluación sobre candidatos reales con evidencia solo de casos host → `qualification_incomplete`, no elegible; publicación denegada; `v0.4.2-m22` binding verificado.
+- **Bloqueo/siguiente**: SM-G781U no apareció en ADB (`adb devices` vacío, `tx status` sin dispositivo); **no se ejecutó sesión física**. Al reconectar, ejecutar staging reversible + cualificación coherente/S2 v2 con `setsid` y logs, sin `pm clear`, preservando B+D y rollback. Detalle y hashes en `docs/evidence/workstream-f3-2026-12-30.md` y `PROGRESS.md` sesión 65. No fusionar ni publicar; NPS-006 STAGED; 16 KiB BLOCKED.
+
 ## Workstream F1 — candidatos privados coherentes y S2 v2 privado (2026-12-30, sesión 63)
 
 - **Estado Git**: rama `fix/audit-snapshot-candidate-integrity` (worktree `/home/leonisauro/Develop/Termux/wt-f1-snapshot`), código `bfde358f094189c2f483f0ae4725635898b75c66` sobre `d53c637`; PR #11 abierto contra `integration/audit-dependency-native-runtime`, sin fusionar ni publicar. `main`, integración, tag `v0.4.2-m22` `5088563917c1`, snapshots/caché/bindings/Pages públicos intactos.
