@@ -4,6 +4,14 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
+## Workstream F1 — candidatos privados coherentes y S2 v2 privado (2026-12-30, sesión 63)
+
+- **Estado Git**: rama `fix/audit-snapshot-candidate-integrity` (worktree `/home/leonisauro/Develop/Termux/wt-f1-snapshot`), código `bfde358f094189c2f483f0ae4725635898b75c66` sobre `d53c637`; PR #11 abierto contra `integration/audit-dependency-native-runtime`, sin fusionar ni publicar. `main`, integración, tag `v0.4.2-m22` `5088563917c1`, snapshots/caché/bindings/Pages públicos intactos.
+- **Implementación**: `candidate-info.json(.sig)` separado del manifiesto bootstrap schema 1; fixture coherente con pin `termuxpkgs` del source commit; `ci/prepare-frozen-catalog.py` deriva catálogo canónico del flake base y filtra `packages.json` vivo para `candidate-bootstrap`, `repair-package` y S2 v2 sin reducir inventario (`skipped=0`); `qualification-pin.py` resuelve el pin desde el tag de release; GEN-004/GEN-005 corregidos con regresiones; S2 v2 privado vía `--candidate-adapter-v2`, bindings firmados y workflow reusable/dispatchable.
+- **CI verde sobre `bfde358`**: `lint` `52735276569`/`52735286261`; `candidate-bootstrap` `52735352023` (x86_64) y `52735356865` (aarch64), bundles firmados con `candidate-info`/snapshot/flake/catálogo verificados y `SHA256SUMS` OK; `repair-package` `52735361266` (`arch=both`, `publish=false`) con inventario 2928/3064, `skipped=0` y `vim` reproducible; S2 v2 privado `52735366063`/`52735370187` con 12 paquetes v2, reproducción independiente y bindings firmados (`privateOnly=true`, `published=false`, `stableRelease=false`). Hashes y detalles en `PROGRESS.md` sesión 63 y `docs/evidence/integration-audit-bd-2026-12-29.md` §9.
+- **Pruebas locales**: suite completa **1410 OK (skipped=1)**; focalizadas de provenance/repair/S2/pin/declarative OK; `py_compile`, `git diff --check`, YAML y `bash -n` OK.
+- **Límites/siguiente**: no se tocó el teléfono físico ni se ejecutó infraestructura pesada local; no se relanzó la matriz AVD/declarativa completa; NPS-006 sigue STAGED; hueco 16 KiB abierto; S2 v2 solo privado; no es readiness de release estable. Revisión del propietario en PR #11 y, solo con autorización explícita, promoción/publicación. **No fusionar automáticamente.**
+
 ## Estabilización baseline: reparación offline y CI de flake-eval (2026-12-27, sesión 62)
 
 - **Estado Git**: rama `fix/flake-eval-snapshot-release-resolution` sobre `0e6b689` + `4f1c7e8` + commit de repair; sin fusionar a `main`, sin publicar/promover releases ni tocar assets/tags/Pages/`v0.4.2-m22`.
