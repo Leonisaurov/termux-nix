@@ -555,8 +555,10 @@ class SelectivePacmanImportTests(unittest.TestCase):
     def run_import(self, **kwargs):
         out = self.root / "import.json"
         kwargs.setdefault("include_disabled", True)
+        selected_sources = kwargs.pop(
+            "sources", ["termux-pacman-main"])
         summary = mc.selective_pacman_import(
-            CONFIG, self.sources, "x86_64", ["termux-pacman-main"], out,
+            CONFIG, self.sources, "x86_64", selected_sources, out,
             catalog_dirs=[str(self.apt_out)], **kwargs)
         return summary, json.loads(out.read_text())
 
@@ -642,6 +644,130 @@ class SelectivePacmanImportTests(unittest.TestCase):
         self.assertIn("inexistente", str(ctx.exception))
         with self.assertRaises(mc.CatalogError):
             self.run_import()
+
+    def test_nps003_multiples_proveedores_no_descarta_candidato_sano_posterior(self):
+        write_source(self.sources, "termux-pacman-main", "x86_64",
+                     pacman_db([
+                         {"name": "app", "version": "1.0-1",
+                          "depends": ["virt>=1.0"]},
+                         {"name": "a-badprov", "version": "1.0-1",
+                          "provides": ["virt=2.0"],
+                          "depends": ["ghost"]},
+                         {"name": "b-goodprov", "version": "1.0-1",
+                          "provides": ["virt=2.0"]},
+                     ]))
+        summary, doc = self.run_import(include=["app"])
+        selected = summary["selected_packages"]
+        self.assertIn("termux-pacman-main/app", selected)
+        self.assertIn("termux-pacman-main/b-goodprov", selected)
+        self.assertNotIn("termux-pacman-main/a-badprov", selected)
+        entry = doc["packages"]["termux-pacman-main/app"]
+        self.assertEqual(
+            entry["dependency_resolution"][0]["resolved"],
+            {"kind": "pacman", "name": "virt",
+             "qualified": "termux-pacman-main/b-goodprov"})
+        self.assertEqual(doc["resolution_status"], "solution")
+        self.assertEqual(doc["search"]["method"], "bounded-backtracking")
+
+    def test_nps016_cambio_coordinado_de_proveedor_por_conflicto(self):
+        write_source(self.sources, "termux-pacman-main", "x86_64",
+                     pacman_db([
+                         {"name": "app", "version": "1.0-1",
+                          "depends": ["virt"]},
+                         {"name": "other", "version": "1.0-1"},
+                         {"name": "a-badprov", "version": "1.0-1",
+                          "provides": ["virt"], "conflicts": ["other"]},
+                         {"name": "b-goodprov", "version": "1.0-1",
+                          "provides": ["virt"]},
+                     ]))
+        summary, doc = self.run_import(include=["app", "other"])
+        selected = summary["selected_packages"]
+        self.assertIn("termux-pacman-main/b-goodprov", selected)
+        self.assertIn("termux-pacman-main/other", selected)
+        self.assertNotIn("termux-pacman-main/a-badprov", selected)
+
+    def test_nps003_or_cruzado_repo_elige_alternativa_sana_posterior(self):
+        write_source(self.sources, "termux-pacman-main", "x86_64",
+                     pacman_db([
+                         {"name": "libgood", "version": "1.0-1"},
+                     ]))
+        write_source(self.sources, "termux-pacman-x11", "x86_64",
+                     pacman_db([
+                         {"name": "xpacor", "version": "1.0-1",
+                          "depends": ["virt | libgood>=1.0"]},
+                         {"name": "xbad", "version": "1.0-1",
+                          "provides": ["virt"], "depends": ["ghost"]},
+                     ]))
+        summary, doc = self.run_import(
+            include=["xpacor"],
+            sources=["termux-pacman-main", "termux-pacman-x11"])
+        selected = summary["selected_packages"]
+        self.assertIn("termux-pacman-x11/xpacor", selected)
+        self.assertIn("termux-pacman-main/libgood", selected)
+        self.assertNotIn("termux-pacman-x11/xbad", selected)
+
+    def test_nps016_combinacion_insatisfacible_conflicto(self):
+        write_source(self.sources, "termux-pacman-main", "x86_64",
+                     pacman_db([
+                         {"name": "a-conf", "version": "1.0-1",
+                          "conflicts": ["b-seed"]},
+                         {"name": "b-seed", "version": "1.0-1"},
+                     ]))
+        with self.assertRaises(mc.CatalogError) as ctx:
+            self.run_import(include=["a-conf", "b-seed"])
+        msg = str(ctx.exception)
+        self.assertIn("conflicto en importación selectiva", msg)
+        self.assertIn("sin combinación válida en el universo modelado", msg)
+
+    def test_nps016_presupuesto_agotado_no_es_insatisfacibilidad(self):
+        write_source(self.sources, "termux-pacman-main", "x86_64",
+                     pacman_db([
+                         {"name": "app", "version": "1.0-1",
+                          "depends": ["virt"]},
+                         {"name": "a-badprov", "version": "1.0-1",
+                          "provides": ["virt"], "depends": ["ghost"]},
+                         {"name": "b-goodprov", "version": "1.0-1",
+                          "provides": ["virt"]},
+                     ]))
+        with self.assertRaises(mc.CatalogError) as ctx:
+            self.run_import(include=["app"], max_search_states=1)
+        msg = str(ctx.exception)
+        self.assertIn("presupuesto de búsqueda agotado", msg)
+        self.assertIn("búsqueda incompleta", msg)
+        self.assertIn("no se puede concluir", msg)
+
+    def test_nps016_determinismo_repetido(self):
+        write_source(self.sources, "termux-pacman-main", "x86_64",
+                     pacman_db([
+                         {"name": "app", "version": "1.0-1",
+                          "depends": ["virt"]},
+                         {"name": "a-badprov", "version": "1.0-1",
+                          "provides": ["virt"], "depends": ["ghost"]},
+                         {"name": "b-goodprov", "version": "1.0-1",
+                          "provides": ["virt"]},
+                     ]))
+        out = self.root / "det.json"
+        s1 = mc.selective_pacman_import(
+            CONFIG, self.sources, "x86_64", ["termux-pacman-main"], out,
+            catalog_dirs=[str(self.apt_out)], include=["app"],
+            include_disabled=True)
+        first = out.read_bytes()
+        s2 = mc.selective_pacman_import(
+            CONFIG, self.sources, "x86_64", ["termux-pacman-main"], out,
+            catalog_dirs=[str(self.apt_out)], include=["app"],
+            include_disabled=True)
+        self.assertEqual(first, out.read_bytes())
+        self.assertEqual(json.dumps(s1, sort_keys=True),
+                         json.dumps(s2, sort_keys=True))
+        self.assertEqual(s1["selected_packages"],
+                         ["termux-pacman-main/app",
+                          "termux-pacman-main/b-goodprov"])
+
+    def test_nps016_camino_ordinario_un_estado(self):
+        summary, doc = self.run_import(include=["pac-no-dep"])
+        self.assertEqual(doc["resolution_status"], "solution")
+        self.assertEqual(doc["search"]["visited_states"], 1)
+        self.assertFalse(doc["search"]["exhausted"])
 
     def test_cli_pacman_import(self):
         out = self.root / "cli-import.json"
@@ -797,7 +923,7 @@ class ResolverSemanticsTests(unittest.TestCase):
     """Regresiones de capacidades, alternativas, proveedores y ciclos."""
 
     def _pkg(self, name, version="1.0-1", depends=None, provides=None,
-             build_depends=None):
+             build_depends=None, conflicts=None, breaks=None):
         return {
             "name": name, "version": version, "package_arch": "x86_64",
             "filename": f"{name}.deb", "url": f"file:///x/{name}.deb",
@@ -805,11 +931,13 @@ class ResolverSemanticsTests(unittest.TestCase):
             "essential": False,
             "depends_groups": depends or [],
             "build_depends_groups": build_depends or [],
-            "provides": provides or [], "recommends": [], "conflicts": [],
-            "breaks": [], "replaces": [],
+            "provides": provides or [], "recommends": [],
+            "conflicts": conflicts or [],
+            "breaks": breaks or [], "replaces": [],
         }
 
-    def _resolve(self, packages, providers=None, system_virtual=None):
+    def _resolve(self, packages, providers=None, system_virtual=None,
+                 max_search_states=None):
         repo = {
             "id": "r", "arch": "x86_64", "format": "debian",
             "abi": "bionic", "priority": 50, "snapshot": "snap-r",
@@ -823,7 +951,8 @@ class ResolverSemanticsTests(unittest.TestCase):
             "sources": {"r": repo["config"]},
             "system_virtual_dependencies": system_virtual or [],
         }
-        resolver = mc.Resolver(config, {"r": repo})
+        resolver = mc.Resolver(config, {"r": repo},
+                               max_search_states=max_search_states)
         return resolver.resolve_all(), repo
 
     def test_grupo_or_con_alternativa_ausente_resuelve_la_sana(self):
@@ -912,6 +1041,104 @@ class ResolverSemanticsTests(unittest.TestCase):
                          ["dependencia ausente en repos permitidos"])
         self.assertEqual(result["reports"]["r"]["missing_alternatives"],
                          ["ghost"])
+
+    def test_nps016_reconsideracion_coordinada_de_proveedor(self):
+        pkgs = {
+            "app": self._pkg("app", depends=[
+                [("virt", None, None)], [("alt", None, None)]]),
+            "badprov": self._pkg(
+                "badprov", provides=[{"name": "virt", "op": None,
+                                      "version": None}],
+                conflicts=[{"name": "alt", "op": None, "version": None}]),
+            "goodprov": self._pkg(
+                "goodprov", provides=[{"name": "virt", "op": None,
+                                       "version": None}]),
+            "alt": self._pkg("alt"),
+        }
+        providers = {"virt": [("badprov", None), ("goodprov", None)]}
+        result, _ = self._resolve(pkgs, providers)
+        manifest = result["manifests"]["r"]
+        app = manifest["app"]
+        self.assertFalse(app["broken"])
+        self.assertEqual(app["depends_qualified"],
+                         ["r/goodprov", "r/alt"])
+        self.assertEqual(result["search"]["method"], "bounded-backtracking")
+        self.assertEqual(result["search"]["fallback_packages"], 1)
+        self.assertEqual(result["reports"]["r"]["semantics_rev"],
+                         "m21-multirepo-3:debian")
+        self.assertEqual(result["reports"]["r"]["search"]["method"],
+                         "bounded-backtracking")
+
+    def test_nps016_insatisfacible_por_conflicto_demostrado(self):
+        pkgs = {
+            "app": self._pkg("app", depends=[
+                [("virt", None, None)], [("alt", None, None)]]),
+            "badprov": self._pkg(
+                "badprov", provides=[{"name": "virt", "op": None,
+                                      "version": None}],
+                conflicts=[{"name": "alt", "op": None, "version": None}]),
+            "alt": self._pkg("alt"),
+        }
+        providers = {"virt": [("badprov", None)]}
+        result, _ = self._resolve(pkgs, providers)
+        app = result["manifests"]["r"]["app"]
+        self.assertTrue(app["broken"])
+        self.assertTrue(any("conflicto entre dependencias" in reason
+                            for reason in app["broken_reasons"]))
+        self.assertEqual(result["search"]["method"], "bounded-backtracking")
+        self.assertEqual(result["search"]["unsatisfiable_packages"], 1)
+        self.assertEqual(result["search"]["incomplete_packages"], 0)
+        self.assertFalse(result["search"]["exhausted"])
+        self.assertEqual(result["reports"]["r"]["search"]["unsatisfiable_packages"], 1)
+
+    def test_nps016_presupuesto_resolvedor_incompleto_no_insatisfacible(self):
+        pkgs = {
+            "app": self._pkg("app", depends=[
+                [("virt", None, None)], [("alt", None, None)]]),
+            "badprov": self._pkg(
+                "badprov", provides=[{"name": "virt", "op": None,
+                                      "version": None}],
+                conflicts=[{"name": "alt", "op": None, "version": None}]),
+            "goodprov": self._pkg(
+                "goodprov", provides=[{"name": "virt", "op": None,
+                                       "version": None}]),
+            "alt": self._pkg("alt"),
+        }
+        providers = {"virt": [("badprov", None), ("goodprov", None)]}
+        result, _ = self._resolve(pkgs, providers, max_search_states=1)
+        app = result["manifests"]["r"]["app"]
+        self.assertTrue(app["broken"])
+        self.assertTrue(any("búsqueda acotada de dependencias incompleta" in r
+                            for r in app["broken_reasons"]))
+        self.assertTrue(result["search"]["exhausted"])
+        self.assertEqual(result["search"]["incomplete_packages"], 1)
+        self.assertEqual(result["search"]["unsatisfiable_packages"], 0)
+
+    def test_nps016_camino_greedy_y_determinismo(self):
+        pkgs = {
+            "app": self._pkg("app", depends=[[("lib", None, None)]]),
+            "lib": self._pkg("lib"),
+        }
+        result1, _ = self._resolve(pkgs)
+        result2, _ = self._resolve(pkgs)
+        self.assertEqual(json.dumps(result1, sort_keys=True),
+                         json.dumps(result2, sort_keys=True))
+        self.assertEqual(result1["search"]["method"], "greedy")
+        self.assertEqual(result1["search"]["visited_states"], 2)
+        self.assertFalse(result1["search"]["exhausted"])
+        self.assertEqual(result1["manifests"]["r"]["app"]["depends_qualified"],
+                         ["r/lib"])
+
+    def test_nps013_ciclo_runtime_valido_en_resolvedor(self):
+        pkgs = {
+            "a": self._pkg("a", depends=[[("b", None, None)]]),
+            "b": self._pkg("b", depends=[[("a", None, None)]]),
+        }
+        result, _ = self._resolve(pkgs)
+        self.assertFalse(result["manifests"]["r"]["a"]["broken"])
+        self.assertFalse(result["manifests"]["r"]["b"]["broken"])
+        self.assertTrue(result["cycles"])
+        self.assertEqual(result["build_cycles"], [])
 
 
 if __name__ == "__main__":

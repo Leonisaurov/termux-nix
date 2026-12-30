@@ -39,7 +39,7 @@ class ClosurePlanTests(unittest.TestCase):
         return path
 
     def plan(self, base_rows, requested, closure, expect_ok=True,
-             max_rounds=None):
+             max_rounds=None, max_search_states=None):
         f_base = self.base / "base.tsv"
         f_req = self.base / "req.txt"
         f_clo = self.base / "clo.txt"
@@ -55,6 +55,8 @@ class ClosurePlanTests(unittest.TestCase):
                "--closure-file", str(f_clo), "--out", str(f_out)]
         if max_rounds is not None:
             cmd += ["--max-rounds", str(max_rounds)]
+        if max_search_states is not None:
+            cmd += ["--max-search-states", str(max_search_states)]
         proc = subprocess.run(cmd, capture_output=True, text=True)
         if expect_ok:
             self.assertEqual(proc.returncode, 0, proc.stderr)
@@ -290,6 +292,157 @@ class ClosurePlanTests(unittest.TestCase):
         proc, data, _ = self.plan([], [str(a)], [str(a)])
         self.assertEqual(proc.stderr, "")
         self.assertEqual(data["add"], [])
+
+    def test_nps016_cambio_coordinado_de_proveedor_y_version(self):
+        # root1 acepta cualquier proveedor de virt; root2 exige lib=1.0.
+        # aprov (proveedor de virt) exige lib=2.0 y bprov exige lib=1.0:
+        # el greedy oscila entre versiones; la búsqueda acotada debe cambiar
+        # coordinadamente proveedor y versión para encontrar la solución.
+        root1 = self.pkg("r1-root1-1.0-x86_64", "root1", "1.0",
+                         {"bin/root1": "r1"},
+                         control={"depends": "virt\n"})
+        root2 = self.pkg("r2-root2-1.0-x86_64", "root2", "1.0",
+                         {"bin/root2": "r2"},
+                         control={"depends": "lib (= 1.0)\n"})
+        aprov = self.pkg("a-aprov-1.0-x86_64", "aprov", "1.0",
+                         {"bin/aprov": "a"},
+                         control={"provides": "virt\n",
+                                  "depends": "lib (= 2.0)\n"})
+        bprov = self.pkg("b-bprov-1.0-x86_64", "bprov", "1.0",
+                         {"bin/bprov": "b"},
+                         control={"provides": "virt\n",
+                                  "depends": "lib (= 1.0)\n"})
+        lib1 = self.pkg("l-lib-1.0-x86_64", "lib", "1.0",
+                        {"lib/lib.so": "1"})
+        lib2 = self.pkg("m-lib-2.0-x86_64", "lib", "2.0",
+                        {"lib/lib.so": "2"})
+        proc, data, _ = self.plan(
+            [], [str(root1), str(root2)],
+            [str(root1), str(root2), str(aprov), str(bprov),
+             str(lib1), str(lib2)])
+        self.assertEqual(proc.stderr, "")
+        self.assertEqual(data["resolution_status"], "solution")
+        self.assertEqual(data["search"]["method"], "bounded-backtracking")
+        selected = {x["path"] for x in data["selected"]}
+        self.assertIn(str(root1), selected)
+        self.assertIn(str(root2), selected)
+        self.assertIn(str(bprov), selected)
+        self.assertIn(str(lib1), selected)
+        self.assertNotIn(str(aprov), selected)
+        self.assertNotIn(str(lib2), selected)
+
+    def test_nps016_proveedor_en_conflicto_se_reconsidera(self):
+        root = self.pkg("root-1.0-x86_64", "root", "1.0",
+                        {"bin/root": "r"},
+                        control={"depends": "virt\n"})
+        badprov = self.pkg("a-badprov-1.0-x86_64", "badprov", "1.0",
+                           {"bin/badprov": "b"},
+                           control={"provides": "virt\n",
+                                    "conflicts": "root\n"})
+        goodprov = self.pkg("b-goodprov-1.0-x86_64", "goodprov", "1.0",
+                            {"bin/goodprov": "g"},
+                            control={"provides": "virt\n"})
+        proc, data, _ = self.plan(
+            [], [str(root)],
+            [str(root), str(badprov), str(goodprov)])
+        self.assertEqual(proc.stderr, "")
+        self.assertEqual(data["resolution_status"], "solution")
+        self.assertEqual(data["search"]["method"], "bounded-backtracking")
+        selected = {x["path"] for x in data["selected"]}
+        self.assertIn(str(goodprov), selected)
+        self.assertNotIn(str(badprov), selected)
+
+    def test_nps016_alternativa_ciclo_runtime_y_conflicto(self):
+        root = self.pkg("root-1.0-x86_64", "root", "1.0",
+                        {"bin/root": "r"},
+                        control={"depends": "virt | fallback\n"})
+        badprov = self.pkg("a-badprov-1.0-x86_64", "badprov", "1.0",
+                           {"bin/badprov": "b"},
+                           control={"provides": "virt\n",
+                                    "conflicts": "root\n"})
+        cycprov = self.pkg("b-cycprov-1.0-x86_64", "cycprov", "1.0",
+                           {"bin/cycprov": "c"},
+                           control={"provides": "virt\n",
+                                    "depends": "root\n"})
+        fallback = self.pkg(
+            "c-fallback-1.0-x86_64", "fallback", "1.0",
+            {"bin/fallback": "f"},
+            url="https://packages-cf.termux.dev/apt/termux-x11/fallback.deb")
+        proc, data, _ = self.plan(
+            [], [str(root)],
+            [str(root), str(badprov), str(cycprov), str(fallback)])
+        self.assertEqual(proc.stderr, "")
+        self.assertEqual(data["resolution_status"], "solution")
+        selected = {x["path"] for x in data["selected"]}
+        self.assertIn(str(cycprov), selected)
+        self.assertNotIn(str(badprov), selected)
+        self.assertTrue(data["runtime_cycles"])
+
+    def test_nps016_insatisfacible_por_versiones_exactas_en_conflicto(self):
+        root1 = self.pkg("root1-1.0-x86_64", "root1", "1.0",
+                         {"bin/root1": "r1"},
+                         control={"depends": "lib (= 1.0)\n"})
+        root2 = self.pkg("root2-1.0-x86_64", "root2", "1.0",
+                         {"bin/root2": "r2"},
+                         control={"depends": "lib (= 2.0)\n"})
+        lib1 = self.pkg("lib-1.0-x86_64", "lib", "1.0",
+                        {"lib/lib.so": "1"})
+        lib2 = self.pkg("lib-2.0-x86_64", "lib", "2.0",
+                        {"lib/lib.so": "2"})
+        proc, data, _ = self.plan(
+            [], [str(root1), str(root2)],
+            [str(root1), str(root2), str(lib1), str(lib2)],
+            expect_ok=False)
+        self.assertEqual(data["resolution_status"], "unsatisfiable")
+        self.assertIn("dependencia", proc.stderr)
+
+    def test_nps016_presupuesto_busqueda_agotado_es_incompleto(self):
+        root = self.pkg("root-1.0-x86_64", "root", "1.0",
+                        {"bin/root": "r"},
+                        control={"depends": "virt\n"})
+        badprov = self.pkg("a-badprov-1.0-x86_64", "badprov", "1.0",
+                           {"bin/badprov": "b"},
+                           control={"provides": "virt\n",
+                                    "conflicts": "root\n"})
+        goodprov = self.pkg("b-goodprov-1.0-x86_64", "goodprov", "1.0",
+                            {"bin/goodprov": "g"},
+                            control={"provides": "virt\n"})
+        proc, data, _ = self.plan(
+            [], [str(root)],
+            [str(root), str(badprov), str(goodprov)],
+            max_search_states=1, expect_ok=False)
+        self.assertEqual(data["resolution_status"], "incomplete")
+        self.assertTrue(data["search"]["exhausted"])
+        self.assertIn("presupuesto de búsqueda acotada agotado", proc.stderr)
+        self.assertIn("búsqueda incompleta", proc.stderr)
+        self.assertIn("no demuestra", proc.stderr)
+
+    def test_nps016_determinismo_repetido_y_camino_greedy(self):
+        root = self.pkg("root-1.0-x86_64", "root", "1.0",
+                        {"bin/root": "r"},
+                        control={"depends": "virt\n"})
+        badprov = self.pkg("a-badprov-1.0-x86_64", "badprov", "1.0",
+                           {"bin/badprov": "b"},
+                           control={"provides": "virt\n",
+                                    "conflicts": "root\n"})
+        goodprov = self.pkg("b-goodprov-1.0-x86_64", "goodprov", "1.0",
+                            {"bin/goodprov": "g"},
+                            control={"provides": "virt\n"})
+        proc1, data1, _ = self.plan(
+            [], [str(root)], [str(root), str(badprov), str(goodprov)])
+        proc2, data2, _ = self.plan(
+            [], [str(root)], [str(root), str(badprov), str(goodprov)])
+        self.assertEqual(proc1.stderr, proc2.stderr)
+        self.assertEqual(json.dumps(data1, sort_keys=True),
+                         json.dumps(data2, sort_keys=True))
+        # Un paquete ordinario sin conflictos conserva el camino greedy.
+        simple = self.pkg("simple-1.0-x86_64", "simple", "1.0",
+                          {"bin/simple": "s"})
+        proc3, data3, _ = self.plan([], [str(simple)], [str(simple)])
+        self.assertEqual(proc3.stderr, "")
+        self.assertEqual(data3["resolution_status"], "solution")
+        self.assertEqual(data3["search"]["method"], "greedy")
+        self.assertEqual(data3["search"]["visited_states"], 1)
 
 
 if __name__ == "__main__":

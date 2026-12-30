@@ -20,6 +20,7 @@ No modifica nada: devuelve 0 si la transacción es coherente o 1 con el detalle
 de los conflictos por stderr.
 """
 import argparse
+from functools import cmp_to_key
 import hashlib
 import json
 import os
@@ -894,6 +895,24 @@ def plan_closure(args):
                     e.name, e.path)
         return sorted(uniq.values(), key=rank)
 
+    # Instantánea previa al bucle greedy: si el camino rápido no encuentra
+    # una selección consistente, la búsqueda acotada parte de las raíces y
+    # dependencias base sin las mutaciones del greedy.
+    greedy_fixed = dict(fixed)
+    greedy_choices = dict(choices)
+    greedy_remove = list(remove)
+    greedy_remove_seen = set(remove_seen)
+    greedy_skipped = [dict(x) for x in skipped]
+    pre_error_count = len(errors)
+    initial_selected = dict(greedy_fixed)
+    initial_required_names = set(initial_selected)
+    mutable_auto_names = {
+        b.name for b in base_s1
+        if not b.explicit and b.name not in req_by_name
+        and b.path not in greedy_remove_seen
+    }
+    immutable_names = initial_required_names - mutable_auto_names
+
     last_errors = []
     configured_rounds = getattr(args, "max_rounds", 0) or 0
     budget = (configured_rounds if configured_rounds > 0
@@ -1056,6 +1075,267 @@ def plan_closure(args):
             f"planificador no convergió tras {budget} iteraciones "
             "(presupuesto agotado); no se autoriza mutar el perfil")
 
+    if pre_error_count > 0:
+        resolution_status = "unsatisfiable"
+    elif converged and not last_errors:
+        resolution_status = "solution"
+    elif not converged:
+        resolution_status = "incomplete"
+    else:
+        resolution_status = "unsatisfiable"
+    search_method = "greedy"
+    search_budget = int(getattr(args, "max_search_states", 0) or 0)
+    if search_budget <= 0:
+        search_budget = 20000
+    search_stats = {
+        "method": search_method,
+        "visited_states": 1 if converged else 0,
+        "budget": search_budget,
+        "exhausted": False,
+    }
+
+    # NPS-016: respaldo de búsqueda acotada determinista. Se activa solo si
+    # el camino greedy convergió pero dejó errores de selección (dependencia,
+    # conflicto o colisión) y no hay errores inmutables previos. Explora
+    # combinaciones coordinadas de versiones/proveedores con estados
+    # canónicos visitados una sola vez; cada solución se valida de forma
+    # independiente antes de autorizar cualquier cambio en el perfil.
+    search_allowed = (
+        pre_error_count == 0 and
+        ((converged and last_errors) or
+         (not converged and configured_rounds == 0)))
+    if search_allowed:
+        all_search_entries = []
+        seen_search_paths = set()
+        for e in all_alt_entries + list(greedy_fixed.values()) + \
+                [x for v in greedy_choices.values() for x in [v]]:
+            if e.path not in seen_search_paths:
+                seen_search_paths.add(e.path)
+                all_search_entries.append(e)
+        domain_by_name: dict[str, list] = {}
+        for e in all_search_entries:
+            domain_by_name.setdefault(e.name, []).append(e)
+
+        def entry_cmp(a, b):
+            c = cmpv(a.version, b.version)
+            if c != 0:
+                return -c  # versión mayor primero
+            if a.name != b.name:
+                return -1 if a.name < b.name else 1
+            if a.path != b.path:
+                return -1 if a.path < b.path else 1
+            return 0
+        for name in domain_by_name:
+            domain_by_name[name] = sorted(
+                domain_by_name[name], key=cmp_to_key(entry_cmp))
+
+        def can_apply(sel, cand):
+            name = cand.name
+            if name in immutable_names:
+                return False
+            old = sel.get(name)
+            if old is not None:
+                if old.path == cand.path:
+                    return False
+                if old.channel != cand.channel:
+                    return False
+                if name in mutable_auto_names:
+                    # Dependencia automática preinstalada: nunca downgrade.
+                    return cmpv(cand.version, old.version) > 0
+                return True
+            if name in greedy_fixed and name in immutable_names:
+                return False
+            return True
+
+        def state_problems(sel):
+            entries = list(sel.values())
+            problems = []
+            for i, a in enumerate(sorted(entries, key=lambda x: (x.name, x.path))):
+                for b in sorted(entries, key=lambda x: (x.name, x.path))[i + 1:]:
+                    if a.path == b.path:
+                        continue
+                    if conflict_pair(a, b) or conflict_pair(b, a):
+                        problems.append((
+                            f"conflicto entre {a.name} {a.version} y "
+                            f"{b.name} {b.version}", [a, b]))
+            owners = {}
+            for e in entries:
+                for rel in path_files(e.path):
+                    owners.setdefault(rel, []).append(e)
+            for rel, group in sorted(owners.items()):
+                uniq = {}
+                for e in group:
+                    uniq.setdefault(e.path, e)
+                if len(uniq) < 2:
+                    continue
+                vals = list(uniq.values())
+                problems.append((
+                    f"conflicto de archivos en {args.prefix}/{rel}: " +
+                    ", ".join(f"{e.name} {e.version}" for e in vals), vals))
+            return problems
+
+        def satisfied_options(group, sel):
+            opts = []
+            for e in all_search_entries:
+                for dep, op, ver in group:
+                    if entry_has_provide(e, dep, op, ver):
+                        opts.append(e)
+                        break
+            uniq = {e.path: e for e in opts}
+            return sorted(uniq.values(), key=cmp_to_key(entry_cmp))
+
+        search_visited = set()
+        search_states = 0
+        search_exhausted = False
+        search_failure = {"reason": "sin selección consistente",
+                          "package": None, "group": None}
+
+        def search(sel):
+            nonlocal search_states, search_exhausted, search_failure
+            key = tuple(sorted((n, e.path) for n, e in sel.items()))
+            if key in search_visited:
+                return None
+            if search_states >= search_budget:
+                search_exhausted = True
+                return None
+            search_visited.add(key)
+            search_states += 1
+
+            problems = state_problems(sel)
+            if problems:
+                msg, involved = problems[0]
+                search_failure = {"reason": msg,
+                                  "package": involved[0].name,
+                                  "group": None}
+                branched = False
+                for ent in sorted(involved, key=lambda x: (x.name, x.path)):
+                    for cand in domain_by_name.get(ent.name, []):
+                        if not can_apply(sel, cand):
+                            continue
+                        branched = True
+                        new = dict(sel)
+                        new[cand.name] = cand
+                        found = search(new)
+                        if found is not None:
+                            return found
+                        if search_exhausted:
+                            return None
+                    if (ent.name in sel and
+                            ent.name not in initial_required_names):
+                        branched = True
+                        new = dict(sel)
+                        del new[ent.name]
+                        found = search(new)
+                        if found is not None:
+                            return found
+                        if search_exhausted:
+                            return None
+                if not branched:
+                    return None
+                # Si las alternativas directas no bastaron, permitir que el
+                # nivel anterior reconsidere su elección.
+                return None
+
+            for e in sorted(sel.values(), key=lambda x: (x.name, x.path)):
+                for group in e.depends:
+                    if select_group_satisfied(group, list(sel.values())):
+                        continue
+                    deps_txt = ", ".join(
+                        f"{d} ({o or ''} {v or ''})".strip()
+                        for d, o, v in group)
+                    search_failure = {
+                        "reason": f"{e.name} requiere {deps_txt}",
+                        "package": e.name, "group": group}
+                    opts = satisfied_options(group, sel)
+                    for cand in opts:
+                        if not can_apply(sel, cand):
+                            continue
+                        new = dict(sel)
+                        new[cand.name] = cand
+                        found = search(new)
+                        if found is not None:
+                            return found
+                        if search_exhausted:
+                            return None
+                    # Reconsiderar la versión/proveedor del propio paquete
+                    # que declara la dependencia (cambio coordinado).
+                    for cand in domain_by_name.get(e.name, []):
+                        if not can_apply(sel, cand):
+                            continue
+                        new = dict(sel)
+                        new[cand.name] = cand
+                        found = search(new)
+                        if found is not None:
+                            return found
+                        if search_exhausted:
+                            return None
+                    if e.name in sel and e.name not in initial_required_names:
+                        new = dict(sel)
+                        del new[e.name]
+                        found = search(new)
+                        if found is not None:
+                            return found
+                        if search_exhausted:
+                            return None
+                    return None
+            return sel
+
+        solution = search(dict(initial_selected))
+        search_method = "bounded-backtracking"
+        search_stats = {
+            "method": search_method,
+            "visited_states": search_states,
+            "budget": search_budget,
+            "exhausted": search_exhausted,
+        }
+        if solution is not None:
+            # Validación independiente final de la selección encontrada:
+            # dependencias, conflictos y colisiones ya se comprueban también
+            # en el bloque final, que rechaza cualquier plan no válido.
+            fixed.clear()
+            fixed.update(solution)
+            choices.clear()
+            last_errors = []
+            remove[:] = []
+            remove_seen.clear()
+            skipped[:] = [dict(x) for x in greedy_skipped]
+            selected_paths = {e.path for e in solution.values()}
+            for b in base_s1:
+                if b.path in requested_set or b.path in remove_seen:
+                    continue
+                chosen = solution.get(b.name)
+                if chosen is not None and chosen.path == b.path:
+                    continue
+                add_remove(
+                    b.path,
+                    f"reemplazado o no seleccionado por {chosen.path}"
+                    if chosen is not None else
+                    "no seleccionado en búsqueda acotada")
+            converged = True
+            resolution_status = "solution"
+        elif search_exhausted:
+            resolution_status = "incomplete"
+            last_errors = list(last_errors) + [
+                f"presupuesto de búsqueda acotada agotado tras "
+                f"{search_states} estados (límite {search_budget}); "
+                "búsqueda incompleta: no demuestra que las restricciones "
+                "sean insatisfacibles; no se autoriza mutar el perfil"]
+        else:
+            resolution_status = "unsatisfiable"
+            # La búsqueda acotada agotó todas las ramas del universo
+            # modelado sin solución. Si el presupuesto de iteraciones greedy
+            # era automático, reemplazar el mensaje de no-convergencia por el
+            # diagnóstico de insatisfacibilidad comprobada (no es agotamiento
+            # de búsqueda). Con --max-rounds explícito se conserva el
+            # contrato histórico de presupuesto de iteraciones.
+            reason = str(search_failure.get("reason") or "").strip()
+            if configured_rounds == 0 and reason:
+                label = ("conflicto" if reason.startswith("conflicto")
+                         else "dependencia")
+                last_errors = [
+                    f"{label}: {reason}; sin combinación válida en el "
+                    "universo modelado"]
+
     # Validación final de consistencia: el cierre seleccionado debe satisfacer
     # todas las dependencias (incluidos proveedores virtuales), no contener
     # conflictos declarados ni colisiones de archivos aplicables. Esta
@@ -1153,6 +1433,8 @@ def plan_closure(args):
                 last_errors.append(err)
     if last_errors:
         errors.extend(last_errors)
+    if resolution_status == "solution" and (errors or final_errors):
+        resolution_status = "unsatisfiable"
 
     # 5) Construir resultado determinista (aunque haya errores: diagnóstico).
     selected = dict(fixed)
@@ -1160,8 +1442,6 @@ def plan_closure(args):
         if name not in fixed:
             selected[name] = e
     selected_paths = {e.path for e in selected.values()}
-    for p in [r[2] for r in base_rows] + requested_paths + closure_paths:
-        pass
     # Candidatos no seleccionados (incluidos los de nombres fijos).
     for name, ents in alt_by_name.items():
         for e in ents:
@@ -1180,6 +1460,8 @@ def plan_closure(args):
     add = sorted(p for p in selected_paths if p not in active_known)
     result["add"] = add
     result["converged"] = converged
+    result["resolution_status"] = resolution_status
+    result["search"] = search_stats
     result["runtime_cycles"] = runtime_cycles
     result["remove"] = sorted(set(remove))
     result["selected"] = [
@@ -1225,7 +1507,10 @@ def main(argv=None):
     pp.add_argument("--closure-file", required=True)
     pp.add_argument("--out", default="")
     pp.add_argument("--max-rounds", type=int, default=0,
-                    help="límite acotado de iteraciones (0=automático)")
+                    help="límite acotado de iteraciones greedy (0=automático)")
+    pp.add_argument("--max-search-states", type=int, default=20000,
+                    help="presupuesto determinista de estados para la "
+                         "búsqueda acotada de respaldo (default 20000)")
     args = ap.parse_args(argv)
     if args.cmd == "verify":
         return verify(args)
