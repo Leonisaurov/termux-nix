@@ -499,7 +499,9 @@ jobs:
   release:
     # Publica el lote en el Release del catálogo (por defecto catalog-cache).
     # Por artefacto presente: si una arquitectura falla, la otra sí se publica.
-    if: ${{ always() && needs.catalog.result != 'cancelled' && needs.catalog.result != 'skipped' && !inputs.dry_run }}
+    # La mutación pública del Release solo se permite en dispatch explícito o
+    # schedule (sincronización diaria); nunca en push/pull_request.
+    if: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && always() && needs.catalog.result != 'cancelled' && needs.catalog.result != 'skipped' && !inputs.dry_run }}
     needs: catalog
     runs-on: ubuntu-24.04
     permissions:

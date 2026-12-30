@@ -348,6 +348,14 @@ class WorkflowIntegrationTests(unittest.TestCase):
         self.assertIn("allow_catalog_build", text)
         self.assertIn("needs.validate.outputs.allow_catalog_build == 'true'", text)
         self.assertIn("scripts/ci-plan.py", text)
+        # La publicación del Release del catálogo no puede ejecutarse en push
+        # ni pull_request: solo dispatch explícito o schedule.
+        import yaml
+        wf = yaml.safe_load(text)
+        release_if = wf["jobs"]["release"]["if"]
+        self.assertIn("github.event_name == 'workflow_dispatch'", release_if)
+        self.assertIn("github.event_name == 'schedule'", release_if)
+        self.assertIn("needs.catalog.result != 'skipped'", release_if)
 
     def test_flake_eval_workflow_usa_plan(self):
         text = self.read("flake-eval.yml")
