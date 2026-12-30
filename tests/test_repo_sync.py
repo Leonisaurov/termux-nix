@@ -234,6 +234,15 @@ class RepoSyncTests(unittest.TestCase):
         self.assertEqual(entry["status"], "changed")
         self.assertIn("dependencias cruzadas cambiadas", entry["reasons"])
 
+    def test_policy_fingerprint_cambia_con_semantics_rev(self):
+        doc = json.loads(CONFIG.read_text())
+        pilots = json.loads(PILOTS.read_text())
+        old = rs.policy_fingerprint(doc, pilots, "termux-x11",
+                                    "apt-semantics-2")
+        new = rs.policy_fingerprint(doc, pilots, "termux-x11",
+                                    "apt-semantics-3")
+        self.assertNotEqual(old, new)
+
     def test_compare_detecta_cambio_de_politica_del_resolvedor(self):
         self.write_meta("termux-x11", "x86_64", sha("a"), sha("1"))
         self.write_state("termux-x11", "x86_64", sha("a"), sha("1"))

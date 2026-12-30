@@ -183,5 +183,148 @@ class GenerationTests(unittest.TestCase):
             self.assertEqual(manifest["hello"]["depends"], ["libiconv"])
 
 
+
+class ConverterRegressionTests(unittest.TestCase):
+    PKG = ("Package: {n}\nArchitecture: aarch64\nVersion: {v}\n{extra}"
+           "Filename: pool/{n}.deb\nSHA256: s{n}\n\n")
+
+    def run_converter(self, text, *extra):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name)
+        index = base / "Packages"
+        index.write_text(text)
+        out = base / "catalog"
+        subprocess.run(
+            [sys.executable, str(SCRIPT), "--index", str(index), "--arch",
+             "aarch64", "--out-dir", str(out), *extra],
+            check=True, capture_output=True, text=True,
+        )
+        return (json.loads((out / "packages.json").read_text()),
+                json.loads((out / "report.json").read_text()))
+
+    def test_version_satisfies_none_no_cumple_restriccion(self):
+        self.assertFalse(conv.version_satisfies(None, ">=", "1.0"))
+        self.assertTrue(conv.version_satisfies(None, None, None))
+
+    def test_provides_sin_version_no_satisface_restriccion(self):
+        text = (self.PKG.format(n="app", v="1.0",
+                                extra="Depends: virt (>= 2.0)\n")
+                + self.PKG.format(n="prov", v="1.0",
+                                  extra="Provides: virt\n"))
+        manifest, report = self.run_converter(text, "--seed", "app")
+        self.assertTrue(manifest["app"]["broken"])
+        self.assertEqual(manifest["app"]["depends"], ["prov"])
+        self.assertEqual(len(report["version_violations"]), 1)
+        self.assertIsNone(report["version_violations"][0]["found"])
+
+    def test_alternativa_fallida_no_contamina_grupo_y_virtual_con_restriccion(self):
+        text = (self.PKG.format(n="app", v="1.0",
+                                extra="Depends: mksh | good\n")
+                + self.PKG.format(n="good", v="1.0", extra="")
+                + self.PKG.format(n="app2", v="1.0",
+                                  extra="Depends: sh (>= 1.0)\n")
+                + self.PKG.format(n="app3", v="1.0",
+                                  extra="Depends: sh\n"))
+        manifest, report = self.run_converter(
+            text, "--seed", "app", "--seed", "app2", "--seed", "app3")
+        self.assertFalse(manifest["app"]["broken"])
+        self.assertEqual(manifest["app"]["depends"], ["good"])
+        self.assertTrue(manifest["app2"]["broken"])
+        self.assertFalse(manifest["app3"]["broken"])
+        self.assertIn("sh", report["virtual"])
+        self.assertEqual(report["version_violations"], [])
+        missing = [m for m in report["missing_dependencies"]
+                   if m["package"] == "app2"]
+        self.assertEqual(len(missing), 1)
+        self.assertEqual(missing[0]["dependency"], "sh")
+        self.assertIn("restricción", missing[0]["reason"])
+
+    def test_expansion_recorre_todos_los_proveedores_y_evita_roto(self):
+        text = (self.PKG.format(n="app", v="1.0",
+                                extra="Depends: virt\n")
+                + self.PKG.format(n="badprov", v="1.0",
+                                  extra="Provides: virt\nDepends: absent\n")
+                + self.PKG.format(n="goodprov", v="1.0",
+                                  extra="Provides: virt\n"))
+        manifest, report = self.run_converter(text, "--seed", "app")
+        self.assertIn("badprov", manifest)
+        self.assertIn("goodprov", manifest)
+        self.assertTrue(manifest["badprov"]["broken"])
+        self.assertFalse(manifest["app"]["broken"])
+        self.assertEqual(manifest["app"]["depends"], ["goodprov"])
+
+    def test_dependencia_desconocida_no_se_convierte_en_virtual(self):
+        text = (self.PKG.format(n="app", v="1.0",
+                                extra="Depends: ghost\n")
+                + self.PKG.format(n="ok", v="1.0", extra="Depends: sh, libc\n"))
+        manifest, report = self.run_converter(
+            text, "--seed", "app", "--seed", "ok")
+        self.assertTrue(manifest["app"]["broken"])
+        self.assertEqual(manifest["app"]["depends"], [])
+        self.assertNotIn("ghost", report["virtual"])
+        missing = [m for m in report["missing_dependencies"]
+                   if m["package"] == "app"]
+        self.assertEqual(len(missing), 1)
+        self.assertEqual(missing[0]["dependency"], "ghost")
+        self.assertIn("capacidad de plataforma", missing[0]["reason"])
+        self.assertFalse(manifest["ok"]["broken"])
+        self.assertIn("sh", report["virtual"])
+        self.assertIn("libc", report["virtual"])
+
+    def test_ciclos_runtime_y_build_se_reportan_separados(self):
+        text = (self.PKG.format(n="a", v="1.0", extra="Depends: b\n")
+                + self.PKG.format(n="b", v="1.0", extra="Depends: a\n")
+                + self.PKG.format(n="x", v="1.0", extra="Build-Depends: y\n")
+                + self.PKG.format(n="y", v="1.0", extra="Build-Depends: x\n"))
+        manifest, report = self.run_converter(
+            text, "--seed", "a", "--seed", "x", "--seed", "y")
+        self.assertTrue(report["runtime_cycles"])
+        self.assertEqual(report["runtime_cycles"], report["cycles"])
+        self.assertTrue(report["build_cycles"])
+        flat_runtime = {n for cyc in report["runtime_cycles"] for n in cyc}
+        flat_build = {n for cyc in report["build_cycles"] for n in cyc}
+        self.assertEqual(flat_runtime, {"a", "b"})
+        self.assertEqual(flat_build, {"x", "y"})
+        self.assertEqual(manifest["a"]["depends"], ["b"])
+        self.assertEqual(manifest["x"]["depends"], [])
+        # NPS-013: metadatos runtime intactos; el corte de inputDrvs Nix es
+        # determinista y queda registrado en el manifiesto/default.nix.
+        self.assertEqual(manifest["b"]["depends"], ["a"])
+        self.assertEqual(manifest["b"]["nixInputDepends"], [])
+        self.assertEqual(manifest["b"]["cycleDroppedDeps"], ["a"])
+        self.assertNotIn("nixInputDepends", manifest["a"])
+        self.assertEqual(report["nix_cycle_back_edges"], {"b": ["a"]})
+        self.assertIn("nixInputDepends", conv.DEFAULT_NIX)
+        self.assertIn("effectiveDepends", conv.DEFAULT_NIX)
+
+    def test_manifiesto_aciclico_conserva_contrato_sin_campos_de_ciclo(self):
+        manifest, report = self.run_converter(
+            self.PKG.format(n="app", v="1.0", extra="Depends: dep\n")
+            + self.PKG.format(n="dep", v="1.0", extra=""),
+            "--seed", "app")
+        self.assertEqual(report["runtime_cycles"], [])
+        self.assertEqual(report["nix_cycle_back_edges"], {})
+        self.assertEqual(manifest["app"]["depends"], ["dep"])
+        for entry in manifest.values():
+            self.assertNotIn("nixInputDepends", entry)
+            self.assertNotIn("cycleDroppedDeps", entry)
+
+    def test_semantics_rev_cambio_por_nueva_resolucion(self):
+        self.assertEqual(conv.SEMANTICS_REV, "apt-semantics-3")
+        manifest, report = self.run_converter(
+            self.PKG.format(n="solo", v="1.0", extra=""), "--seed", "solo")
+        self.assertEqual(report["semantics_rev"], "apt-semantics-3")
+
+    def test_capacidades_de_plataforma_alineadas_con_repos_json(self):
+        import json
+        cfg = json.loads(
+            (Path(__file__).resolve().parents[1] / "sources" / "repos.json")
+            .read_text())
+        self.assertEqual(
+            set(conv.PLATFORM_VIRTUAL_DEPENDENCIES),
+            set(cfg.get("system_virtual_dependencies") or []))
+
+
 if __name__ == "__main__":
     unittest.main()

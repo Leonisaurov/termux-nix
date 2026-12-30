@@ -1,0 +1,28 @@
+{
+  "adapterScript": "scripts/s2-adapt-v2.py",
+  "adapterVersion": 2,
+  "candidateAdapterSha256": "13cb105cb06a68f44a6cacf1241ebf5a506f5feed6843df5c0ee83698e2029e8",
+  "candidateBindings": {
+    "aarch64": {
+      "adapterImplementation": "s2-adapt-v2.py",
+      "adapterVersion": 2,
+      "note": "fixture privado; no reemplaza s2/packages.json",
+      "scripts": {
+        "s2-adapt.py": "13cb105cb06a68f44a6cacf1241ebf5a506f5feed6843df5c0ee83698e2029e8"
+      }
+    },
+    "x86_64": {
+      "adapterImplementation": "s2-adapt-v2.py",
+      "adapterVersion": 2,
+      "note": "fixture privado; no reemplaza s2/packages.json",
+      "scripts": {
+        "s2-adapt.py": "13cb105cb06a68f44a6cacf1241ebf5a506f5feed6843df5c0ee83698e2029e8"
+      }
+    }
+  },
+  "kind": "private-candidate-bindings",
+  "promotionRequirement": "Workstream F debe promover una nueva generaci\u00f3n de bindings firmados S2 con el adaptador v2, regenerar su evidencia de cach\u00e9 y validar el contrato de publicaci\u00f3n; mientras tanto los bindings p\u00fablicos v1 y s2-adapt.py permanecen intactos.",
+  "publicAdapterV1Sha256": "c3345721066700c2d8ebe4a6341d84f724d37ba059961188ef040fd06758be57",
+  "publicBindingsModified": false,
+  "schema": 1
+}

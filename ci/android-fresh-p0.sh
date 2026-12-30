@@ -439,6 +439,17 @@ else
     bad "nvim arranque real (headless)"
     cat "$LOGS/nvim-startup.log" 2>/dev/null | head -20 || true
 fi
+# Gate funcional finito de Neovim (CI-010): no basta --version.
+nvim_gate="$(dirname "$SELF")/android-neovim-functional-gate.sh"
+[ -f "$nvim_gate" ] || nvim_gate="$PREFIX/bin/android-neovim-functional-gate.sh"
+if timeout 120 bash "$nvim_gate" "$PREFIX/bin/nvim" \
+        > "$LOGS/neovim-functional-gate.json" 2> \
+        "$LOGS/neovim-functional-gate.err"; then
+    ok "gate funcional Neovim (runtime/Lua/LPeg/edición/ejecución)"
+else
+    bad "gate funcional Neovim (CI-010)"
+    cat "$LOGS/neovim-functional-gate.err" 2>/dev/null | head -20 || true
+fi
 # Fish está en las semillas: se retira y se reañade por Nix nativo para
 # exponer la colisión flex 2.7.24/2.7.23 (E2) mediante el hook.
 prof_json=$(profile_json || true)

@@ -96,7 +96,7 @@ defecto.
 ```bash
 python3 scripts/catalog-checkpoint.py select --packages-json packages.json \
   --done-file catalog-done-x86_64.tsv --arch x86_64 --state-file state.json \
-  --converter-rev apt-semantics-2 \
+  --converter-rev apt-semantics-3 \
   --store-dir /data/data/com.termux/files/usr/nix/store \
   --max-packages 40 --verify-outputs \
   --pending-out pending.txt --batch-out batch.txt --reasons-out reasons.tsv

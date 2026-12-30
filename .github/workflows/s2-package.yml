@@ -552,8 +552,13 @@ jobs:
           METADATA_SECRET_KEY: ${{ secrets.TERMUX_CATALOG_METADATA_KEY }}
         run: |
           set -euo pipefail
+          python3 scripts/release-policy.py publication-decision \
+            --event "${{ github.event_name }}" --publish "${{ inputs.publish }}" \
+            --state promotion_eligible >/dev/null
           [ -n "${CACHE_SECRET_KEY:-}" ] || {
             echo "falta el secret TERMUX_CACHE_SECRET_KEY" >&2; exit 1; }
+          [ -n "${METADATA_SECRET_KEY:-}" ] || {
+            echo "falta el secret TERMUX_CATALOG_METADATA_KEY (firma de producción obligatoria; CI-005)" >&2; exit 1; }
           key=$RUNNER_TEMP/cache-secret.key
           printf '%s\n' "$CACHE_SECRET_KEY" > "$key"
           chmod 600 "$key"

@@ -1,0 +1,700 @@
+{
+  "candidate_bins": {
+    "bash": {
+      "exists": true,
+      "target": "/data/data/com.termux/files/usr/nix/store/id6r0nxcf23738hl0gyqdqfvgm2dldfm-termux-bash-5.3.20-aarch64/bin/bash",
+      "target_exists": true
+    },
+    "brotli": {
+      "exists": true,
+      "target": "/data/data/com.termux/files/usr/nix/store/gm9saq7yq99ad349dlp4jf0bwx9mnzkr-termux-brotli-1.2.1-aarch64/bin/brotli",
+      "target_exists": true
+    },
+    "dos2unix": {
+      "exists": true,
+      "target": "/data/data/com.termux/files/usr/nix/store/6nxzky84lvggjcqzjx9pyz59dfckj9if-termux-dos2unix-7.5.8-aarch64/bin/dos2unix",
+      "target_exists": true
+    },
+    "libandroid-spawn": {
+      "exists": false,
+      "target": null,
+      "target_exists": false
+    },
+    "nix": {
+      "exists": true,
+      "target": "/data/data/com.termux/files/usr/nix/store/n2fr2xq364bch8i36vb26dyv5zlfyhjc-nix-2.36.0-termux/bin/nix",
+      "target_exists": true
+    },
+    "nvim": {
+      "exists": false,
+      "target": null,
+      "target_exists": false
+    },
+    "pigz": {
+      "exists": false,
+      "target": null,
+      "target_exists": false
+    },
+    "rg": {
+      "exists": false,
+      "target": null,
+      "target_exists": false
+    },
+    "sl": {
+      "exists": false,
+      "target": null,
+      "target_exists": false
+    },
+    "vim": {
+      "exists": false,
+      "target": null,
+      "target_exists": false
+    },
+    "zip": {
+      "exists": false,
+      "target": null,
+      "target_exists": false
+    }
+  },
+  "packages": {
+    "s2-brotli": {
+      "bin": {
+        "bin/brotli": {
+          "cls": 64,
+          "elf": true,
+          "interp": "/system/bin/linker64",
+          "needed": [
+            "libbrotlienc.so",
+            "libbrotlidec.so",
+            "libc.so"
+          ],
+          "rpath": null,
+          "runpath": "$ORIGIN/../lib",
+          "soname": null
+        }
+      },
+      "checks": {
+        "roundtrip": {
+          "ok": true,
+          "out": "hola brotli 123\n",
+          "rc": 0
+        }
+      },
+      "elf_paths": {
+        "bin/brotli": {
+          "interp": "/system/bin/linker64",
+          "needed": [
+            "libbrotlienc.so",
+            "libbrotlidec.so",
+            "libc.so"
+          ],
+          "rpath": null,
+          "runpath": "$ORIGIN/../lib"
+        },
+        "lib/libbrotlicommon.so": {
+          "interp": null,
+          "needed": [
+            "libc.so"
+          ],
+          "rpath": null,
+          "runpath": "$ORIGIN/../lib"
+        },
+        "lib/libbrotlidec.so": {
+          "interp": null,
+          "needed": [
+            "libbrotlicommon.so",
+            "libc.so"
+          ],
+          "rpath": null,
+          "runpath": "$ORIGIN/../lib"
+        },
+        "lib/libbrotlienc.so": {
+          "interp": null,
+          "needed": [
+            "libm.so",
+            "libbrotlicommon.so",
+            "libc.so"
+          ],
+          "rpath": null,
+          "runpath": "$ORIGIN/../lib"
+        }
+      },
+      "lib": {
+        "lib/libbrotlicommon.so": {
+          "cls": 64,
+          "elf": true,
+          "interp": null,
+          "needed": [
+            "libc.so"
+          ],
+          "rpath": null,
+          "runpath": "$ORIGIN/../lib",
+          "soname": "libbrotlicommon.so"
+        },
+        "lib/libbrotlidec.so": {
+          "cls": 64,
+          "elf": true,
+          "interp": null,
+          "needed": [
+            "libbrotlicommon.so",
+            "libc.so"
+          ],
+          "rpath": null,
+          "runpath": "$ORIGIN/../lib",
+          "soname": "libbrotlidec.so"
+        },
+        "lib/libbrotlienc.so": {
+          "cls": 64,
+          "elf": true,
+          "interp": null,
+          "needed": [
+            "libm.so",
+            "libbrotlicommon.so",
+            "libc.so"
+          ],
+          "rpath": null,
+          "runpath": "$ORIGIN/../lib",
+          "soname": "libbrotlienc.so"
+        }
+      },
+      "narHash": null,
+      "outPath": "/data/data/com.termux/files/usr/nix/store/f933zsxb3rihwiav3cjgd1hsm3adhnd1-termux-s2-brotli-1.2.1-aarch64",
+      "verify_path": {
+        "ok": true,
+        "rc": 0
+      }
+    },
+    "s2-dos2unix": {
+      "bin": {
+        "bin/dos2unix": {
+          "cls": 64,
+          "elf": true,
+          "interp": "/system/bin/linker64",
+          "needed": [
+            "libandroid-support.so",
+            "libc.so"
+          ],
+          "rpath": null,
+          "runpath": "/data/data/com.termux/files/usr/nix/store/nm81whyqwsrr6si7cpv91bjdifhv7vyk-termux-libandroid-support-29-1-aarch64/lib:$ORIGIN/../lib",
+          "soname": null
+        },
+        "bin/unix2dos": {
+          "cls": 64,
+          "elf": true,
+          "interp": "/system/bin/linker64",
+          "needed": [
+            "libandroid-support.so",
+            "libc.so"
+          ],
+          "rpath": null,
+          "runpath": "/data/data/com.termux/files/usr/nix/store/nm81whyqwsrr6si7cpv91bjdifhv7vyk-termux-libandroid-support-29-1-aarch64/lib:$ORIGIN/../lib",
+          "soname": null
+        }
+      },
+      "checks": {
+        "crlf_to_lf": {
+          "data": "a\nb\n",
+          "ok": true,
+          "rc": 0
+        }
+      },
+      "elf_paths": {
+        "bin/dos2unix": {
+          "interp": "/system/bin/linker64",
+          "needed": [
+            "libandroid-support.so",
+            "libc.so"
+          ],
+          "rpath": null,
+          "runpath": "/data/data/com.termux/files/usr/nix/store/nm81whyqwsrr6si7cpv91bjdifhv7vyk-termux-libandroid-support-29-1-aarch64/lib:$ORIGIN/../lib"
+        },
+        "bin/unix2dos": {
+          "interp": "/system/bin/linker64",
+          "needed": [
+            "libandroid-support.so",
+            "libc.so"
+          ],
+          "rpath": null,
+          "runpath": "/data/data/com.termux/files/usr/nix/store/nm81whyqwsrr6si7cpv91bjdifhv7vyk-termux-libandroid-support-29-1-aarch64/lib:$ORIGIN/../lib"
+        }
+      },
+      "lib": {},
+      "narHash": null,
+      "outPath": "/data/data/com.termux/files/usr/nix/store/aa70ccf231x0n826r0pxszwaxaa16dlh-termux-s2-dos2unix-7.5.8-aarch64",
+      "verify_path": {
+        "ok": true,
+        "rc": 0
+      }
+    },
+    "s2-libandroid-support": {
+      "bin": {},
+      "checks": {
+        "dlopen": {
+          "libandroid-support.so": "loaded"
+        }
+      },
+      "elf_paths": {
+        "lib/libandroid-support.so": {
+          "interp": null,
+          "needed": [
+            "libc.so"
+          ],
+          "rpath": null,
+          "runpath": "$ORIGIN/../lib"
+        }
+      },
+      "lib": {
+        "lib/libandroid-support.so": {
+          "cls": 64,
+          "elf": true,
+          "interp": null,
+          "needed": [
+            "libc.so"
+          ],
+          "rpath": null,
+          "runpath": "$ORIGIN/../lib",
+          "soname": null
+        }
+      },
+      "narHash": null,
+      "outPath": "/data/data/com.termux/files/usr/nix/store/j8vn1cqv1czsli7s33cc46inqz68ncmb-termux-s2-libandroid-support-29-1-aarch64",
+      "verify_path": {
+        "ok": true,
+        "rc": 0
+      }
+    },
+    "s2-libbz2": {
+      "bin": {},
+      "checks": {
+        "dlopen": {
+          "libbz2.so.1.0.8": "loaded"
+        }
+      },
+      "elf_paths": {
+        "lib/libbz2.so.1.0.8": {
+          "interp": null,
+          "needed": [
+            "libc.so"
+          ],
+          "rpath": null,
+          "runpath": "$ORIGIN/../lib"
+        }
+      },
+      "lib": {
+        "lib/libbz2.so.1.0.8": {
+          "cls": 64,
+          "elf": true,
+          "interp": null,
+          "needed": [
+            "libc.so"
+          ],
+          "rpath": null,
+          "runpath": "$ORIGIN/../lib",
+          "soname": "libbz2.so.1.0"
+        }
+      },
+      "narHash": null,
+      "outPath": "/data/data/com.termux/files/usr/nix/store/g7rp3c3ig3k64da77k4sali7ly68j13p-termux-s2-libbz2-1.0.8-8-aarch64",
+      "verify_path": {
+        "ok": true,
+        "rc": 0
+      }
+    },
+    "s2-libexpat": {
+      "bin": {},
+      "checks": {
+        "dlopen": {
+          "libexpat.so.1.14.0": "loaded"
+        }
+      },
+      "elf_paths": {
+        "lib/libexpat.so.1.14.0": {
+          "interp": null,
+          "needed": [
+            "libc.so"
+          ],
+          "rpath": null,
+          "runpath": "$ORIGIN/../lib"
+        }
+      },
+      "lib": {
+        "lib/libexpat.so.1.14.0": {
+          "cls": 64,
+          "elf": true,
+          "interp": null,
+          "needed": [
+            "libc.so"
+          ],
+          "rpath": null,
+          "runpath": "$ORIGIN/../lib",
+          "soname": "libexpat.so.1"
+        }
+      },
+      "narHash": null,
+      "outPath": "/data/data/com.termux/files/usr/nix/store/s3y6n6bn42hyb99b5f4zi6xk4df7gniw-termux-s2-libexpat-2.11.0-aarch64",
+      "verify_path": {
+        "ok": true,
+        "rc": 0
+      }
+    },
+    "s2-libffi": {
+      "bin": {},
+      "checks": {
+        "dlopen": {
+          "libffi.so": "loaded"
+        }
+      },
+      "elf_paths": {
+        "lib/libffi.so": {
+          "interp": null,
+          "needed": [
+            "libdl.so",
+            "libc.so"
+          ],
+          "rpath": null,
+          "runpath": "$ORIGIN/../lib"
+        }
+      },
+      "lib": {
+        "lib/libffi.so": {
+          "cls": 64,
+          "elf": true,
+          "interp": null,
+          "needed": [
+            "libdl.so",
+            "libc.so"
+          ],
+          "rpath": null,
+          "runpath": "$ORIGIN/../lib",
+          "soname": "libffi.so"
+        }
+      },
+      "narHash": null,
+      "outPath": "/data/data/com.termux/files/usr/nix/store/jpzrypd1baq0r90c7q0p2jl8s3m9xnja-termux-s2-libffi-3.8.3-aarch64",
+      "verify_path": {
+        "ok": true,
+        "rc": 0
+      }
+    },
+    "s2-liblzma": {
+      "bin": {},
+      "checks": {
+        "dlopen": {
+          "liblzma.so.5.8.5": "loaded"
+        }
+      },
+      "elf_paths": {
+        "lib/liblzma.so.5.8.5": {
+          "interp": null,
+          "needed": [
+            "libc.so"
+          ],
+          "rpath": null,
+          "runpath": "$ORIGIN/../lib"
+        }
+      },
+      "lib": {
+        "lib/liblzma.so.5.8.5": {
+          "cls": 64,
+          "elf": true,
+          "interp": null,
+          "needed": [
+            "libc.so"
+          ],
+          "rpath": null,
+          "runpath": "$ORIGIN/../lib",
+          "soname": "liblzma.so.5"
+        }
+      },
+      "narHash": null,
+      "outPath": "/data/data/com.termux/files/usr/nix/store/8f4j6j5cyjjg5ylqj2skp9120km3r0zp-termux-s2-liblzma-5.8.5-aarch64",
+      "verify_path": {
+        "ok": true,
+        "rc": 0
+      }
+    },
+    "s2-pigz": {
+      "bin": {
+        "bin/pigz": {
+          "cls": 64,
+          "elf": true,
+          "interp": "/system/bin/linker64",
+          "needed": [
+            "libm.so",
+            "libc.so",
+            "libz.so.1"
+          ],
+          "rpath": null,
+          "runpath": "/data/data/com.termux/files/usr/nix/store/p9j5zdy43hasnkndhlf8c3wy9s7w6qbn-termux-zlib-1.4-aarch64/lib:$ORIGIN/../lib",
+          "soname": null
+        }
+      },
+      "checks": {
+        "roundtrip": {
+          "ok": true,
+          "out": "pigz-test-42\n",
+          "rc": 0
+        }
+      },
+      "elf_paths": {
+        "bin/pigz": {
+          "interp": "/system/bin/linker64",
+          "needed": [
+            "libm.so",
+            "libc.so",
+            "libz.so.1"
+          ],
+          "rpath": null,
+          "runpath": "/data/data/com.termux/files/usr/nix/store/p9j5zdy43hasnkndhlf8c3wy9s7w6qbn-termux-zlib-1.4-aarch64/lib:$ORIGIN/../lib"
+        }
+      },
+      "lib": {},
+      "narHash": null,
+      "outPath": "/data/data/com.termux/files/usr/nix/store/x3r3vf2d3qf7107kydph8rva0d24g9jf-termux-s2-pigz-2.8-1-aarch64",
+      "verify_path": {
+        "ok": true,
+        "rc": 0
+      }
+    },
+    "s2-ripgrep": {
+      "bin": {
+        "bin/rg": {
+          "cls": 64,
+          "elf": true,
+          "interp": "/system/bin/linker64",
+          "needed": [
+            "libpcre2-8.so",
+            "libdl.so",
+            "libc.so"
+          ],
+          "rpath": null,
+          "runpath": "/data/data/com.termux/files/usr/nix/store/im59n9sz3mah2kf5filx6d5r32q8112j-termux-pcre2-10.50-aarch64/lib:$ORIGIN/../lib",
+          "soname": null
+        }
+      },
+      "checks": {
+        "search": {
+          "ok": true,
+          "out": "needle-xyz",
+          "rc": 0
+        },
+        "version": {
+          "ok": true,
+          "out": [
+            "ripgrep 16.0.0"
+          ],
+          "rc": 0
+        }
+      },
+      "elf_paths": {
+        "bin/rg": {
+          "interp": "/system/bin/linker64",
+          "needed": [
+            "libpcre2-8.so",
+            "libdl.so",
+            "libc.so"
+          ],
+          "rpath": null,
+          "runpath": "/data/data/com.termux/files/usr/nix/store/im59n9sz3mah2kf5filx6d5r32q8112j-termux-pcre2-10.50-aarch64/lib:$ORIGIN/../lib"
+        }
+      },
+      "lib": {},
+      "narHash": null,
+      "outPath": "/data/data/com.termux/files/usr/nix/store/pa23pmn23qy7xi0aaapkd9gl4b5k8i3y-termux-s2-ripgrep-16.0.0-aarch64",
+      "verify_path": {
+        "ok": true,
+        "rc": 0
+      }
+    },
+    "s2-sl": {
+      "bin": {
+        "bin/sl": {
+          "cls": 64,
+          "elf": true,
+          "interp": "/system/bin/linker64",
+          "needed": [
+            "libncursesw.so.6",
+            "libc.so"
+          ],
+          "rpath": null,
+          "runpath": "/data/data/com.termux/files/usr/nix/store/hrq26364g2khikd12s9sgnixy2war0ci-termux-ncurses-6.6.20260307+really6.5.20250830-aarch64/lib:$ORIGIN/../lib",
+          "soname": null
+        }
+      },
+      "checks": {
+        "starts": {
+          "ok": true,
+          "rc": 124
+        }
+      },
+      "elf_paths": {
+        "bin/sl": {
+          "interp": "/system/bin/linker64",
+          "needed": [
+            "libncursesw.so.6",
+            "libc.so"
+          ],
+          "rpath": null,
+          "runpath": "/data/data/com.termux/files/usr/nix/store/hrq26364g2khikd12s9sgnixy2war0ci-termux-ncurses-6.6.20260307+really6.5.20250830-aarch64/lib:$ORIGIN/../lib"
+        }
+      },
+      "lib": {},
+      "narHash": null,
+      "outPath": "/data/data/com.termux/files/usr/nix/store/y1m6halkcxx2m106rms8ja3fjwbycpfq-termux-s2-sl-5.05-1-aarch64",
+      "verify_path": {
+        "ok": true,
+        "rc": 0
+      }
+    },
+    "s2-zip": {
+      "bin": {
+        "bin/zip": {
+          "cls": 64,
+          "elf": true,
+          "interp": "/system/bin/linker64",
+          "needed": [
+            "libandroid-support.so",
+            "libbz2.so.1.0",
+            "libc.so"
+          ],
+          "rpath": null,
+          "runpath": "/data/data/com.termux/files/usr/nix/store/nm81whyqwsrr6si7cpv91bjdifhv7vyk-termux-libandroid-support-29-1-aarch64/lib:/data/data/com.termux/files/usr/nix/store/5hmary7yghcfidf2kadwx9m10dbkpyd4-termux-libbz2-1.0.8-8-aarch64/lib:$ORIGIN/../lib",
+          "soname": null
+        },
+        "bin/zipcloak": {
+          "cls": 64,
+          "elf": true,
+          "interp": "/system/bin/linker64",
+          "needed": [
+            "libandroid-support.so",
+            "libc.so"
+          ],
+          "rpath": null,
+          "runpath": "/data/data/com.termux/files/usr/nix/store/nm81whyqwsrr6si7cpv91bjdifhv7vyk-termux-libandroid-support-29-1-aarch64/lib:/data/data/com.termux/files/usr/nix/store/5hmary7yghcfidf2kadwx9m10dbkpyd4-termux-libbz2-1.0.8-8-aarch64/lib:$ORIGIN/../lib",
+          "soname": null
+        },
+        "bin/zipnote": {
+          "cls": 64,
+          "elf": true,
+          "interp": "/system/bin/linker64",
+          "needed": [
+            "libandroid-support.so",
+            "libc.so"
+          ],
+          "rpath": null,
+          "runpath": "/data/data/com.termux/files/usr/nix/store/nm81whyqwsrr6si7cpv91bjdifhv7vyk-termux-libandroid-support-29-1-aarch64/lib:/data/data/com.termux/files/usr/nix/store/5hmary7yghcfidf2kadwx9m10dbkpyd4-termux-libbz2-1.0.8-8-aarch64/lib:$ORIGIN/../lib",
+          "soname": null
+        },
+        "bin/zipsplit": {
+          "cls": 64,
+          "elf": true,
+          "interp": "/system/bin/linker64",
+          "needed": [
+            "libandroid-support.so",
+            "libc.so"
+          ],
+          "rpath": null,
+          "runpath": "/data/data/com.termux/files/usr/nix/store/nm81whyqwsrr6si7cpv91bjdifhv7vyk-termux-libandroid-support-29-1-aarch64/lib:/data/data/com.termux/files/usr/nix/store/5hmary7yghcfidf2kadwx9m10dbkpyd4-termux-libbz2-1.0.8-8-aarch64/lib:$ORIGIN/../lib",
+          "soname": null
+        }
+      },
+      "checks": {
+        "create_and_read": {
+          "err": "",
+          "ok": true,
+          "out": "",
+          "rc": 0
+        }
+      },
+      "elf_paths": {
+        "bin/zip": {
+          "interp": "/system/bin/linker64",
+          "needed": [
+            "libandroid-support.so",
+            "libbz2.so.1.0",
+            "libc.so"
+          ],
+          "rpath": null,
+          "runpath": "/data/data/com.termux/files/usr/nix/store/nm81whyqwsrr6si7cpv91bjdifhv7vyk-termux-libandroid-support-29-1-aarch64/lib:/data/data/com.termux/files/usr/nix/store/5hmary7yghcfidf2kadwx9m10dbkpyd4-termux-libbz2-1.0.8-8-aarch64/lib:$ORIGIN/../lib"
+        },
+        "bin/zipcloak": {
+          "interp": "/system/bin/linker64",
+          "needed": [
+            "libandroid-support.so",
+            "libc.so"
+          ],
+          "rpath": null,
+          "runpath": "/data/data/com.termux/files/usr/nix/store/nm81whyqwsrr6si7cpv91bjdifhv7vyk-termux-libandroid-support-29-1-aarch64/lib:/data/data/com.termux/files/usr/nix/store/5hmary7yghcfidf2kadwx9m10dbkpyd4-termux-libbz2-1.0.8-8-aarch64/lib:$ORIGIN/../lib"
+        },
+        "bin/zipnote": {
+          "interp": "/system/bin/linker64",
+          "needed": [
+            "libandroid-support.so",
+            "libc.so"
+          ],
+          "rpath": null,
+          "runpath": "/data/data/com.termux/files/usr/nix/store/nm81whyqwsrr6si7cpv91bjdifhv7vyk-termux-libandroid-support-29-1-aarch64/lib:/data/data/com.termux/files/usr/nix/store/5hmary7yghcfidf2kadwx9m10dbkpyd4-termux-libbz2-1.0.8-8-aarch64/lib:$ORIGIN/../lib"
+        },
+        "bin/zipsplit": {
+          "interp": "/system/bin/linker64",
+          "needed": [
+            "libandroid-support.so",
+            "libc.so"
+          ],
+          "rpath": null,
+          "runpath": "/data/data/com.termux/files/usr/nix/store/nm81whyqwsrr6si7cpv91bjdifhv7vyk-termux-libandroid-support-29-1-aarch64/lib:/data/data/com.termux/files/usr/nix/store/5hmary7yghcfidf2kadwx9m10dbkpyd4-termux-libbz2-1.0.8-8-aarch64/lib:$ORIGIN/../lib"
+        }
+      },
+      "lib": {},
+      "narHash": null,
+      "outPath": "/data/data/com.termux/files/usr/nix/store/ddlj545yk5dhswhfn03k0bxcav1zbkz7-termux-s2-zip-3.0-7-aarch64",
+      "verify_path": {
+        "ok": true,
+        "rc": 0
+      }
+    },
+    "s2-zlib": {
+      "bin": {},
+      "checks": {},
+      "elf_paths": {
+        "lib/libz.so.1.4": {
+          "interp": null,
+          "needed": [
+            "libc.so"
+          ],
+          "rpath": null,
+          "runpath": "$ORIGIN/../lib"
+        }
+      },
+      "lib": {
+        "lib/libz.so.1.4": {
+          "cls": 64,
+          "elf": true,
+          "interp": null,
+          "needed": [
+            "libc.so"
+          ],
+          "rpath": null,
+          "runpath": "$ORIGIN/../lib",
+          "soname": "libz.so.1"
+        }
+      },
+      "narHash": null,
+      "outPath": "/data/data/com.termux/files/usr/nix/store/rxshw46h554cxa9k2cr4nvgbq79ifcym-termux-s2-zlib-1.4-aarch64",
+      "verify_path": {
+        "ok": true,
+        "rc": 0
+      }
+    }
+  },
+  "profile": {
+    "exists": true,
+    "link": "/data/data/com.termux/files/usr/nix/store/adm8cg5jr8pb49p7grwg0kq905mdf6j4-profile"
+  },
+  "summary": {
+    "all_imported_packages_ok": true,
+    "checks_failed": [],
+    "package_count": 12,
+    "packages_with_warnings": []
+  }
+}

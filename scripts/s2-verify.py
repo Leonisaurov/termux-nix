@@ -112,7 +112,8 @@ def _read_metadata(out: Path) -> dict:
 
 def verify(*, s2_packages_json: Path, attr: str, out_path: str, drv_path: str,
            prefix: str, classify_script: Path, nix_store: str,
-           require_class: str) -> dict:
+           require_class: str,
+           require_adapter_version: int | None = None) -> dict:
     try:
         doc = json.loads(s2_packages_json.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
@@ -226,6 +227,28 @@ def verify(*, s2_packages_json: Path, attr: str, out_path: str, drv_path: str,
     metadata = _read_metadata(out)
     if not metadata.get("builder"):
         raise VerifyError("nix-support/termux-s2 sin builder=")
+    if require_adapter_version is not None:
+        got_doc = doc.get("adapterVersion")
+        if got_doc != require_adapter_version:
+            raise VerifyError(
+                f"adapterVersion de s2-packages.json {got_doc!r} != "
+                f"{require_adapter_version}")
+        got_meta = metadata.get("adapter_version")
+        if got_meta != str(require_adapter_version):
+            raise VerifyError(
+                f"adapter_version en nix-support/termux-s2 {got_meta!r} != "
+                f"{require_adapter_version}")
+        if require_adapter_version == 2:
+            scripts_sha = entry.get("scriptSha256") or {}
+            if "s2-adapt-v2.py" not in scripts_sha:
+                raise VerifyError(
+                    "candidato v2 sin s2-adapt-v2.py en scriptSha256")
+            if "s2-adapt.py" in scripts_sha:
+                raise VerifyError(
+                    "candidato v2 no debe incluir el adaptador v1 s2-adapt.py")
+            if doc.get("candidateOnly") is not True:
+                raise VerifyError(
+                    "candidato v2 sin candidateOnly=true en s2-packages.json")
     if metadata.get("recipe_attr") != attr:
         raise VerifyError(
             f"recipe_attr={metadata.get('recipe_attr')!r} != {attr!r}")
@@ -385,6 +408,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--nix-store", default="nix-store")
     ap.add_argument("--require-class", default="autonomous",
                     help="clase exigida (vacío para no exigir)")
+    ap.add_argument("--require-adapter-version", type=int, default=None,
+                    help="versión de adaptador exigida en s2-packages y metadata")
     ap.add_argument("--report-out", type=Path, default=None)
     args = ap.parse_args(argv)
     try:
@@ -397,6 +422,7 @@ def main(argv: list[str] | None = None) -> int:
             classify_script=Path(args.classify_script),
             nix_store=args.nix_store,
             require_class=args.require_class,
+            require_adapter_version=args.require_adapter_version,
         )
     except VerifyError as exc:
         print(f"s2-verify: error: {exc}", file=sys.stderr)

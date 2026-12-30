@@ -148,6 +148,20 @@ class M22DeclarativeStaticTests(unittest.TestCase):
         self.assertIn("M22B_ATTEMPTS:-4", bench)
         self.assertIn("valid-*.tsv", bench)
         self.assertIn("n.startswith(\"SKIP:\")", bench)
+        # El pin de termuxpkgs se deriva de la FUENTE del release (tag), no
+        # del HEAD del checkout que lanza el gate; ambos workflows usan el
+        # helper fail-closed qualification-pin.py.
+        raw_doc = (ROOT / ".github" / "workflows" /
+                   "m22-declarative.yml").read_text(encoding="utf-8")
+        self.assertIn("qualification-pin.py", raw_doc)
+        self.assertIn('--ref "$RELEASE_TAG"', raw_doc)
+        self.assertIn("qualification-pin.py", emu)
+        self.assertNotIn(
+            "TP_SHA=$(python3 termux-nix/scripts/termuxpkgs-hash.py",
+            json.dumps(doc))
+        self.assertNotIn(
+            "TP_SHA=$(python3 scripts/termuxpkgs-hash.py nix/termuxpkgs)",
+            emu.split("Run M22.3/M22.4 declarative gate inside Termux")[1])
 
 
 if __name__ == "__main__":

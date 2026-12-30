@@ -1169,6 +1169,9 @@ jobs:
       contents: read
       pages: write
       id-token: write
+    with:
+      publish: true
+      publication_completed: true
     uses: ./.github/workflows/pages.yml
 
   verify:

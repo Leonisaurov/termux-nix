@@ -47,6 +47,7 @@ DEFAULT_CONFIG = ROOT / "sources" / "repos.json"
 DEFAULT_PUBKEY = ROOT / "keys" / "catalog-metadata.pub.pem"
 DEFAULT_REPO = "Leonisaurov/termux-nix"
 ARCHES = ("x86_64", "aarch64")
+COMMIT40_RE = re.compile(r"^[0-9a-f]{40}$")
 HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 SRI_RE = re.compile(r"^sha256-[A-Za-z0-9+/=]+$")
 
@@ -360,6 +361,11 @@ def cmd_build(args: argparse.Namespace) -> int:
         if not isinstance(latest["inputs"].get(arch), dict):
             raise ManifestError(f"agregador sin input {arch}")
 
+    source_commit = getattr(args, "source_commit", None)
+    if not isinstance(source_commit, str) or not COMMIT40_RE.match(source_commit):
+        raise ManifestError(
+            "source_commit obligatorio y SHA completo de 40 hex (CI-012)")
+
     created = args.created or datetime.now(timezone.utc).strftime(
         "%Y-%m-%dT%H:%M:%SZ")
     try:
@@ -399,9 +405,11 @@ def cmd_build(args: argparse.Namespace) -> int:
         sources[sid] = per_arch
 
     manifest = {
-        "schema": 1,
+        "schema": 2,
         "kind": "termux-nix-release-candidate",
         "tag": tag,
+        "release_tag": tag,
+        "source_commit": source_commit,
         "created": created,
         "expires": expires,
         "not_stable": True,
@@ -465,8 +473,18 @@ def verify_manifest(doc: dict, config: Path, repo: str,
                     sig_path: Path | None = None) -> None:
     if pubkey is not None and manifest_path is not None and sig_path is not None:
         verify_signature(manifest_path, sig_path, pubkey)
-    if not isinstance(doc, dict) or doc.get("schema") != 1:
+    if not isinstance(doc, dict) or doc.get("schema") not in (1, 2):
         raise ManifestError("manifiesto con schema no soportado")
+    if doc.get("schema") == 2:
+        # CI-012: manifiestos nuevos ligan el commit fuente completo.
+        sc = doc.get("source_commit")
+        if not isinstance(sc, str) or not COMMIT40_RE.match(sc):
+            raise ManifestError(
+                "manifiesto schema 2 sin source_commit SHA completo de 40 hex")
+        st = doc.get("release_tag")
+        if not isinstance(st, str) or st != doc.get("tag"):
+            raise ManifestError(
+                "manifiesto schema 2 sin release_tag ligado al tag")
     if doc.get("kind") != "termux-nix-release-candidate":
         raise ManifestError("kind de manifiesto inesperado")
     if doc.get("not_stable") is not True:
@@ -643,6 +661,8 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     b = sub.add_parser("build")
     b.add_argument("--tag", required=True)
+    b.add_argument("--source-commit", required=True,
+                   help="Commit fuente completo (40 hex) ligado al candidato")
     b.add_argument("--rp-dir", required=True, type=Path)
     b.add_argument("--cs-dir", required=True, type=Path)
     b.add_argument("--out-dir", required=True, type=Path)

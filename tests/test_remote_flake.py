@@ -467,6 +467,122 @@ class PinAndPruneTests(unittest.TestCase):
         self.assertEqual(r2.returncode, 2, r2.stderr)
         self.assertEqual(bad.read_text(), "{corrupt")
 
+    def test_gen004_rerun_snapshot_existente_verifica_nars(self):
+        entries = self._entries(2)
+        idx = self.base / "snapshots-x86_64.json"
+        idx.write_text(json.dumps({"schema": 1, "arch": "x86_64",
+                                   "snapshots": entries}))
+        sid = entries[0]["snapshot"]
+        pin = rfl.make_pin("p", {"x86_64": self._state("x86_64", sid)},
+                           created="2026-12-17T00:00:00Z")
+        pdir = self.base / "pins"
+        pdir.mkdir()
+        (pdir / "p.json").write_text(rfl.json_out(pin))
+        idxdir = self.base / "idx"
+        idxdir.mkdir()
+        url = ("https://github.com/o/r/releases/download/nar-x86_64-1-0/"
+               "a.nar.xz")
+        self._narinfo_tar(idxdir / f"narinfo-index-x86_64-{sid}.tar.gz",
+                          [url], sid)
+        assets = self.base / "assets.txt"
+        assets.write_text("nar-x86_64-1-0/a.nar.xz\n")
+        snap = self.base / "snap.json"
+        snap.write_text(json.dumps({"schema": 1, "arch": "x86_64",
+                                    "snapshot": sid, "generated": "",
+                                    "components": {}}))
+        before = idx.read_bytes()
+        rem = self.base / "rem.txt"
+        base_cmd = [
+            sys.executable, str(PRUNE), "--index", str(idx),
+            "--arch", "x86_64", "--retention", "20",
+            "--snapshot-json", str(snap), "--sid", sid,
+            "--pins-dir", str(pdir), "--removed-out", str(rem),
+            "--verify-nars", "--narinfo-index-dir", str(idxdir),
+            "--assets-file", str(assets),
+        ]
+        # Re-run con NAR disponible: rc=3, índice intacto, removed vacío.
+        r = subprocess.run(base_cmd, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+        self.assertEqual(idx.read_bytes(), before)
+        self.assertEqual(rem.read_text(), "")
+        # Re-run con NAR ausente: antes se devolvía 3 sin verificar; ahora 5.
+        assets.write_text("nar-x86_64-1-0/otro.nar.xz\n")
+        r5 = subprocess.run(base_cmd, capture_output=True, text=True)
+        self.assertEqual(r5.returncode, 5, r5.stdout + r5.stderr)
+        self.assertEqual(idx.read_bytes(), before)
+        # Falta el índice de narinfos: también falla cerrado en re-run.
+        assets.write_text("nar-x86_64-1-0/a.nar.xz\n")
+        (idxdir / f"narinfo-index-x86_64-{sid}.tar.gz").unlink()
+        r5b = subprocess.run(base_cmd, capture_output=True, text=True)
+        self.assertEqual(r5b.returncode, 5, r5b.stdout + r5b.stderr)
+        self.assertEqual(idx.read_bytes(), before)
+
+    def test_gen005_retencion_negativa_rechazada_sin_mutar(self):
+        entries = self._entries(3)
+        idx = self.base / "snapshots-x86_64.json"
+        idx.write_text(json.dumps({"schema": 1, "arch": "x86_64",
+                                   "snapshots": entries}))
+        before = idx.read_bytes()
+        new_sid = "9" * 64
+        snap = self.base / "snap.json"
+        snap.write_text(json.dumps({"schema": 1, "arch": "x86_64",
+                                    "snapshot": new_sid,
+                                    "generated": "2026-12-31T00:00:00Z",
+                                    "components": {}}))
+        rem = self.base / "rem-neg.txt"
+        r = subprocess.run([
+            sys.executable, str(PRUNE), "--index", str(idx),
+            "--arch", "x86_64", "--retention", "-1",
+            "--snapshot-json", str(snap), "--sid", new_sid,
+            "--removed-out", str(rem),
+        ], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("retención negativa", r.stderr)
+        self.assertEqual(idx.read_bytes(), before)
+        self.assertFalse(rem.exists())
+        # API directa: también rechaza antes de tocar el índice.
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("prune_snapshots", PRUNE)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        with self.assertRaises(ValueError):
+            mod.prune(idx, "x86_64", -1, json.loads(snap.read_text()),
+                      new_sid, [])
+        self.assertEqual(idx.read_bytes(), before)
+
+    def test_gen005_retencion_cero_conserva_pins_y_poda_no_pinneados(self):
+        entries = self._entries(3)
+        idx = self.base / "snapshots-x86_64.json"
+        idx.write_text(json.dumps({"schema": 1, "arch": "x86_64",
+                                   "snapshots": entries}))
+        pinned_sid = entries[0]["snapshot"]
+        pin = rfl.make_pin("p", {"x86_64": self._state("x86_64",
+                                                       pinned_sid)},
+                           created="2026-12-17T00:00:00Z")
+        pdir = self.base / "pins"
+        pdir.mkdir()
+        (pdir / "p.json").write_text(rfl.json_out(pin))
+        new_sid = "8" * 64
+        snap = self.base / "snap.json"
+        snap.write_text(json.dumps({"schema": 1, "arch": "x86_64",
+                                    "snapshot": new_sid,
+                                    "generated": "2026-12-31T00:00:00Z",
+                                    "components": {}}))
+        rem = self.base / "rem0.txt"
+        r = subprocess.run([
+            sys.executable, str(PRUNE), "--index", str(idx),
+            "--arch", "x86_64", "--retention", "0",
+            "--snapshot-json", str(snap), "--sid", new_sid,
+            "--pins-dir", str(pdir), "--removed-out", str(rem),
+        ], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        out = json.loads(idx.read_text())
+        self.assertEqual([e["snapshot"] for e in out["snapshots"]],
+                         [pinned_sid])
+        self.assertTrue(rem.read_text().strip())
+        self.assertNotIn(pinned_sid, rem.read_text())
+
     def _narinfo_tar(self, path: Path, urls: list[str], sid: str) -> None:
         d = self.base / f"idx-{sid[:8]}"
         d.mkdir(exist_ok=True)

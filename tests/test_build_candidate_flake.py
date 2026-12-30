@@ -59,6 +59,16 @@ class BuildCandidateFlakeTests(unittest.TestCase):
                         "autonomy": "unclassified",
                     },
                 },
+                "libandroid-spawn": {
+                    "pname": "libandroid-spawn", "version": "0.3",
+                    "outPath": store + "/sp-libandroid-spawn",
+                    "meta": {
+                        "pname": "libandroid-spawn", "version": "0.3",
+                        "description": "spawn", "homepage": "",
+                        "platforms": ["aarch64-android"],
+                        "autonomy": "unclassified",
+                    },
+                },
             }
             # Campos extra no gestionados por package_meta deben conservarse.
             packages["hello"]["meta"]["extraField"] = {"keep": True}
@@ -94,7 +104,10 @@ class BuildCandidateFlakeTests(unittest.TestCase):
             self.assertTrue(nv["symlinkRepair"])
             self.assertEqual(nv["repair"]["executable"],
                              "libexec/nvim/nvim")
-            self.assertIn("libc++", nv["repair"]["extraDeps"])
+            self.assertNotIn("extraDeps", nv["repair"])
+            self.assertEqual(
+                pkgs["libandroid-spawn"]["meta"].get("runtimeDeps"),
+                ["libc++"])
             self.assertEqual(pkgs["hello"]["meta"]["extraField"],
                              {"keep": True})
             self.assertEqual(pkgs["hello"]["meta"]["mainProgramPath"],

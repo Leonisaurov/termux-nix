@@ -134,9 +134,9 @@ REPAIR_REQUIREMENTS = {
     "neovim": {
         "executable": "libexec/nvim/nvim",
         "mainProgram": "nvim",
-        # libandroid-spawn (dep del cierre) necesita libc++_shared.so; el
-        # paquete base no la declara como dependencia de runtime.
-        "extraDeps": ["libc++"],
+        # La dependencia de runtime libc++ pertenece al proveedor
+        # libandroid-spawn (ver RUNTIME_DEPENDENCY_OWNERS), no al wrapper de
+        # la aplicación. El wrapper no añade parches de dependencias ajenas.
         "preloadPackage": "luajit",
         "preloadPath": "lib/libluajit.so",
         "env": {"VIMRUNTIME": "share/nvim/runtime"},
@@ -145,6 +145,71 @@ REPAIR_REQUIREMENTS = {
         "luaVersion": "5.1",
     },
 }
+
+# NPS-008: modelo de propiedad de dependencias de runtime. Una librería que
+# necesita otra biblioteca compartida para cargar (p. ej. libandroid-spawn ->
+# libc++_shared.so) declara la dependencia en su propio proveedor, no en un
+# wrapper de aplicación que la consume. El catálogo puede publicar
+# ``runtimeDeps`` por paquete desde Workstream B; hasta que lo haga, este
+# registro explícito del propietario conserva el contrato sin tocar la
+# derivación S1 ni su outPath/hashInput.
+RUNTIME_DEPENDENCY_OWNERS = {
+    "libandroid-spawn": ["libc++"],
+}
+
+# NPS-006: contrato explícito de herramientas del builder S1. Las derivaciones
+# S1 publicadas usan el bash y las herramientas mutables de $PREFIX/bin; su
+# ATerm/outPath está fijado por la cache firmada, así que cambiarlas ahora
+# rompería la paridad canónica. Este contrato declara las herramientas y deja
+# la migración a inputs inmutables como etapa explícita (recipe v4 / nueva
+# generación de catálogo), no como una falsa corrección de la evaluación
+# offline.
+S1_BUILDER_CONTRACT = {
+    "schema": 1,
+    "stage": "parity-locked-s1",
+    "pinned": False,
+    "builder": f"{PREFIX}/bin/bash",
+    "path": f"{PREFIX}/bin",
+    "mutablePrefixTools": [
+        "bash", "cp", "dpkg-deb", "find", "mkdir", "printf", "rm",
+    ],
+    "requiredToolPackages": [
+        "bash", "coreutils", "findutils", "dpkg",
+    ],
+    "reason": (
+        "La paridad con .drv/outPath firmados de la cache S1 fija el builder "
+        "y PATH al prefijo Termux mutable; cambiarlos invalida la sustitución "
+        "desde la cache publicada."
+    ),
+    "migration": (
+        "Recipe v4 debe declarar crew/inputs inmutables del store para bash, "
+        "coreutils, findutils y dpkg-deb y reconstruir una generación nueva "
+        "del catálogo con la cache/firma correspondientes; la evaluación "
+        "offline no corrige esta dependencia mutable."
+    ),
+}
+
+
+def s1_builder_contract() -> dict:
+    """Copia JSON-serializable del contrato del builder S1 (NPS-006)."""
+    return json.loads(json.dumps(S1_BUILDER_CONTRACT, sort_keys=True))
+
+
+def runtime_deps_for_pname(pname: str, pkg: dict | None = None) -> list[str]:
+    """Dependencias de runtime que posee el proveedor ``pname`` (NPS-008)."""
+    declared = None
+    if isinstance(pkg, dict):
+        declared = pkg.get("runtimeDeps")
+    if declared is not None:
+        if not isinstance(declared, list) or any(
+                not isinstance(x, str) or not x for x in declared):
+            raise SystemExit(
+                f"gen-flake: runtimeDeps inválido en {pname!r}: {declared!r}")
+        deps = list(dict.fromkeys(declared))
+    else:
+        deps = list(RUNTIME_DEPENDENCY_OWNERS.get(pname, []))
+    return sorted(dict.fromkeys(deps))
+
 
 # Ruta real del ejecutable dentro del output del paquete. No se asume `bin/`:
 # los paquetes originales de Termux usan alternatives (vim mueve el binario a
@@ -395,10 +460,178 @@ def aterm_drv(*, drv_name: str, system: str, out_path: str, out_env: str,
             + env_s + ")")
 
 
+def _break_runtime_cycle_edges(graph: dict[str, list[str]]) -> tuple[
+        dict[str, list[str]], dict[str, list[str]]]:
+    """Corte determinista de aristas de retorno en ciclos runtime.
+
+    Debe coincidir con ``break_runtime_cycle_edges`` del conversor: así un
+    manifiesto convertido con el corte ya aplicado y otro que llegue con el
+    ciclo completo producen los mismos ``inputDrvs`` acíclicos. Las
+    dependencias runtime declaradas se conservan como metadatos.
+    """
+    color = {node: 0 for node in graph}
+    kept: dict[str, list[str]] = {node: [] for node in graph}
+    dropped: dict[str, list[str]] = {}
+    for root in sorted(graph):
+        if color[root] != 0:
+            continue
+        color[root] = 1
+        stack: list[tuple[str, int]] = [(root, 0)]
+        while stack:
+            node, idx = stack[-1]
+            deps = graph.get(node, [])
+            if idx >= len(deps):
+                color[node] = 2
+                stack.pop()
+                continue
+            dep = deps[idx]
+            stack[-1] = (node, idx + 1)
+            if dep == node:
+                dropped.setdefault(node, []).append(dep)
+                continue
+            if dep not in graph:
+                kept[node].append(dep)
+                continue
+            if color[dep] == 1:
+                dropped.setdefault(node, []).append(dep)
+                continue
+            kept[node].append(dep)
+            if color[dep] == 0:
+                color[dep] = 1
+                stack.append((dep, 0))
+    return kept, dropped
+
+
+def _find_cycle(graph: dict[str, list[str]]) -> list[str] | None:
+    """Devuelve un ciclo simple si el grafo no es acíclico (DFS iterativo)."""
+    color = {node: 0 for node in graph}
+    path: list[str] = []
+    pos: dict[str, int] = {}
+    for root in sorted(graph):
+        if color[root] != 0:
+            continue
+        color[root] = 1
+        pos[root] = len(path)
+        path.append(root)
+        stack: list[tuple[str, int]] = [(root, 0)]
+        while stack:
+            node, idx = stack[-1]
+            deps = graph.get(node, [])
+            if idx >= len(deps):
+                color[node] = 2
+                path.pop()
+                pos.pop(node, None)
+                stack.pop()
+                continue
+            dep = deps[idx]
+            stack[-1] = (node, idx + 1)
+            if dep not in color:
+                continue
+            if color[dep] == 1:
+                return path[pos[dep]:] + [dep]
+            if color[dep] == 0:
+                color[dep] = 1
+                pos[dep] = len(path)
+                path.append(dep)
+                stack.append((dep, 0))
+    return None
+
+
+def _build_dependency_names(pkg: dict) -> list[str]:
+    """Nombres de dependencias de build (solo metadatos; nunca runtime).
+
+    Acepta las formas emitidas por el resolvedor multirrepo
+    (``build_depends`` como grupos de dicts) y variantes de lista de nombres
+    o tuplas ``(name, op, version)``. No se inventan capacidades: solo se
+    usa para fallar cerrado si el manifiesto declara un ciclo de build.
+    """
+    names: list[str] = []
+    groups = []
+    for field in ("build_depends_groups", "build_depends"):
+        raw = pkg.get(field)
+        if isinstance(raw, list):
+            groups.extend(raw)
+    for group in groups:
+        alts = group if isinstance(group, list) else [group]
+        for alt in alts:
+            if isinstance(alt, str):
+                name = alt
+            elif isinstance(alt, dict):
+                name = alt.get("name")
+            elif isinstance(alt, (list, tuple)) and alt:
+                name = alt[0]
+            else:
+                name = None
+            if isinstance(name, str) and name and name not in names:
+                names.append(name)
+    return names
+
+
 def reconstruct(packages: dict, system: str) -> dict:
     """Reconstruye el .drv y la salida de cada paquete del manifiesto."""
     drvs: dict[str, dict] = {}
     state: dict[str, int] = {}
+
+    # NPS-013: ``depends`` es el grafo runtime (puede tener ciclos válidos de
+    # metadatos Debian). Los ``inputDrvs`` de Nix deben ser acíclicos: se
+    # cortan las aristas de retorno de forma determinista (o se respeta el
+    # corte ya registrado por el conversor en ``nixInputDepends``). Un ciclo
+    # de build declarado en metadatos es imposible de construir y falla
+    # cerrado.
+    declared: dict[str, list[str]] = {}
+    for name, pkg in sorted(packages.items()):
+        if not isinstance(pkg, dict):
+            raise SystemExit(f"gen-flake: entrada inválida en packages.json: {name}")
+        deps = []
+        for dep in pkg.get("depends", []) or []:
+            dep = str(dep)
+            if dep == name or dep in deps:
+                continue
+            if dep not in packages:
+                raise SystemExit(
+                    f"gen-flake: {name} depende de {dep}, ausente del manifiesto")
+            deps.append(dep)
+        declared[name] = deps
+    cycle_graph = {name: list(deps) for name, deps in declared.items()}
+    computed_kept, computed_dropped = _break_runtime_cycle_edges(cycle_graph)
+    effective: dict[str, list[str]] = {}
+    dropped_by_pkg: dict[str, list[str]] = {}
+    for name in declared:
+        supplied = packages[name].get("nixInputDepends")
+        if supplied is not None:
+            if not isinstance(supplied, list):
+                raise SystemExit(
+                    f"gen-flake: nixInputDepends inválido en {name!r}")
+            eff: list[str] = []
+            for dep in supplied:
+                dep = str(dep)
+                if dep == name or dep in eff:
+                    continue
+                if dep not in declared[name]:
+                    raise SystemExit(
+                        f"gen-flake: nixInputDepends de {name!r} incluye {dep!r} "
+                        "que no está en depends")
+                eff.append(dep)
+        else:
+            eff = list(computed_kept[name])
+        effective[name] = eff
+        dropped = [d for d in declared[name] if d not in eff]
+        if dropped:
+            dropped_by_pkg[name] = dropped
+    cycle = _find_cycle(effective)
+    if cycle is not None:
+        raise SystemExit(
+            "gen-flake: inputDrvs Nix cíclicos (nixInputDepends/depends): "
+            + " -> ".join(cycle))
+    build_graph: dict[str, list[str]] = {}
+    for name, pkg in sorted(packages.items()):
+        build_graph[name] = [
+            d for d in _build_dependency_names(pkg) if d in packages]
+    build_cycle = _find_cycle(build_graph)
+    if build_cycle is not None:
+        raise SystemExit(
+            "gen-flake: ciclo de dependencias de build: "
+            + " -> ".join(build_cycle))
 
     def compute(name: str) -> dict:
         if name in drvs:
@@ -415,9 +648,7 @@ def reconstruct(packages: dict, system: str) -> dict:
         safe = safe_version(version)
         drv_name = f"termux-{pname}-{safe}-{arch}"
         deps = []
-        for dep in pkg.get("depends", []):
-            if dep == name:
-                continue
+        for dep in effective[name]:
             if dep not in packages:
                 raise SystemExit(
                     f"gen-flake: {name} depende de {dep}, ausente del manifiesto")
@@ -473,6 +704,8 @@ def reconstruct(packages: dict, system: str) -> dict:
             "input_src": deb,
             "hash_input": hash_input,
             "deps": [d for d, _di in deps],
+            "declared_deps": list(declared[name]),
+            "dropped_cycle_deps": list(dropped_by_pkg.get(name, [])),
         }
         drvs[name] = result
         state[name] = 2
@@ -503,6 +736,9 @@ def package_meta(pkg: dict, system: str,
         meta["mainProgram"] = main
         main_path = MAIN_PROGRAM_PATHS.get(pkg["pname"], "bin/" + main)
         meta["mainProgramPath"] = main_path
+    runtime_deps = runtime_deps_for_pname(pkg["pname"], pkg)
+    if runtime_deps:
+        meta["runtimeDeps"] = runtime_deps
     req = REPAIR_REQUIREMENTS.get(pkg["pname"])
     if req:
         # La derivación termux-repair copia el output base y reemplaza
@@ -785,15 +1021,22 @@ FLAKE_NIX = '''{
       # paquete original con el ejecutable principal en bin/ y elimina solo
       # enlaces que siguen colgando (sin tocar el store ni el NAR original).
       libClosureFor = name:
-        let extra = (data.packages.${name}.meta.repair or {}).extraDeps or [ ];
+        let
+          runtimeDepsFor = n:
+            if builtins.hasAttr n data.packages
+            then (data.packages.${n}.meta.runtimeDeps or [ ])
+            else [ ];
+          extra = runtimeDepsFor name;
         in builtins.genericClosure {
           startSet = [ { key = name; } ] ++ map (d: { key = d; }) extra;
           operator = item:
-            map (d: { key = d; }) (builtins.filter
-              (d: builtins.hasAttr d basePackages)
-              (if builtins.hasAttr item.key data.packages
-               then data.packages.${item.key}.deps or [ ]
-               else [ ]));
+            let deps = (if builtins.hasAttr item.key data.packages
+                        then (data.packages.${item.key}.deps or [ ])
+                             ++ (data.packages.${item.key}.declaredDeps or [ ])
+                        else [ ])
+                       ++ runtimeDepsFor item.key;
+            in map (d: { key = d; }) (builtins.filter
+              (d: builtins.hasAttr d basePackages) deps);
         };
       libDrvsFor = name:
         map (item: basePackages.${item.key}.drvPath) (libClosureFor name);
@@ -801,9 +1044,24 @@ FLAKE_NIX = '''{
       # (tiempo de build, con los outputs ya realizados). Comprobar su
       # existencia en evaluación forzaría sustituir/validar outputs base en
       # modo offline y fallaría por los .deb ausentes del store del runner.
+      # NPS-014: entorno de aplicación aislado y acotado al cierre. El
+      # wrapper elimina valores heredados del llamador (LD_LIBRARY_PATH,
+      # LD_PRELOAD y variables Lua/Vim) en vez de concatenarlos; fija solo
+      # las rutas del output/cierre declarado por el paquete. Los comandos
+      # auxiliares (readlink) se ejecutan antes de exportar variables para
+      # que no hereden LD_PRELOAD/LD_LIBRARY_PATH de la aplicación.
       mkRepairWrapperScript = preload_line: extra_lines: exec_rel: orig: ''
         #!/data/data/com.termux/files/usr/bin/bash
-        export LD_LIBRARY_PATH="__TERMUX_REPAIR_OUT__/lib__TERMUX_REPAIR_LIBS__''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+        self=$0
+        while [ -L "$self" ]; do
+          link=$(readlink -- "$self") || break
+          case "$link" in
+            /*) self=$link ;;
+            *) self="$(dirname -- "$self")/$link" ;;
+          esac
+        done
+        unset LD_LIBRARY_PATH LD_PRELOAD VIMRUNTIME LUA_PATH LUA_CPATH LUA_PATH_5_1 LUA_CPATH_5_1
+        export LD_LIBRARY_PATH="__TERMUX_REPAIR_OUT__/lib__TERMUX_REPAIR_LIBS__"
         ${preload_line}
         ${extra_lines}
         exec -a "''${0##*/}" "__TERMUX_REPAIR_OUT__/${exec_rel}" "$@"
@@ -814,6 +1072,10 @@ FLAKE_NIX = '''{
       # normaliza enlaces al prefijo mutable, expone parsers Tree-sitter y
       # módulos Lua del cierre, y poda alias colgantes declarados.
       repairScript = ''
+        if [ -z "$out" ] || [ -z "$orig" ] || [ -z "$main_name" ] || [ ! -d "$orig" ]; then
+          echo "termux-repair: faltan out/orig/main_name válidos" >&2
+          exit 1
+        fi
         umask 022
         mkdir -p "$out"
         cp -R "$orig/." "$out/"
@@ -840,7 +1102,7 @@ FLAKE_NIX = '''{
           preload_line =
             if preload_lib == ""
             then ""
-            else ''export LD_PRELOAD="${preload_lib}''${LD_PRELOAD:+:$LD_PRELOAD}"'';
+            else ''export LD_PRELOAD="${preload_lib}"'';
           env_line = k:
             ''export ${k}="__TERMUX_REPAIR_OUT__/${repairMeta.env.${k}}" '';
           repair_env_lines = builtins.concatStringsSep "\n"
@@ -972,6 +1234,7 @@ FLAKE_NIX = '''{
     in {
       packages.${system} = packages;
       legacyPackages.${system} = packages;
+      s1BuilderContract = data.s1BuilderContract or { };
       s2Packages.${system} = s2Packages;
       s2Aliases.${system} = s2Aliases;
       checks.${system} = canaries;
@@ -1125,6 +1388,231 @@ def _parse_drv_inputs(content: str) -> tuple[list[tuple[str, list[str]]],
             f"gen-flake: drvContent base inválido: {exc}") from exc
 
 
+def trace_logical_references(entry: dict,
+                             selected_drv_by_attr: dict[str, str],
+                             logical_provider_drvs: dict[str, str] | None = None,
+                             provider_qualified: dict[str, str] | None = None
+                             ) -> dict:
+    """NPS-015: traza dependencias lógicas declaradas contra los inputDrv
+    inmutables realmente embebidos en el ``drvContent`` de una entrada base.
+
+    Una entrada base reutilizada puede referenciar un .drv antiguo de una
+    dependencia cuyo proveedor lógico seleccionado en el snapshot actual es
+    otro. La derivación ya construida conserva esa referencia inmutable: no
+    se sustituye por el proveedor lógico ni se oculta. El .drv antiguo se
+    materializa como hiddenDrv y la discrepancia queda trazada en el paquete
+    (embeddedInputDrvs / historicalInputDrvs / effectiveRuntimeClosure); si la
+    referencia no se puede materializar, el flujo falla cerrado o omite la
+    entrada.
+
+    ``logical_provider_drvs`` (opcional) aporta la selección de proveedores
+    lógicos de Workstream B por identidad cualificada proveedor/capacidad
+    (``depends_qualified`` / ``Provides``): un proveedor lógico más nuevo no
+    sustituye la referencia histórica embebida. Sin ese mapa se conserva el
+    comportamiento histórico de resolver por atributo del mismo nombre.
+    """
+    deps = [str(d) for d in (entry.get("deps") or [])]
+    content = entry.get("drvContent")
+    if not isinstance(content, str) or not content.startswith("Derive("):
+        raise SystemExit(
+            "gen-flake: entrada base sin drvContent válido para trazar "
+            "referencias lógicas")
+    input_drvs, _srcs, _system, _args = _parse_drv_inputs(content)
+    embedded = [str(path) for path, _outs in input_drvs]
+    logical_provider_drvs = logical_provider_drvs or {}
+    provider_qualified = provider_qualified or {}
+    expected: dict[str, str] = {}
+    sources: dict[str, str] = {}
+    unselected: list[str] = []
+    for dep in deps:
+        selected = logical_provider_drvs.get(dep)
+        if selected:
+            expected[dep] = selected
+            sources[dep] = "qualified-provider"
+            continue
+        selected = selected_drv_by_attr.get(dep)
+        if selected:
+            expected[dep] = selected
+            sources[dep] = "same-name-attr"
+        else:
+            unselected.append(dep)
+    expected_paths = set(expected.values())
+    embedded_set = set(embedded)
+    stale = sorted(path for path in embedded if path not in expected_paths)
+    missing = sorted(path for path in expected_paths
+                     if path not in embedded_set)
+    ok = not stale and not missing and not unselected
+    effective_closure = sorted(embedded_set | expected_paths)
+    trace = {
+        "ok": ok,
+        "deps": deps,
+        "embedded": sorted(embedded),
+        "expected": expected,
+        "providerSources": sources,
+        "providerQualified": {
+            dep: provider_qualified[dep] for dep in sorted(expected)
+            if dep in provider_qualified
+        },
+        "effectiveRuntimeClosure": effective_closure,
+        "stale": stale,
+        "missing": missing,
+        "unselectedDeps": sorted(unselected),
+    }
+    return trace
+
+
+def _format_logical_reference_mismatch(trace: dict) -> str:
+    parts: list[str] = []
+    if trace["stale"]:
+        parts.append("inputDrv ajeno al proveedor seleccionado: "
+                     + ", ".join(trace["stale"]))
+    if trace["missing"]:
+        parts.append("falta inputDrv del proveedor seleccionado: "
+                     + ", ".join(trace["missing"]))
+    if trace["unselectedDeps"]:
+        parts.append("dependencia lógica sin proveedor seleccionado: "
+                     + ", ".join(trace["unselectedDeps"]))
+    return "; ".join(parts) or "desajuste de referencias lógicas"
+
+
+def logical_reference_metadata(trace: dict) -> dict | None:
+    """Metadatos trazables cuando la referencia inmutable difiere del
+    proveedor lógico seleccionado (NPS-015)."""
+    if trace["ok"]:
+        return None
+    if not trace["stale"] and not trace["missing"]:
+        return None
+    meta = {
+        "declaredDeps": trace["deps"],
+        "embeddedInputDrvs": trace["embedded"],
+        "selectedProviderDrvs": trace["expected"],
+        "historicalInputDrvs": trace["stale"],
+        "missingProviderDrvs": trace["missing"],
+        "effectiveRuntimeClosure": trace.get("effectiveRuntimeClosure", []),
+        "providerSources": trace.get("providerSources", {}),
+    }
+    if trace.get("providerQualified"):
+        meta["selectedProviderQualified"] = trace["providerQualified"]
+    return meta
+
+
+def _provides_names(pkg: dict) -> list[str]:
+    raw = pkg.get("provides")
+    names: list[str] = []
+    if isinstance(raw, dict):
+        names.extend(str(k) for k in raw)
+    elif isinstance(raw, list):
+        for item in raw:
+            if isinstance(item, str):
+                names.append(item)
+            elif isinstance(item, dict) and item.get("name"):
+                names.append(str(item["name"]))
+            elif isinstance(item, (list, tuple)) and item:
+                names.append(str(item[0]))
+    out = []
+    for name in names:
+        if name and name not in out:
+            out.append(name)
+    return out
+
+
+def _depends_qualified_attrs(pkg: dict) -> dict[str, str]:
+    """Mapa attr-dependencia -> identidad cualificada B (repo/paquete)."""
+    deps = [str(d) for d in (pkg.get("depends") or [])]
+    dep_q = pkg.get("depends_qualified")
+    out: dict[str, str] = {}
+    if isinstance(dep_q, dict):
+        for dep, q in dep_q.items():
+            if q:
+                out[attr_name_for(str(dep))] = str(q)
+    elif isinstance(dep_q, list):
+        for i, dep in enumerate(deps):
+            if i < len(dep_q) and dep_q[i]:
+                out[attr_name_for(dep)] = str(dep_q[i])
+    return out
+
+
+def logical_provider_context(candidates: dict,
+                             packages: dict) -> tuple[dict[str, str],
+                                                       dict[str, dict[str, str]],
+                                                       dict[str, str]]:
+    """Construye el índice de proveedores lógicos seleccionados (B).
+
+    Devuelve ``(drv_by_qualified, qualified_by_attr, capability_index)``:
+    - ``drv_by_qualified``: identidad cualificada -> drvPath de la selección
+      actual del flake;
+    - ``qualified_by_attr``: attr -> identidad cualificada de su paquete;
+    - ``capability_index``: capacidad/provides -> lista determinista de
+      ``(qualified, attr)`` candidatos seleccionados.
+    """
+    drv_by_qualified: dict[str, str] = {}
+    qualified_by_attr: dict[str, str] = {}
+    capability_index: dict[str, list[tuple[str, str]]] = {}
+    for apt_name, c in sorted(candidates.items()):
+        entry = c.get("entry") or c.get("info") or {}
+        attr = c["attr"]
+        drv = entry.get("drvPath") or entry.get("drv_path")
+        if not isinstance(drv, str) or not drv:
+            continue
+        pkg = packages.get(apt_name) or {}
+        qualified = (entry.get("qualified") or pkg.get("qualified")
+                     or "")
+        if qualified:
+            qualified = str(qualified)
+            drv_by_qualified.setdefault(qualified, drv)
+            qualified_by_attr[attr] = qualified
+        provides = list(entry.get("provides") or [])
+        if not provides:
+            provides = _provides_names(pkg)
+        for cap in _provides_names({"provides": provides}):
+            capability_index.setdefault(cap, []).append(
+                (qualified or attr, attr))
+    for cap in list(capability_index):
+        capability_index[cap] = sorted(set(capability_index[cap]))
+    return drv_by_qualified, qualified_by_attr, capability_index
+
+
+def resolve_entry_logical_providers(
+        entry: dict, apt_name: str, packages: dict,
+        drv_by_qualified: dict[str, str],
+        qualified_by_attr: dict[str, str],
+        capability_index: dict[str, list[tuple[str, str]]]
+) -> tuple[dict[str, str], dict[str, str]]:
+    """Resuelve los proveedores lógicos B para una entrada concreta.
+
+    Prioridad: ``dependsQualified`` de la entrada o del manifiesto vivo
+    (``depends_qualified``), luego el atributo del mismo nombre y, si la
+    dependencia es una capacidad virtual, el índice determinista de
+    ``Provides`` seleccionados. Nunca sustituye referencias: solo describe el
+    proveedor lógico esperado para contrastarlo con el ``inputDrv`` inmutable.
+    """
+    deps = [str(d) for d in (entry.get("deps") or [])]
+    dep_q = entry.get("dependsQualified")
+    if not isinstance(dep_q, dict) or not dep_q:
+        pkg = packages.get(apt_name) or {}
+        dep_q = _depends_qualified_attrs(pkg)
+    logical_drvs: dict[str, str] = {}
+    provider_q: dict[str, str] = {}
+    for dep in deps:
+        q = dep_q.get(dep)
+        if q and q in drv_by_qualified:
+            logical_drvs[dep] = drv_by_qualified[q]
+            provider_q[dep] = q
+            continue
+        if dep in qualified_by_attr:
+            provider_q[dep] = qualified_by_attr[dep]
+            continue
+        # Capacidad virtual: solo resolver por Provides si el atributo no
+        # existe (si existe, selected_by_attr ya es la selección por nombre).
+        caps = capability_index.get(dep) or []
+        if caps:
+            q2, attr2 = caps[0]
+            provider_q[dep] = q2
+            if q2 in drv_by_qualified:
+                logical_drvs[dep] = drv_by_qualified[q2]
+    return logical_drvs, provider_q
+
+
 def _reuse_hash_inputs(entries: dict,
                        roots: list[str] | None = None) -> dict[str, str]:
     """Recalcula el ``hash_input`` de cada paquete S1 del flake base a partir
@@ -1250,7 +1738,8 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
                     reuse_flake_tar: Path,
                     s2_packages: Path | None = None,
                     converter_rev: str = "",
-                    recipe_version: str = "") -> dict:
+                    recipe_version: str = "",
+                    candidate_v2: bool = False) -> dict:
     """Reconstruye el catálogo con el índice APT vivo y usa el flake base
     solo como respaldo para paquetes cuya reconstrucción viva no coincide con
     catalog.tsv (deriva upstream).
@@ -1304,6 +1793,11 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
                 "homepage": pkg.get("homepage", "") or "",
                 "deps": [attr_name_for(str(d)) for d in info["deps"]
                          if str(d) != apt_name],
+                "declared_deps": [attr_name_for(str(d))
+                                  for d in info["declared_deps"]
+                                  if str(d) != apt_name],
+                "dropped_cycle_deps": [attr_name_for(str(d)) for d in
+                                       info.get("dropped_cycle_deps", [])],
                 "hash_input": info["hash_input"],
                 "source": "live",
             }
@@ -1332,9 +1826,22 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
                     "homepage": meta_old.get("homepage", "") or "",
                     "deps": [str(d) for d in (bentry.get("deps") or [])
                              if str(d) != attr],
+                    "declared_deps": [str(d) for d in
+                                      (bentry.get("declaredDeps")
+                                       or bentry.get("deps") or [])
+                                      if str(d) != attr],
+                    "dropped_cycle_deps": [str(d) for d in
+                                           (bentry.get("droppedRuntimeDeps")
+                                            or [])],
                     "hash_input": "",
                     "source": "base",
                     "base_key": base_key,
+                    "hiddenInputs": [str(h) for h in
+                                     (bentry.get("hiddenInputs") or [])],
+                    "qualified": bentry.get("qualified") or "",
+                    "dependsQualified": dict(
+                        bentry.get("dependsQualified") or {}),
+                    "provides": list(bentry.get("provides") or []),
                 }
         if chosen is None:
             if base_pair is not None:
@@ -1359,6 +1866,16 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
         used_attrs[attr] = apt_name
         candidates[apt_name] = {"attr": attr, "entry": chosen,
                                 "deps": chosen["deps"]}
+    # NPS-015: trazar y preservar referencias inmutables de entradas base.
+    # La selección lógica actual no sustituye el inputDrv ya embebido; si
+    # difiere, se materializa como hiddenDrv desde el flake base y se anota
+    # la traza en el paquete, sin ocultar la referencia histórica.
+    selected_by_attr: dict[str, str] = {}
+    for c in candidates.values():
+        if isinstance(c["entry"].get("drvPath"), str):
+            selected_by_attr[c["attr"]] = c["entry"]["drvPath"]
+    (drv_by_qualified, qualified_by_attr,
+     capability_index) = logical_provider_context(candidates, packages)
     changed = True
     while changed:
         changed = False
@@ -1372,6 +1889,96 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
                     + ", ".join(sorted(missing)))
                 del candidates[apt_name]
                 changed = True
+    # NPS-015 (reuse): materializar como hiddenDrvs los inputDrv históricos
+    # embebidos en entradas base que no son el drvPath del proveedor lógico
+    # seleccionado; fallar cerrado si no se pueden reproducir con toFile.
+    base_drv_map: dict[str, dict] = {}
+    for bentry in old_pkgs.values():
+        if isinstance(bentry, dict) and isinstance(bentry.get("drvPath"), str):
+            base_drv_map[bentry["drvPath"]] = bentry
+    for hpath, hentry in (base_cat.get("hiddenDrvs") or {}).items():
+        if not isinstance(hpath, str) or not isinstance(hentry, dict):
+            continue
+        hname = hentry.get("name")
+        hcontent = hentry.get("content")
+        if isinstance(hname, str) and hname.endswith(".drv"):
+            hname = hname[:-4]
+        if isinstance(hname, str) and hname and isinstance(hcontent, str):
+            base_drv_map.setdefault(hpath, {
+                "drvPath": hpath, "name": hname, "drvContent": hcontent})
+    hidden_drvs: dict[str, dict] = {}
+    unmaterializable: dict[str, str] = {}
+
+    def resolve_hidden(drv_path: str, stack: set[str]) -> None:
+        if drv_path in hidden_drvs:
+            return
+        if drv_path in stack:
+            raise SystemExit(f"ciclo hiddenDrvs en {drv_path}")
+        bentry = base_drv_map.get(drv_path)
+        if not isinstance(bentry, dict):
+            raise SystemExit(
+                f"inputDrv histórico {drv_path} ausente del flake base")
+        content = bentry.get("drvContent")
+        name = bentry.get("name")
+        if not isinstance(content, str) or not content.startswith("Derive(") \
+                or not isinstance(name, str) or not name:
+            raise SystemExit(
+                f"entrada base sin drvContent/name válido para {drv_path}")
+        calc = make_store_path(
+            "text", "sha256:" + sha256_hex(content.encode()), name + ".drv")
+        if calc != drv_path:
+            raise SystemExit(
+                f"drvPath histórico no reproducible con toFile: "
+                f"{drv_path} != {calc}")
+        stack = set(stack)
+        stack.add(drv_path)
+        refs = sorted(set(re.findall(r'"(/data/[^"]+\.drv)"', content)))
+        for ref in refs:
+            resolve_hidden(ref, stack)
+        hidden_drvs[drv_path] = {
+            "name": name + ".drv",
+            "content": content,
+            "deps": refs,
+        }
+
+    for apt_name in list(candidates):
+        c = candidates[apt_name]
+        entry = c["entry"]
+        if entry.get("source") != "base":
+            continue
+        logical_drvs, provider_q = resolve_entry_logical_providers(
+            entry, apt_name, packages, drv_by_qualified,
+            qualified_by_attr, capability_index)
+        trace = trace_logical_references(
+            entry, selected_by_attr, logical_drvs, provider_q)
+        if trace["stale"] or trace["missing"]:
+            c["logical_trace"] = trace
+        refs = re.findall(r'"(/data/[^"]+\.drv)"',
+                          str(entry.get("drvContent") or ""))
+        drv_by_attr = {
+            cand["attr"]: cand["entry"]["drvPath"]
+            for cand in candidates.values()
+            if isinstance(cand["entry"].get("drvPath"), str)
+        }
+        allowed = {
+            drv_by_attr[d] for d in c["deps"] if d in drv_by_attr
+        }
+        missing_refs = sorted(
+            {r for r in refs if r not in allowed}
+            | (set(entry.get("hiddenInputs") or []) - allowed))
+        if not missing_refs:
+            continue
+        try:
+            for ref in missing_refs:
+                resolve_hidden(ref, set())
+        except SystemExit as exc:
+            reason = f"inputDrv histórico no materializable: {exc}"
+            skipped[apt_name] = reason
+            unmaterializable[apt_name] = reason
+            del candidates[apt_name]
+            continue
+        c["hidden_inputs"] = missing_refs
+
     exposed: dict[str, dict] = {}
     for apt_name in sorted(candidates):
         c = candidates[apt_name]
@@ -1409,6 +2016,28 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
             "deps": c["deps"],
             "meta": package_meta(pkg_like, system, autonomy=autonomy_value),
         }
+        declared_deps = entry.get("declared_deps") or list(c["deps"])
+        dropped_deps = entry.get("dropped_cycle_deps") or []
+        if declared_deps != c["deps"] or dropped_deps:
+            exposed[attr]["declaredDeps"] = list(declared_deps)
+            exposed[attr]["droppedRuntimeDeps"] = list(dropped_deps)
+        if c.get("hidden_inputs"):
+            exposed[attr]["hiddenInputs"] = c["hidden_inputs"]
+        pkg_manifest = packages.get(apt_name) or {}
+        qualified_meta = entry.get("qualified") or pkg_manifest.get("qualified")
+        if qualified_meta:
+            exposed[attr]["qualified"] = qualified_meta
+        dq_meta = (entry.get("dependsQualified")
+                   or _depends_qualified_attrs(pkg_manifest))
+        if dq_meta:
+            exposed[attr]["dependsQualified"] = dq_meta
+        prov_meta = entry.get("provides") or _provides_names(pkg_manifest)
+        if prov_meta:
+            exposed[attr]["provides"] = prov_meta
+        logical_meta = (logical_reference_metadata(c["logical_trace"])
+                        if c.get("logical_trace") else None)
+        if logical_meta:
+            exposed[attr]["logicalReferences"] = logical_meta
     for name in sorted(autonomy_entries):
         if name not in packages and name not in base_by_apt:
             autonomy_ignored.setdefault(
@@ -1428,6 +2057,16 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
     if s2_rebuilt:
         s2_mod = _load_s2_package_module()
         recipe = s2_mod.load_recipe(Path(s2_packages))
+        for spec in (recipe.get("packages") or {}).values():
+            names = [spec.get("origin", "")]
+            names.extend(spec.get("closureDeps") or [])
+            names.extend(spec.get("tools") or [])
+            for dep_name in names:
+                if dep_name in unmaterializable:
+                    raise SystemExit(
+                        f"gen-flake: entrada base {dep_name!r} requerido "
+                        f"por S2 no materializable: "
+                        f"{unmaterializable[dep_name]}")
         s2_packages_map: dict[str, dict] = {}
         s2_exposed: dict[str, dict] = {}
         for attr, e in exposed.items():
@@ -1492,6 +2131,7 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
             system=system,
             scripts_dir=Path(__file__).resolve().parent,
             main_programs=MAIN_PROGRAMS,
+            candidate_v2=candidate_v2,
         )
     else:
         if base_s2 is not None:
@@ -1570,7 +2210,10 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
         "count": len(exposed),
         "packages": exposed,
         "appOverrides": APP_OVERRIDES,
+        "s1BuilderContract": s1_builder_contract(),
     }
+    if hidden_drvs:
+        catalog_data["hiddenDrvs"] = hidden_drvs
     catalog_data["provenance"] = catalog_provenance(
         catalog_data, converter_rev, recipe_version)
     (out_dir / "catalog.json").write_text(
@@ -1649,7 +2292,8 @@ def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
                        reuse_flake_tar: Path, checkpoint_tsv: Path,
                        s2_packages: Path | None = None,
                        converter_rev: str = "",
-                       recipe_version: str = "") -> dict:
+                       recipe_version: str = "",
+                       candidate_v2: bool = False) -> dict:
     """Genera el flake desde el checkpoint del catálogo, no desde el índice
     APT vivo (que puede haber derivado).
 
@@ -1737,6 +2381,15 @@ def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
                 "arch": str(bentry.get("arch") or row["arch"]),
                 "description": meta_old.get("description", "") or "",
                 "homepage": meta_old.get("homepage", "") or "",
+                "qualified": bentry.get("qualified") or "",
+                "dependsQualified": dict(
+                    bentry.get("dependsQualified") or {}),
+                "provides": list(bentry.get("provides") or []),
+                "declared_deps": [str(d) for d in
+                                  (bentry.get("declaredDeps") or [])],
+                "dropped_cycle_deps": [str(d) for d in
+                                       (bentry.get("droppedRuntimeDeps")
+                                        or [])],
             }
             built[name] = info
             return info
@@ -1881,6 +2534,26 @@ def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
             "description": str(pkg.get("description", "") or ""),
             "homepage": str(pkg.get("homepage", "") or ""),
         }
+        # NPS-013: conserva metadatos runtime completos si el manifiesto vivo
+        # (o la entrada base) declara un ciclo cortado; las aristas inputDrv
+        # siguen siendo las del checkpoint (row["deps"], ya acíclicas).
+        dep_name_set = {dn for dn, _di in dep_infos}
+        if source == "live":
+            declared_live = [str(d) for d in (pkg.get("depends") or [])
+                             if str(d) in done]
+            dropped_live = [
+                d for d in declared_live if d not in dep_name_set]
+        elif be is not None and isinstance(be[1].get("declaredDeps"), list):
+            declared_live = [str(d) for d in be[1]["declaredDeps"]]
+            dropped_live = [str(d) for d in
+                            (be[1].get("droppedRuntimeDeps") or [])]
+        else:
+            declared_live = [str(d) for d in (pkg.get("depends") or [])
+                             if str(d) in done]
+            dropped_live = [
+                d for d in declared_live if d not in dep_name_set]
+        info["declared_deps"] = declared_live
+        info["dropped_cycle_deps"] = dropped_live
         built[name] = info
         visiting.discard(name)
         return info
@@ -1916,6 +2589,31 @@ def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
                       if str(d) != name]
         candidates[name] = {"attr": attr, "info": info,
                             "deps": deps_attrs}
+    # NPS-015: trazar referencias lógicas antes de materializar hiddenDrvs.
+    # La selección lógica actual no reemplaza el inputDrv inmutable ya
+    # embebido: si difiere se conserva como hiddenDrv y se anota la traza.
+    selected_by_attr: dict[str, str] = {}
+    for c in candidates.values():
+        if isinstance(c["info"].get("drv_path"), str):
+            selected_by_attr[c["attr"]] = c["info"]["drv_path"]
+    (drv_by_qualified, qualified_by_attr,
+     capability_index) = logical_provider_context(candidates, packages)
+    for name, c in candidates.items():
+        info = c["info"]
+        if info.get("source") != "base":
+            continue
+        logical_drvs, provider_q = resolve_entry_logical_providers(
+            {"deps": c["deps"], "drvContent": info.get("drv_content"),
+             "dependsQualified": info.get("dependsQualified") or {},
+             "qualified": info.get("qualified") or "",
+             "provides": info.get("provides") or []},
+            name, packages, drv_by_qualified,
+            qualified_by_attr, capability_index)
+        trace = trace_logical_references(
+            {"deps": c["deps"], "drvContent": info.get("drv_content")},
+            selected_by_attr, logical_drvs, provider_q)
+        if trace["stale"] or trace["missing"]:
+            c["logical_trace"] = trace
     # Una entrada base reutilizada puede contener en su drvContent un
     # inputDrv de una versión histórica de su dependencia que ya no está
     # seleccionada en este snapshot (p.ej. una dependencia reconstruida con
@@ -2050,8 +2748,31 @@ def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
             "deps": c["deps"],
             "meta": package_meta(pkg_like, system, autonomy=autonomy_value),
         }
+        declared_info = info.get("declared_deps") or list(info["deps"])
+        declared_attrs = [attr_name_for(str(d)) for d in declared_info
+                          if attr_name_for(str(d)) != attr]
+        dropped_attrs = [attr_name_for(str(d)) for d in
+                         (info.get("dropped_cycle_deps") or [])]
+        if declared_attrs != c["deps"] or dropped_attrs:
+            exposed[attr]["declaredDeps"] = declared_attrs
+            exposed[attr]["droppedRuntimeDeps"] = dropped_attrs
         if c.get("hidden_inputs"):
             exposed[attr]["hiddenInputs"] = c["hidden_inputs"]
+        pkg_manifest = packages.get(name) or {}
+        qualified_meta = info.get("qualified") or pkg_manifest.get("qualified")
+        if qualified_meta:
+            exposed[attr]["qualified"] = qualified_meta
+        dq_meta = (info.get("dependsQualified")
+                   or _depends_qualified_attrs(pkg_manifest))
+        if dq_meta:
+            exposed[attr]["dependsQualified"] = dq_meta
+        prov_meta = info.get("provides") or _provides_names(pkg_manifest)
+        if prov_meta:
+            exposed[attr]["provides"] = prov_meta
+        logical_meta = (logical_reference_metadata(c["logical_trace"])
+                        if c.get("logical_trace") else None)
+        if logical_meta:
+            exposed[attr]["logicalReferences"] = logical_meta
     for name in sorted(autonomy_entries):
         if name not in built and name not in packages:
             autonomy_ignored.setdefault(
@@ -2112,7 +2833,8 @@ def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
             packages=s2_packages_map, drvs=s2_drvs,
             exposed_s1=s2_exposed, recipe=recipe, arch=arch, system=system,
             scripts_dir=Path(__file__).resolve().parent,
-            main_programs=MAIN_PROGRAMS)
+            main_programs=MAIN_PROGRAMS,
+            candidate_v2=candidate_v2)
     else:
         if base_s2 is not None:
             base_arch = base_s2.get("arch")
@@ -2188,6 +2910,7 @@ def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
         "count": len(exposed),
         "packages": exposed,
         "appOverrides": APP_OVERRIDES,
+        "s1BuilderContract": s1_builder_contract(),
     }
     if hidden_drvs:
         catalog_data["hiddenDrvs"] = hidden_drvs
@@ -2273,7 +2996,16 @@ def catalog_provenance(catalog_data: dict, converter_rev: str = "",
             "drvSha256": sha256_hex(str(p.get("drvContent", "")).encode()),
             "deps": p.get("deps") or [],
             "hiddenInputs": p.get("hiddenInputs") or [],
+            "logicalReferences": p.get("logicalReferences") or {},
         }
+        # NPS-013: solo los paquetes con ciclo runtime cortado añaden estos
+        # campos; los catálogos acíclicos conservan metadata/identity/closure
+        # y por tanto catalogId byte-idénticos.
+        if p.get("declaredDeps") is not None:
+            metadata[attr]["declaredDeps"] = p.get("declaredDeps") or []
+            identity[attr]["declaredDeps"] = p.get("declaredDeps") or []
+            identity[attr]["droppedRuntimeDeps"] = (
+                p.get("droppedRuntimeDeps") or [])
         closure[attr] = sorted(p.get("deps") or [])
     metadata_rev = digest(metadata)
     derivation_rev = digest(identity)
@@ -2313,7 +3045,8 @@ def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
              source_flake: bool = False,
              checkpoint_tsv: Path | None = None,
              converter_rev: str = "",
-             recipe_version: str = "") -> dict:
+             recipe_version: str = "",
+             candidate_v2: bool = False) -> dict:
     # source_flake (M21): flake de UNA fuente opt-in. Solo se exponen los
     # paquetes del catalog.tsv por fuente; las dependencias hacia
     # termux-main (presentes en el manifiesto combinado pero fuera de ese
@@ -2326,13 +3059,15 @@ def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
                                   generated, autonomy, reuse_flake_tar,
                                   checkpoint_tsv, s2_packages=s2_packages,
                                   converter_rev=converter_rev,
-                                  recipe_version=recipe_version)
+                                  recipe_version=recipe_version,
+                                  candidate_v2=candidate_v2)
     if reuse_flake_tar is not None:
         return _generate_reuse(packages_json, arch, catalog_tsv, out_dir,
                                generated, autonomy, reuse_flake_tar,
                                s2_packages=s2_packages,
                                converter_rev=converter_rev,
-                               recipe_version=recipe_version)
+                               recipe_version=recipe_version,
+                               candidate_v2=candidate_v2)
     packages = json.loads(packages_json.read_text())
     system = f"{arch}-android"
     drvs = reconstruct(packages, system)
@@ -2398,13 +3133,21 @@ def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
     for apt_name in sorted(candidates):
         c = candidates[apt_name]
         attr, info, pkg = c["attr"], c["info"], c["pkg"]
-        deps = [attr_name_for(d) for d in pkg.get("depends", []) if d != apt_name]
+        # NPS-013: deps Nix (inputDrvs) son las aristas efectivas acíclicas;
+        # declaredDeps conserva el grafo runtime completo cuando difiere.
+        deps = [attr_name_for(d) for d in info["deps"] if d != apt_name]
+        declared_attrs = [attr_name_for(d) for d in info["declared_deps"]
+                          if d != apt_name]
+        dropped_attrs = [attr_name_for(d)
+                         for d in info.get("dropped_cycle_deps", [])]
         if source_flake:
             # mkPkg mapea deps contra packages.<attr>: en un flake por
             # fuente solo pueden figurar attrs de esta fuente. Las deps
             # de main viajan como extDeps (abajo), no como attrs.
             _attr_set = {c["attr"] for c in candidates.values()}
             deps = [d for d in deps if d in _attr_set]
+            declared_attrs = [d for d in declared_attrs if d in _attr_set]
+            dropped_attrs = [d for d in dropped_attrs if d in _attr_set]
         autonomy_value, autonomy_note = resolve_autonomy(
             autonomy_entries.get(apt_name), info["out_path"])
         if autonomy_note:
@@ -2466,6 +3209,17 @@ def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
             "extDeps": ext_deps,
             "meta": package_meta(pkg, system, autonomy=autonomy_value),
         }
+        if declared_attrs != deps or dropped_attrs:
+            exposed[attr]["declaredDeps"] = declared_attrs
+            exposed[attr]["droppedRuntimeDeps"] = dropped_attrs
+        if pkg.get("qualified"):
+            exposed[attr]["qualified"] = pkg["qualified"]
+        dq_meta = _depends_qualified_attrs(pkg)
+        if dq_meta:
+            exposed[attr]["dependsQualified"] = dq_meta
+        prov_meta = _provides_names(pkg)
+        if prov_meta:
+            exposed[attr]["provides"] = prov_meta
     for name in sorted(autonomy_entries):
         if name not in packages:
             autonomy_ignored.setdefault(
@@ -2505,6 +3259,7 @@ def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
             system=system,
             scripts_dir=Path(__file__).resolve().parent,
             main_programs=MAIN_PROGRAMS,
+            candidate_v2=candidate_v2,
         )
 
     report = {
@@ -2540,6 +3295,7 @@ def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
         "count": len(exposed),
         "packages": exposed,
         "appOverrides": APP_OVERRIDES,
+        "s1BuilderContract": s1_builder_contract(),
     }
     if source_flake and ext_table:
         catalog_data["extDeps"] = ext_table
@@ -2610,6 +3366,9 @@ def main() -> int:
                     help="revisión del conversor embebida en provenance")
     ap.add_argument("--recipe-version", default="",
                     help="revisión de receta embebida en provenance")
+    ap.add_argument("--candidate-adapter-v2", action="store_true",
+                    help="candidato privado: construye S2 con s2-adapt-v2.py "
+                         "(no modifica la v1 pública)")
     args = ap.parse_args()
 
     autonomy = None
@@ -2622,7 +3381,8 @@ def main() -> int:
                       source_flake=args.source_flake,
                       checkpoint_tsv=args.checkpoint_tsv,
                       converter_rev=args.converter_rev,
-                      recipe_version=args.recipe_version)
+                      recipe_version=args.recipe_version,
+                      candidate_v2=args.candidate_adapter_v2)
     summary = {k: v for k, v in report.items() if k != "skipped_detail"}
     print(json.dumps(summary, indent=2, sort_keys=True))
     if report["skipped"]:
