@@ -133,6 +133,28 @@ class RepairWorkflowStaticTests(unittest.TestCase):
         ):
             self.assertIn(needle, self.text)
 
+    def test_generacion_congelada_publicada_sin_deriva(self):
+        # repair-package debe partir de la generación publicada firmada
+        # (snapshot + flake + catalog verificados) y usar --reuse-flake-tar,
+        # no comparar el índice vivo contra catalog.tsv como si fueran la
+        # misma generación. Un inventario reducido (skipped>0) falla.
+        for needle in (
+            "snapshot-$ARCH.json",
+            "snapshot-$ARCH.json.sig",
+            "base-flake-$ARCH.tar.gz",
+            "base-flake-$ARCH.tar.gz.sig",
+            "no coincide con snapshot",
+            "--reuse-flake-tar \"$RUNNER_TEMP/base-flake-$ARCH.tar.gz\"",
+            "gen-flake omitió",
+            "inventario reducido",
+        ):
+            self.assertIn(needle, self.text)
+        # El índice vivo sigue siendo la entrada de packages.json, pero la
+        # generación publicada es el respaldo congelado obligatorio.
+        self.assertIn("--packages-json \"$RUNNER_TEMP/catalog-meta-$ARCH/packages.json\"",
+                      self.text)
+        self.assertNotIn("verified-s2", self.text)
+
     def test_publicacion_repair(self):
         for needle in (
             "repair-cache",

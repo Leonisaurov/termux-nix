@@ -255,7 +255,14 @@ jobs:
             BOOTSTRAP_MANIFEST_EFF=""
             BOOTSTRAP_SHA256_EFF=""
           fi
-          TP_SHA=$(python3 termux-nix/scripts/termuxpkgs-hash.py termux-nix/nix/termuxpkgs)
+          # El flake instalado por el bootstrap del release corresponde a la
+          # FUENTE de ese release (tag), no al HEAD del checkout que lanza el
+          # gate. Resolver y verificar el pin contra el commit del tag.
+          git -C termux-nix rev-parse -q --verify "refs/tags/${RELEASE_TAG}^{commit}" >/dev/null \
+            || git -C termux-nix fetch --depth=1 origin "+refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
+          TP_SHA=$(python3 termux-nix/scripts/qualification-pin.py \
+            source-hash --repo termux-nix --ref "$RELEASE_TAG" --format hash)
+          echo "termuxpkgs esperado de la fuente $RELEASE_TAG: $TP_SHA"
           python3 termux-nix/ci/run-microvm-ci.py proot-termux/termux-runtime/microvm/run-microvm.py \
             --image "$RUNNER_TEMP/microvm-image" --arch aarch64 \
             --rootfs-image "$RUNNER_TEMP/m22-rootfs.img" \

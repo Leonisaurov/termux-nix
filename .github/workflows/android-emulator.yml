@@ -1137,8 +1137,13 @@ jobs:
           set -euo pipefail
           [ -f ci/android-m22-declarative.sh ] || {
             echo "modo m22decl: falta ci/android-m22-declarative.sh" >&2; exit 1; }
-          TP_SHA=$(python3 scripts/termuxpkgs-hash.py nix/termuxpkgs)
-          echo "termuxpkgs esperado del commit: $TP_SHA"
+          # El pin esperado es el de la fuente del release (tag), no el HEAD
+          # del checkout del workflow (que puede tener cambios posteriores).
+          git rev-parse -q --verify "refs/tags/${RELEASE_TAG}^{commit}" >/dev/null \
+            || git fetch --depth=1 origin "+refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
+          TP_SHA=$(python3 scripts/qualification-pin.py \
+            source-hash --repo . --ref "$RELEASE_TAG" --format hash)
+          echo "termuxpkgs esperado de la fuente $RELEASE_TAG: $TP_SHA"
           timeout 10800 adb shell run-as com.termux files/usr/bin/env \
             HOME=/data/data/com.termux/files/home \
             PREFIX=/data/data/com.termux/files/usr \

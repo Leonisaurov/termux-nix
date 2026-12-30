@@ -1738,7 +1738,8 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
                     reuse_flake_tar: Path,
                     s2_packages: Path | None = None,
                     converter_rev: str = "",
-                    recipe_version: str = "") -> dict:
+                    recipe_version: str = "",
+                    candidate_v2: bool = False) -> dict:
     """Reconstruye el catálogo con el índice APT vivo y usa el flake base
     solo como respaldo para paquetes cuya reconstrucción viva no coincide con
     catalog.tsv (deriva upstream).
@@ -2130,6 +2131,7 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
             system=system,
             scripts_dir=Path(__file__).resolve().parent,
             main_programs=MAIN_PROGRAMS,
+            candidate_v2=candidate_v2,
         )
     else:
         if base_s2 is not None:
@@ -2290,7 +2292,8 @@ def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
                        reuse_flake_tar: Path, checkpoint_tsv: Path,
                        s2_packages: Path | None = None,
                        converter_rev: str = "",
-                       recipe_version: str = "") -> dict:
+                       recipe_version: str = "",
+                       candidate_v2: bool = False) -> dict:
     """Genera el flake desde el checkpoint del catálogo, no desde el índice
     APT vivo (que puede haber derivado).
 
@@ -2830,7 +2833,8 @@ def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
             packages=s2_packages_map, drvs=s2_drvs,
             exposed_s1=s2_exposed, recipe=recipe, arch=arch, system=system,
             scripts_dir=Path(__file__).resolve().parent,
-            main_programs=MAIN_PROGRAMS)
+            main_programs=MAIN_PROGRAMS,
+            candidate_v2=candidate_v2)
     else:
         if base_s2 is not None:
             base_arch = base_s2.get("arch")
@@ -3041,7 +3045,8 @@ def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
              source_flake: bool = False,
              checkpoint_tsv: Path | None = None,
              converter_rev: str = "",
-             recipe_version: str = "") -> dict:
+             recipe_version: str = "",
+             candidate_v2: bool = False) -> dict:
     # source_flake (M21): flake de UNA fuente opt-in. Solo se exponen los
     # paquetes del catalog.tsv por fuente; las dependencias hacia
     # termux-main (presentes en el manifiesto combinado pero fuera de ese
@@ -3054,13 +3059,15 @@ def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
                                   generated, autonomy, reuse_flake_tar,
                                   checkpoint_tsv, s2_packages=s2_packages,
                                   converter_rev=converter_rev,
-                                  recipe_version=recipe_version)
+                                  recipe_version=recipe_version,
+                                  candidate_v2=candidate_v2)
     if reuse_flake_tar is not None:
         return _generate_reuse(packages_json, arch, catalog_tsv, out_dir,
                                generated, autonomy, reuse_flake_tar,
                                s2_packages=s2_packages,
                                converter_rev=converter_rev,
-                               recipe_version=recipe_version)
+                               recipe_version=recipe_version,
+                               candidate_v2=candidate_v2)
     packages = json.loads(packages_json.read_text())
     system = f"{arch}-android"
     drvs = reconstruct(packages, system)
@@ -3252,6 +3259,7 @@ def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
             system=system,
             scripts_dir=Path(__file__).resolve().parent,
             main_programs=MAIN_PROGRAMS,
+            candidate_v2=candidate_v2,
         )
 
     report = {
@@ -3358,6 +3366,9 @@ def main() -> int:
                     help="revisión del conversor embebida en provenance")
     ap.add_argument("--recipe-version", default="",
                     help="revisión de receta embebida en provenance")
+    ap.add_argument("--candidate-adapter-v2", action="store_true",
+                    help="candidato privado: construye S2 con s2-adapt-v2.py "
+                         "(no modifica la v1 pública)")
     args = ap.parse_args()
 
     autonomy = None
@@ -3370,7 +3381,8 @@ def main() -> int:
                       source_flake=args.source_flake,
                       checkpoint_tsv=args.checkpoint_tsv,
                       converter_rev=args.converter_rev,
-                      recipe_version=args.recipe_version)
+                      recipe_version=args.recipe_version,
+                      candidate_v2=args.candidate_adapter_v2)
     summary = {k: v for k, v in report.items() if k != "skipped_detail"}
     print(json.dumps(summary, indent=2, sort_keys=True))
     if report["skipped"]:

@@ -144,44 +144,44 @@ jobs:
           work="$RUNNER_TEMP/candidate-work"
           fixture="$RUNNER_TEMP/candidate-fixture"
           rm -rf "$work" "$fixture" "$RUNNER_TEMP/proxy.port"
-          python3 ci/prepare-parity-fixture.py \
+          # Generación COHERENTE con el checkout: reutiliza la generación
+          # pública solo como respaldo (--reuse-flake-tar) y regenera flake,
+          # termuxpkgs y procedencia con la fuente actual. Falla cerrado ante
+          # cualquier paquete omitido o desajuste de pin.
+          python3 ci/build-candidate-fixture.py \
             --arch "$ARCH" --upstream-url "$public_url" \
             --work-dir "$work" --fixture-dir "$fixture" \
-            --metadata-key "$key" --repo-root "$GITHUB_WORKSPACE"
-          for f in snapshot.json termux-flake.tar.gz catalog.tsv; do
+            --metadata-key "$key" --repo-root "$GITHUB_WORKSPACE" \
+            --packages-index "$RUNNER_TEMP/Packages" \
+            --source-commit "$GITHUB_SHA" --source-ref "$GITHUB_REF"
+          for f in snapshot.json termux-flake.tar.gz catalog.tsv \
+                   candidate-info.json; do
             openssl pkeyutl -verify -pubin -inkey keys/catalog-metadata.pub.pem \
               -rawin -in "$fixture/$f" -sigfile "$fixture/$f.sig" >/dev/null \
               || { echo "FAIL: firma candidata inválida con clave pública de producción: $f" >&2; exit 1; }
           done
           echo "fixture candidata verificada con la clave pública de producción"
-          python3 - "$fixture" "$work/flake-src/catalog.json" \
-            "$RUNNER_TEMP/candidate-info.json" "$ARCH" "$public_url" <<'PY'
-          import hashlib, json, os, sys
-          fixture, catalog_json, out, arch, cache_url = sys.argv[1:6]
-          snap = json.load(open(os.path.join(fixture, "snapshot.json")))
-          cat = json.load(open(catalog_json))
-          prov = cat.get("provenance") or {}
-
-          def sha(name):
-              h = hashlib.sha256()
-              with open(os.path.join(fixture, name), "rb") as fh:
-                  for chunk in iter(lambda: fh.read(1 << 20), b""):
-                      h.update(chunk)
-              return h.hexdigest()
-
-          info = {
-              "arch": arch,
-              "cache_url": cache_url,
-              "snapshot": snap.get("snapshot"),
-              "generated": snap.get("generated"),
-              "provenance_present": bool(prov),
-              "catalog_id": prov.get("catalogId"),
-              "components": {name: sha(name) for name in (
-                  "snapshot.json", "snapshot.json.sig", "termux-flake.tar.gz",
-                  "termux-flake.tar.gz.sig", "catalog.tsv", "catalog.tsv.sig")},
-          }
-          open(out, "w").write(json.dumps(info, indent=2, sort_keys=True) + "\n")
-          print(json.dumps(info, indent=2, sort_keys=True))
+          python3 scripts/candidate-provenance.py verify \
+            --candidate-info "$fixture/candidate-info.json" \
+            --pubkey keys/catalog-metadata.pub.pem \
+            --fixture-dir "$fixture" \
+            --flake-dir "$work/candidate-flake" \
+            --repo-root "$GITHUB_WORKSPACE" \
+            --expected-source-commit "$GITHUB_SHA"
+          cp "$fixture/candidate-info.json" "$fixture/candidate-info.json.sig" \
+            "$RUNNER_TEMP/"
+          python3 - "$fixture/candidate-info.json" <<'PY'
+          import json, sys
+          info = json.load(open(sys.argv[1]))
+          print(json.dumps({
+              "arch": info["arch"],
+              "snapshot": info["snapshot"],
+              "catalog_id": info["flake"]["catalog_id"],
+              "source_commit": info["source"]["commit"],
+              "termuxpkgs": info["flake"]["termuxpkgs_sha256"],
+              "private_only": info["private_only"],
+              "published": info["published"],
+          }, indent=2, sort_keys=True))
           PY
           nohup python3 ci/parity-fixture-proxy.py \
             --fixture-dir "$fixture" --upstream-url "$public_url" \
@@ -242,18 +242,17 @@ jobs:
           set -euo pipefail
           bundle="$RUNNER_TEMP/candidate-bundle"
           rm -rf "$bundle"; mkdir -p "$bundle"
-          cp "$RUNNER_TEMP/candidate-fixture"/{snapshot.json,snapshot.json.sig,termux-flake.tar.gz,termux-flake.tar.gz.sig,catalog.tsv,catalog.tsv.sig} "$bundle/"
+          cp "$RUNNER_TEMP/candidate-fixture"/{snapshot.json,snapshot.json.sig,termux-flake.tar.gz,termux-flake.tar.gz.sig,catalog.tsv,catalog.tsv.sig,candidate-info.json,candidate-info.json.sig} "$bundle/"
           cp "$RUNNER_TEMP/bootstrap-$ARCH.tar.gz" \
              "$RUNNER_TEMP/bootstrap-$ARCH.tar.gz.sha256" \
              "$RUNNER_TEMP/bootstrap-$ARCH.tar.gz.json" \
              "$RUNNER_TEMP/bootstrap-$ARCH.tar.gz.json.sig" \
              "$RUNNER_TEMP/bootstrap-$ARCH.tar.gz.json.checked" \
-             "$RUNNER_TEMP/candidate-info.json" \
              "$RUNNER_TEMP/build-bootstrap.log" "$bundle/"
           (cd "$bundle" && sha256sum snapshot.json snapshot.json.sig \
             termux-flake.tar.gz termux-flake.tar.gz.sig catalog.tsv \
-            catalog.tsv.sig "bootstrap-$ARCH.tar.gz" \
-            "bootstrap-$ARCH.tar.gz.json" \
+            catalog.tsv.sig candidate-info.json candidate-info.json.sig \
+            "bootstrap-$ARCH.tar.gz" "bootstrap-$ARCH.tar.gz.json" \
             "bootstrap-$ARCH.tar.gz.json.sig" > SHA256SUMS)
           # Cache candidato autocontenido (metadatos firmados) para auditoría.
           tar -czf "$RUNNER_TEMP/candidate-cache-$ARCH.tar.gz" -C "$RUNNER_TEMP" \
@@ -283,7 +282,8 @@ jobs:
           retention-days: 90
           path: |
             ${{ runner.temp }}/proxy.log
-            ${{ runner.temp }}/fixture-work/flake-src/catalog.json
+            ${{ runner.temp }}/candidate-work/candidate-flake/catalog.json
+            ${{ runner.temp }}/candidate-fixture/candidate-info.json
 
       - name: Detener proxy
         if: always()
