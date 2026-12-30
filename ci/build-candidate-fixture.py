@@ -178,6 +178,19 @@ def build_candidate(*, arch: str, repo_root: Path, work_dir: Path,
                      or base_generated
                      or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
 
+    # Entrada congelada coherente: el catalog.tsv público puede contener filas
+    # de una generación que el flake base no expone, y el índice vivo puede
+    # traer altas nuevas ajenas a la generación publicada. Se deriva el
+    # catálogo canónico del flake base (inventario real expuesto) y se filtra
+    # packages.json a esos paquetes; gen-flake falla cerrado si omite alguno.
+    frozen_catalog = work / "base-catalog-canonical.tsv"
+    frozen_packages = work / "packages-frozen.json"
+    run([sys.executable, str(repo / "ci" / "prepare-frozen-catalog.py"),
+         "--base-flake-dir", str(base_flake_dir),
+         "--packages-json", str(packages_json),
+         "--out-catalog", str(frozen_catalog),
+         "--out-packages", str(frozen_packages)])
+
     flake_dir = work / "candidate-flake"
     if flake_dir.exists():
         shutil.rmtree(flake_dir)
@@ -185,8 +198,8 @@ def build_candidate(*, arch: str, repo_root: Path, work_dir: Path,
     s2_recipe = repo / "s2" / "packages.json"
     cmd = [
         sys.executable, str(repo / "scripts" / "gen-flake.py"),
-        "--packages-json", str(packages_json),
-        "--catalog-tsv", str(base_catalog_tsv),
+        "--packages-json", str(frozen_packages),
+        "--catalog-tsv", str(frozen_catalog),
         "--arch", arch,
         "--out-dir", str(flake_dir),
         "--generated", generated,

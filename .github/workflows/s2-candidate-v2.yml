@@ -10,6 +10,17 @@ name: s2-candidate-v2
 #   privados con la clave de metadatos (secret de Actions), marcados
 #   privateOnly/published=false. Solo sube artefactos privados de Actions.
 on:
+  workflow_call:
+    inputs:
+      arch:
+        description: 'Arquitectura a cualificar: both | x86_64 | aarch64'
+        type: string
+        default: both
+      packages:
+        description: 'Atributos S2 separados por espacios (vacío = todos los de la receta)'
+        type: string
+        default: ''
+        required: false
   workflow_dispatch:
     inputs:
       arch:
@@ -204,9 +215,19 @@ jobs:
           python3 scripts/termux-apt-to-nix.py \
             --index "$RUNNER_TEMP/Packages-$ARCH" --arch "$ARCH" --all \
             --out-dir "$RUNNER_TEMP/catalog-meta-$ARCH" >/dev/null
+          # Entrada congelada coherente con el flake base publicado: catálogo
+          # canónico derivado del flake e índice vivo filtrado a ese inventario
+          # (sin filas fantasma del catalog.tsv antiguo ni altas no publicadas).
+          rm -rf "$RUNNER_TEMP/base-flake-$ARCH"
+          python3 ci/prepare-frozen-catalog.py \
+            --base-flake-tar "$RUNNER_TEMP/base-termux-flake.tar.gz" \
+            --packages-json "$RUNNER_TEMP/catalog-meta-$ARCH/packages.json" \
+            --out-catalog "$RUNNER_TEMP/base-catalog-frozen.tsv" \
+            --out-packages "$RUNNER_TEMP/catalog-meta-$ARCH/packages.json" \
+            --work-dir "$RUNNER_TEMP/base-flake-$ARCH"
           python3 scripts/gen-flake.py \
             --packages-json "$RUNNER_TEMP/catalog-meta-$ARCH/packages.json" \
-            --catalog-tsv "$RUNNER_TEMP/base-catalog.tsv" \
+            --catalog-tsv "$RUNNER_TEMP/base-catalog-frozen.tsv" \
             --reuse-flake-tar "$RUNNER_TEMP/base-termux-flake.tar.gz" \
             --s2-packages "$RUNNER_TEMP/s2-candidate-v2-recipe.json" \
             --candidate-adapter-v2 \

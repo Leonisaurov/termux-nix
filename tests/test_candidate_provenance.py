@@ -228,6 +228,93 @@ class CandidateProvenanceTests(unittest.TestCase):
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("commit", proc.stderr)
 
+    def test_ignora_catalogo_publicado_incoherente_y_altas_vivas(self):
+        # Regresión: un catalog.tsv público puede tener filas que el flake no
+        # expone, y el índice vivo altas nuevas. La generación congelada debe
+        # derivar el catálogo del flake base y filtrar packages.json a ese
+        # inventario, sin omitir paquetes expuestos ni añadir ajenos.
+        tmp = Path(tempfile.mkdtemp(prefix="frozen-catalog-test-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        base = tmp / "base-flake"
+        run([sys.executable, str(GEN_FLAKE), "--packages-json",
+             str(self.packages_json), "--arch", "x86_64",
+             "--out-dir", str(base),
+             "--generated", "2026-01-01T00:00:00Z"])
+        canonical = tmp / "canonical.tsv"
+        run([sys.executable, str(PARITY), "write-catalog",
+             "--flake-dir", str(base), "--out", str(canonical)])
+        published_cat = tmp / "catalog.tsv"
+        published_cat.write_text(
+            canonical.read_text() +
+            "ghost\t1.0\t/data/data/com.termux/files/usr/nix/store/"
+            + "0" * 32 + "-ghost-1.0\n")
+        flake_tar = tmp / "termux-flake.tar.gz"
+        run(["tar", "-czf", str(flake_tar), "-C", str(base), "."])
+        run(["bash", str(SIGN), str(self.key), str(flake_tar),
+             str(published_cat)])
+        comps = {
+            name: {"sha256": sha256_file(tmp / name),
+                   "size": (tmp / name).stat().st_size}
+            for name in ("termux-flake.tar.gz", "termux-flake.tar.gz.sig",
+                         "catalog.tsv", "catalog.tsv.sig")
+        }
+        canonical_doc = {
+            "arch": "x86_64",
+            "components": {k: {"sha256": v["sha256"], "size": v["size"]}
+                           for k, v in sorted(comps.items())},
+        }
+        sid = hashlib.sha256(json.dumps(
+            canonical_doc, sort_keys=True,
+            separators=(",", ":")).encode()).hexdigest()
+        snap = {"schema": 1, "arch": "x86_64", "snapshot": sid,
+                "generated": "2026-01-01T00:00:00Z", "components": comps}
+        (tmp / "snapshot.json").write_text(
+            json.dumps(snap, indent=2, sort_keys=True) + "\n")
+        run(["bash", str(SIGN), str(self.key), str(tmp / "snapshot.json")])
+
+        live_pkgs = json.loads(self.packages_json.read_text())
+        live_pkgs["newpkg"] = {"pname": "newpkg", "version": "1.0"}
+        live_path = tmp / "live-packages.json"
+        live_path.write_text(json.dumps(live_pkgs))
+        out_catalog = tmp / "frozen.tsv"
+        out_packages = tmp / "frozen-packages.json"
+        run([sys.executable, str(ROOT / "ci" / "prepare-frozen-catalog.py"),
+             "--base-flake-dir", str(base),
+             "--packages-json", str(live_path),
+             "--out-catalog", str(out_catalog),
+             "--out-packages", str(out_packages)])
+        rows = [l.split("\t")[0] for l in out_catalog.read_text().splitlines()
+                if l.strip()]
+        self.assertEqual(set(rows), {"hello", "libiconv"})
+        self.assertEqual(set(json.loads(out_packages.read_text())),
+                         {"hello", "libiconv"})
+
+        upstream = tmp / "upstream"
+        upstream.mkdir()
+        for name in ("snapshot.json", "snapshot.json.sig",
+                     "termux-flake.tar.gz", "termux-flake.tar.gz.sig",
+                     "catalog.tsv", "catalog.tsv.sig"):
+            shutil.copyfile(tmp / name, upstream / name)
+        fixture = tmp / "fixture"
+        work = tmp / "work"
+        run([sys.executable, str(BUILDER), "--arch", "x86_64",
+             "--upstream-url", upstream.as_uri(),
+             "--work-dir", str(work), "--fixture-dir", str(fixture),
+             "--metadata-key", str(self.key), "--repo-root", str(ROOT),
+             "--packages-json", str(live_path),
+             "--source-commit", SOURCE_COMMIT, "--source-ref", "refs/test",
+             "--upstream-pubkey", str(self.pub),
+             "--seeds-file", str(self.seeds),
+             "--seed", "hello", "--seed", "libiconv"])
+        info = json.loads((fixture / "candidate-info.json").read_text())
+        self.assertEqual(info["base"]["snapshot"], sid)
+        self.assertEqual(info["base"]["catalog_sha256"],
+                         sha256_file(published_cat))
+        cand_catalog = json.loads(
+            (work / "candidate-flake" / "catalog.json").read_text())
+        self.assertEqual(set(cand_catalog["packages"]),
+                         {"hello", "libiconv"})
+
     def test_rechaza_base_pin_como_si_fuera_fuente_candidata(self):
         # La base puede tener otro termuxpkgs (generación pública antigua),
         # pero el flake candidato NO puede heredarlo sin regenerar.

@@ -205,9 +205,20 @@ jobs:
                   raise SystemExit(f"tamaño de {name} no coincide con snapshot")
           print(f"snapshot publicado verificado: {snap.get('snapshot')} arch={arch}")
           PY
+          # La generación publicada es la fuente de verdad del inventario:
+          # derivar el catálogo canónico de su flake base (puede haber filas
+          # del catalog.tsv público que el flake no expone) y filtrar el
+          # índice vivo a ese inventario, sin altas nuevas ni recortes.
+          rm -rf "$RUNNER_TEMP/base-flake-$ARCH"
+          python3 ci/prepare-frozen-catalog.py \
+            --base-flake-tar "$RUNNER_TEMP/base-flake-$ARCH.tar.gz" \
+            --packages-json "$RUNNER_TEMP/catalog-meta-$ARCH/packages.json" \
+            --out-catalog "$RUNNER_TEMP/catalog-frozen-$ARCH.tsv" \
+            --out-packages "$RUNNER_TEMP/catalog-meta-$ARCH/packages.json" \
+            --work-dir "$RUNNER_TEMP/base-flake-$ARCH"
           python3 scripts/gen-flake.py \
             --packages-json "$RUNNER_TEMP/catalog-meta-$ARCH/packages.json" \
-            --catalog-tsv "$RUNNER_TEMP/catalog-$ARCH.tsv" \
+            --catalog-tsv "$RUNNER_TEMP/catalog-frozen-$ARCH.tsv" \
             --reuse-flake-tar "$RUNNER_TEMP/base-flake-$ARCH.tar.gz" \
             --arch "$ARCH" \
             --out-dir "$RUNNER_TEMP/termux-flake-$ARCH" \

@@ -12,6 +12,11 @@ name: candidate-bootstrap
 on:
   workflow_dispatch:
     inputs:
+      mode:
+        description: 'bootstrap (candidato B+D) | s2-candidate-v2 (cualificación privada S2 v2)'
+        type: choice
+        options: [bootstrap, s2-candidate-v2]
+        default: bootstrap
       arch:
         description: 'Arquitectura'
         type: choice
@@ -44,7 +49,16 @@ env:
   PREFIX: /data/data/com.termux/files/usr
 
 jobs:
+  s2_candidate_v2:
+    if: ${{ inputs.mode == 's2-candidate-v2' }}
+    uses: ./.github/workflows/s2-candidate-v2.yml
+    with:
+      arch: ${{ inputs.arch || 'aarch64' }}
+      packages: ''
+    secrets: inherit
+
   candidate:
+    if: ${{ inputs.mode != 's2-candidate-v2' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     steps:
