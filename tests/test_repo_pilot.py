@@ -2,6 +2,8 @@
 """Tests de pilots multirrepo y exportación de catalog-<arch>.tsv (Fase D)."""
 import importlib.util
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -488,6 +490,70 @@ class PilotTests(unittest.TestCase):
         self.assertNotIn("gself", names)
         self.assertIn("gself", plan["excluded"])
         self.assertIn("guser", plan["excluded"])
+
+    def test_plan_parcial_aisla_broken_transitivo_en_fuente_cruzada(self):
+        # root -> termux-x11/xapp-wrapper -> termux-x11/xapp (broken). El
+        # seed independiente debe seguir planificándose y el roto no puede
+        # entrar en repo_deps ni en el cierre publicado.
+        x11_path = self.cat / "repos" / "termux-x11" / "packages.json"
+        x11 = json.loads(x11_path.read_text())
+        x11["xapp"]["broken"] = True
+        x11["xapp"]["broken_reasons"] = ["fixture: dependencia ausente"]
+        wrapper = dict(x11["xapp"])
+        wrapper.update({
+            "name": "xapp-wrapper",
+            "pname": "xapp-wrapper",
+            "qualified": "termux-x11/xapp-wrapper",
+            "depends": ["xapp"],
+            "depends_qualified": ["termux-x11/xapp"],
+            "broken": False,
+            "broken_reasons": [],
+        })
+        x11["xapp-wrapper"] = wrapper
+        x11_path.write_text(json.dumps(x11))
+
+        root_path = self.cat / "repos" / "termux-root" / "packages.json"
+        root = json.loads(root_path.read_text())
+        root["root-needs-xapp"]["depends"] = ["xapp-wrapper"]
+        root["root-needs-xapp"]["depends_qualified"] = [
+            "termux-x11/xapp-wrapper"]
+        independent = dict(root["root-needs-xapp"])
+        independent.update({
+            "name": "root-independent",
+            "pname": "root-independent",
+            "qualified": "termux-root/root-independent",
+            "depends": [],
+            "depends_qualified": [],
+            "broken": False,
+            "broken_reasons": [],
+        })
+        root["root-independent"] = independent
+        root_path.write_text(json.dumps(root))
+        self.write_pilots({"root": {"source": "termux-root",
+                                     "seeds": ["root-needs-xapp",
+                                               "root-independent"]}})
+
+        with self.assertRaises(rp.PilotError):
+            rp.build_plan(CONFIG, self.pilots, self.cat, "root", "x86_64")
+        plan = rp.build_plan(CONFIG, self.pilots, self.cat, "root", "x86_64",
+                             partial=True)
+        self.assertEqual(plan["seeds"], ["root-independent"])
+        self.assertEqual([entry["name"] for entry in plan["closure"]],
+                         ["root-independent"])
+        self.assertEqual(plan["repo_deps"], [])
+        self.assertIn("root-needs-xapp", plan["excluded"])
+        self.assertIn("root-needs-xapp", plan["broken_seeds"])
+
+        # Exercise the same CLI entry point used by repo-pilot.yml.
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "repo-pilot.py"),
+             "--config", str(CONFIG), "--pilots", str(self.pilots),
+             "plan", "--catalog-dir", str(self.cat), "--gate", "root",
+             "--arch", "x86_64", "--partial", "--json"],
+            check=True, capture_output=True, text=True)
+        cli_plan = json.loads(result.stdout)
+        self.assertEqual(cli_plan["seeds"], ["root-independent"])
+        self.assertEqual(cli_plan["repo_deps"], [])
 
     def _manifest_and_done(self, drop=()):
         plan, plan_path = self._plan_for_export()

@@ -20,6 +20,7 @@ No modifica nada: devuelve 0 si la transacción es coherente o 1 con el detalle
 de los conflictos por stderr.
 """
 import argparse
+from functools import cmp_to_key
 import hashlib
 import json
 import os
@@ -144,6 +145,9 @@ def cmpv(a, b):
 def satisfies(ver, op, wanted):
     if not op or not wanted:
         return True
+    if ver is None or ver == "":
+        # Una capacidad sin versión declarada no satisface una restricción.
+        return False
     c = cmpv(ver, wanted)
     return {
         "<<": c < 0, "<": c <= 0, "<=": c <= 0, "=": c == 0,
@@ -207,8 +211,14 @@ def entry_of(path, name=None, ver=None):
     e.provides = {}
     for group in field(path, "provides"):
         for n, _o, v in group:
-            e.provides[n] = v
+            if n not in e.provides:
+                e.provides[n] = v
     e.depends = field(path, "depends") + field(path, "pre-depends")
+    # Dependencias de build: metadatos separados, nunca forman parte del
+    # grafo de runtime ni de sus ciclos.
+    e.build_depends = (
+        field(path, "build-depends") + field(path, "build-depends-indep")
+        + field(path, "build-depends-arch") + field(path, "makedepends"))
     e.conflicts = field(path, "conflicts") + field(path, "breaks")
     return e
 
@@ -306,7 +316,7 @@ def verify(args):
         for e in universe:
             if e.name == depname:
                 yield e, e.version
-            elif depname in e.provides:
+            if depname in e.provides:
                 yield e, e.provides[depname]
 
     def alt_satisfied(dep, op, ver):
@@ -582,9 +592,14 @@ def meta_arch(path):
 
 
 def entry_has_provide(e, dep, op=None, ver=None):
-    """¿La entrada provee ``dep`` satisfaciendo (op, ver)?"""
-    if e.name == dep:
-        return satisfies(e.version, op, ver)
+    """¿La entrada provee ``dep`` satisfaciendo (op, ver)?
+
+    Se comprueban tanto el nombre propio como ``Provides``: un paquete con
+    nombre literal que no satisface la versión todavía puede satisfacerla
+    mediante una capacidad versionada declarada en ``Provides``.
+    """
+    if e.name == dep and satisfies(e.version, op, ver):
+        return True
     if dep in e.provides:
         pv = e.provides[dep]
         if pv is None or pv == "":
@@ -604,9 +619,8 @@ def select_group_satisfied(group, selected_entries):
 def conflict_pair(owner, target):
     for group in owner.conflicts:
         for d, o, v in group:
-            if target.name == d or d in target.provides:
-                if entry_has_provide(target, d, o, v):
-                    return True
+            if entry_has_provide(target, d, o, v):
+                return True
     return False
 
 
@@ -854,23 +868,60 @@ def plan_closure(args):
                 return True
         return False
 
+    all_alt_entries = [e for ents in alt_by_name.values() for e in ents]
+
     def options_for_group(group, selected, exclude_name=None):
+        """Todos los candidatos que satisfacen alguna alternativa del grupo.
+
+        Busca por capacidad (nombre propio o ``Provides``) en todo el
+        universo de candidatos, no solo en entradas cuyo nombre coincide con
+        la dependencia; así un proveedor virtual puede seleccionarse.
+        """
         opts = []
         for dep, op, ver in group:
-            for e in alt_by_name.get(dep, []) + ([fixed[dep]]
-                                                if dep in fixed else []):
+            for e in all_alt_entries + list(fixed.values()):
                 if exclude_name and e.name == exclude_name:
                     continue
                 if entry_has_provide(e, dep, op, ver):
                     opts.append(e)
-        # Preferir: no fijo no aplica aquí, mayor versión, menor path.
         uniq = {e.path: e for e in opts}
+
         def rank(e):
-            return (0 if e.name in fixed else 1, e.path)
+            # Preferir el proveedor ya fijado/seleccionado, luego el que ya
+            # está en selected, y por último orden determinista por nombre
+            # y path (versión mayor ya viene acotada por la restricción).
+            return (0 if e.name in fixed else 1,
+                    0 if e in selected else 1,
+                    e.name, e.path)
         return sorted(uniq.values(), key=rank)
 
+    # Instantánea previa al bucle greedy: si el camino rápido no encuentra
+    # una selección consistente, la búsqueda acotada parte de las raíces y
+    # dependencias base sin las mutaciones del greedy.
+    greedy_fixed = dict(fixed)
+    greedy_choices = dict(choices)
+    greedy_remove = list(remove)
+    greedy_remove_seen = set(remove_seen)
+    greedy_skipped = [dict(x) for x in skipped]
+    pre_error_count = len(errors)
+    initial_selected = dict(greedy_fixed)
+    for name, e in greedy_choices.items():
+        if name not in initial_selected:
+            initial_selected[name] = e
+    initial_required_names = set(greedy_fixed)
+    mutable_auto_names = {
+        b.name for b in base_s1
+        if not b.explicit and b.name not in req_by_name
+        and b.path not in greedy_remove_seen
+    }
+    immutable_names = initial_required_names - mutable_auto_names
+
     last_errors = []
-    for _round in range(max(4, len(alt_by_name) + 4)):
+    configured_rounds = getattr(args, "max_rounds", 0) or 0
+    budget = (configured_rounds if configured_rounds > 0
+              else max(4, len(alt_by_name) + 4))
+    converged = False
+    for _round in range(budget):
         selected = dict(fixed)
         for name, e in choices.items():
             if name not in fixed:
@@ -883,33 +934,31 @@ def plan_closure(args):
             for group in e.depends:
                 if select_group_satisfied(group, sel_entries):
                     continue
-                # Buscar un proveedor alternativo que satisfaga el grupo.
+                # Buscar un proveedor alternativo completo que satisfaga el
+                # grupo (nombre propio o Provides versionado).
                 target_e = None
                 replace_fixed = None
-                for dep, op, ver in group:
-                    for cand in alt_by_name.get(dep, []):
-                        if not entry_has_provide(cand, dep, op, ver):
+                for cand in options_for_group(group, sel_entries):
+                    if any((conflict_pair(cand, x) or conflict_pair(x, cand))
+                           for x in sel_entries
+                           if x.name != cand.name and x.path != cand.path):
+                        continue
+                    if cand.path in (x.path for x in sel_entries):
+                        continue
+                    if cand.name in fixed:
+                        old = fixed[cand.name]
+                        if old.path == cand.path:
                             continue
-                        if any((conflict_pair(cand, x)
-                                or conflict_pair(x, cand))
-                               for x in sel_entries
-                               if x.name != cand.name):
+                        # Un paquete explícito no se cambia en silencio; una
+                        # dependencia automática solo puede subir en el mismo
+                        # canal/ABI (nunca downgrade).
+                        if old.explicit or old.channel != cand.channel \
+                                or cmpv(cand.version, old.version) <= 0:
                             continue
-                        if dep in fixed:
-                            old = fixed[dep]
-                            if old.path == cand.path:
-                                continue
-                            # Un paquete explícito no se cambia en silencio;
-                            # una dependencia automática solo puede subir en
-                            # el mismo canal/ABI (nunca downgrade).
-                            if old.explicit or old.channel != cand.channel \
-                                    or cmpv(cand.version, old.version) <= 0:
-                                continue
-                            replace_fixed = (dep, old, cand)
-                        else:
-                            target_e = cand
-                        break
-                    if target_e is not None or replace_fixed is not None:
+                        replace_fixed = (cand.name, old, cand)
+                    else:
+                        target_e = cand
+                    if replace_fixed is not None or target_e is not None:
                         break
                 if replace_fixed is not None:
                     dep_name, old, cand = replace_fixed
@@ -1022,10 +1071,388 @@ def plan_closure(args):
                 f"conflicto de archivos en {args.prefix}/{rel}{abi}: {detail}")
 
         last_errors = round_errors
+        converged = True
         break
+    if not converged:
+        last_errors.append(
+            f"planificador no convergió tras {budget} iteraciones "
+            "(presupuesto agotado); no se autoriza mutar el perfil")
 
+    if pre_error_count > 0:
+        resolution_status = "unsatisfiable"
+    elif converged and not last_errors:
+        resolution_status = "solution"
+    elif not converged:
+        resolution_status = "incomplete"
+    else:
+        resolution_status = "unsatisfiable"
+    search_method = "greedy"
+    search_budget = int(getattr(args, "max_search_states", 0) or 0)
+    if search_budget <= 0:
+        search_budget = 20000
+    search_stats = {
+        "method": search_method,
+        "visited_states": 1 if converged else 0,
+        "budget": search_budget,
+        "exhausted": False,
+    }
+
+    # NPS-016: respaldo de búsqueda acotada determinista. Se activa solo si
+    # el camino greedy convergió pero dejó errores de selección (dependencia,
+    # conflicto o colisión) y no hay errores inmutables previos. Explora
+    # combinaciones coordinadas de versiones/proveedores con estados
+    # canónicos visitados una sola vez; cada solución se valida de forma
+    # independiente antes de autorizar cualquier cambio en el perfil.
+    search_allowed = (
+        pre_error_count == 0 and
+        ((converged and last_errors) or
+         (not converged and configured_rounds == 0)))
+    if search_allowed:
+        all_search_entries = []
+        seen_search_paths = set()
+        for e in all_alt_entries + list(greedy_fixed.values()) + \
+                [x for v in greedy_choices.values() for x in [v]]:
+            if e.path not in seen_search_paths:
+                seen_search_paths.add(e.path)
+                all_search_entries.append(e)
+        domain_by_name: dict[str, list] = {}
+        for e in all_search_entries:
+            domain_by_name.setdefault(e.name, []).append(e)
+
+        def entry_cmp(a, b):
+            c = cmpv(a.version, b.version)
+            if c != 0:
+                return -c  # versión mayor primero
+            if a.name != b.name:
+                return -1 if a.name < b.name else 1
+            if a.path != b.path:
+                return -1 if a.path < b.path else 1
+            return 0
+        for name in domain_by_name:
+            domain_by_name[name] = sorted(
+                domain_by_name[name], key=cmp_to_key(entry_cmp))
+
+        # Solo pueden retirarse entradas automáticas que participan como
+        # candidatas de algún grupo de dependencias; un path de cierre
+        # ajeno (sin grupo que lo requiera) nunca se descarta en silencio
+        # para ocultar una colisión o conflicto.
+        droppable_names = set()
+        for e in all_search_entries:
+            for group in e.depends:
+                for dep, op, ver in group:
+                    for cand in all_search_entries:
+                        if entry_has_provide(cand, dep, op, ver):
+                            droppable_names.add(cand.name)
+
+        def can_apply(sel, cand):
+            name = cand.name
+            if name in immutable_names:
+                return False
+            old = sel.get(name)
+            if old is not None:
+                if old.path == cand.path:
+                    return False
+                if old.channel != cand.channel:
+                    return False
+                if name in mutable_auto_names:
+                    # Dependencia automática preinstalada: nunca downgrade.
+                    return cmpv(cand.version, old.version) > 0
+                return True
+            if name in greedy_fixed and name in immutable_names:
+                return False
+            return True
+
+        def state_problems(sel):
+            entries = list(sel.values())
+            problems = []
+            for i, a in enumerate(sorted(entries, key=lambda x: (x.name, x.path))):
+                for b in sorted(entries, key=lambda x: (x.name, x.path))[i + 1:]:
+                    if a.path == b.path:
+                        continue
+                    if conflict_pair(a, b) or conflict_pair(b, a):
+                        problems.append((
+                            f"conflicto entre {a.name} {a.version} y "
+                            f"{b.name} {b.version}", [a, b]))
+            owners = {}
+            for e in entries:
+                for rel in path_files(e.path):
+                    owners.setdefault(rel, []).append(e)
+            for rel, group in sorted(owners.items()):
+                uniq = {}
+                for e in group:
+                    uniq.setdefault(e.path, e)
+                if len(uniq) < 2:
+                    continue
+                vals = list(uniq.values())
+                problems.append((
+                    f"conflicto de archivos en {args.prefix}/{rel}: " +
+                    ", ".join(f"{e.name} {e.version}" for e in vals), vals))
+            return problems
+
+        def satisfied_options(group, sel):
+            opts = []
+            for e in all_search_entries:
+                for dep, op, ver in group:
+                    if entry_has_provide(e, dep, op, ver):
+                        opts.append(e)
+                        break
+            uniq = {e.path: e for e in opts}
+            return sorted(uniq.values(), key=cmp_to_key(entry_cmp))
+
+        search_visited = set()
+        search_states = 0
+        search_exhausted = False
+        search_failure = {"reason": "sin selección consistente",
+                          "package": None, "group": None}
+
+        def search(sel):
+            nonlocal search_states, search_exhausted, search_failure
+            key = tuple(sorted((n, e.path) for n, e in sel.items()))
+            if key in search_visited:
+                return None
+            if search_states >= search_budget:
+                search_exhausted = True
+                return None
+            search_visited.add(key)
+            search_states += 1
+
+            problems = state_problems(sel)
+            if problems:
+                msg, involved = problems[0]
+                search_failure = {"reason": msg,
+                                  "package": involved[0].name,
+                                  "group": None}
+                branched = False
+                for ent in sorted(involved, key=lambda x: (x.name, x.path)):
+                    for cand in domain_by_name.get(ent.name, []):
+                        if not can_apply(sel, cand):
+                            continue
+                        branched = True
+                        new = dict(sel)
+                        new[cand.name] = cand
+                        found = search(new)
+                        if found is not None:
+                            return found
+                        if search_exhausted:
+                            return None
+                    if (ent.name in sel and
+                            ent.name not in initial_required_names and
+                            ent.name in droppable_names):
+                        branched = True
+                        new = dict(sel)
+                        del new[ent.name]
+                        found = search(new)
+                        if found is not None:
+                            return found
+                        if search_exhausted:
+                            return None
+                if not branched:
+                    return None
+                # Si las alternativas directas no bastaron, permitir que el
+                # nivel anterior reconsidere su elección.
+                return None
+
+            for e in sorted(sel.values(), key=lambda x: (x.name, x.path)):
+                for group in e.depends:
+                    if select_group_satisfied(group, list(sel.values())):
+                        continue
+                    deps_txt = ", ".join(
+                        f"{d} ({o or ''} {v or ''})".strip()
+                        for d, o, v in group)
+                    search_failure = {
+                        "reason": f"{e.name} requiere {deps_txt}",
+                        "package": e.name, "group": group}
+                    opts = satisfied_options(group, sel)
+                    for cand in opts:
+                        if not can_apply(sel, cand):
+                            continue
+                        new = dict(sel)
+                        new[cand.name] = cand
+                        found = search(new)
+                        if found is not None:
+                            return found
+                        if search_exhausted:
+                            return None
+                    # Reconsiderar la versión/proveedor del propio paquete
+                    # que declara la dependencia (cambio coordinado).
+                    for cand in domain_by_name.get(e.name, []):
+                        if not can_apply(sel, cand):
+                            continue
+                        new = dict(sel)
+                        new[cand.name] = cand
+                        found = search(new)
+                        if found is not None:
+                            return found
+                        if search_exhausted:
+                            return None
+                    if (e.name in sel and
+                            e.name not in initial_required_names and
+                            e.name in droppable_names):
+                        new = dict(sel)
+                        del new[e.name]
+                        found = search(new)
+                        if found is not None:
+                            return found
+                        if search_exhausted:
+                            return None
+                    return None
+            return sel
+
+        solution = search(dict(initial_selected))
+        search_method = "bounded-backtracking"
+        search_stats = {
+            "method": search_method,
+            "visited_states": search_states,
+            "budget": search_budget,
+            "exhausted": search_exhausted,
+        }
+        if solution is not None:
+            # Validación independiente final de la selección encontrada:
+            # dependencias, conflictos y colisiones ya se comprueban también
+            # en el bloque final, que rechaza cualquier plan no válido.
+            fixed.clear()
+            fixed.update(solution)
+            choices.clear()
+            last_errors = []
+            remove[:] = []
+            remove_seen.clear()
+            skipped[:] = [dict(x) for x in greedy_skipped]
+            selected_paths = {e.path for e in solution.values()}
+            for b in base_s1:
+                if b.path in requested_set or b.path in remove_seen:
+                    continue
+                chosen = solution.get(b.name)
+                if chosen is not None and chosen.path == b.path:
+                    continue
+                add_remove(
+                    b.path,
+                    f"reemplazado o no seleccionado por {chosen.path}"
+                    if chosen is not None else
+                    "no seleccionado en búsqueda acotada")
+            converged = True
+            resolution_status = "solution"
+        elif search_exhausted:
+            resolution_status = "incomplete"
+            last_errors = list(last_errors) + [
+                f"presupuesto de búsqueda acotada agotado tras "
+                f"{search_states} estados (límite {search_budget}); "
+                "búsqueda incompleta: no demuestra que las restricciones "
+                "sean insatisfacibles; no se autoriza mutar el perfil"]
+        else:
+            resolution_status = "unsatisfiable"
+            # La búsqueda acotada agotó todas las ramas del universo
+            # modelado sin solución. Si el presupuesto de iteraciones greedy
+            # era automático, reemplazar el mensaje de no-convergencia por el
+            # diagnóstico de insatisfacibilidad comprobada (no es agotamiento
+            # de búsqueda). Con --max-rounds explícito se conserva el
+            # contrato histórico de presupuesto de iteraciones.
+            reason = str(search_failure.get("reason") or "").strip()
+            if configured_rounds == 0 and reason:
+                label = ("conflicto" if reason.startswith("conflicto")
+                         else "dependencia")
+                last_errors = [
+                    f"{label}: {reason}; sin combinación válida en el "
+                    "universo modelado"]
+
+    # Validación final de consistencia: el cierre seleccionado debe satisfacer
+    # todas las dependencias (incluidos proveedores virtuales), no contener
+    # conflictos declarados ni colisiones de archivos aplicables. Esta
+    # comprobación es independiente del bucle iterativo y también se aplica
+    # cuando el presupuesto se agota sin converger.
+    final_selected = dict(fixed)
+    for name, e in choices.items():
+        if name not in fixed:
+            final_selected[name] = e
+    final_entries = list(final_selected.values())
+    final_errors = []
+    for e in sorted(final_entries, key=lambda x: (x.name, x.path)):
+        for group in e.depends:
+            if not select_group_satisfied(group, final_entries):
+                deps = ", ".join(f"{d} ({o or ''} {v or ''})".strip()
+                                 for d, o, v in group)
+                final_errors.append(
+                    f"consistencia final: {e.name} {e.version} requiere {deps}")
+        for group in e.conflicts:
+            for target in final_entries:
+                if target.path == e.path:
+                    continue
+                for dep, op, ver in group:
+                    if entry_has_provide(target, dep, op, ver):
+                        final_errors.append(
+                            f"consistencia final: conflicto {e.name} -> "
+                            f"{target.name} {target.version}")
+    # Ciclos de runtime (las dependencias de build no participan). Un ciclo
+    # de runtime es metadato válido de paquetes preconstruidos y no impide
+    # activar el perfil; se informa sin convertirlo en error fatal. Los ciclos
+    # imposibles de construir pertenecen a la reconstrucción Nix de
+    # derivaciones (Workstream D), no al planificador de perfil.
+    dep_names = {}
+    for e in final_entries:
+        targets = []
+        for group in e.depends:
+            for target in final_entries:
+                if target.path == e.path:
+                    continue
+                if any(entry_has_provide(target, d, o, v)
+                       for d, o, v in group):
+                    if target.name not in targets:
+                        targets.append(target.name)
+        dep_names[e.name] = targets
+    color = {name: 0 for name in dep_names}
+    stack = []
+    runtime_cycles = []
+
+    def visit_cycle(node):
+        color[node] = 1
+        stack.append(node)
+        for nxt in dep_names.get(node, []):
+            if nxt not in color:
+                continue
+            if color[nxt] == 1:
+                idx = stack.index(nxt)
+                cyc = stack[idx:] + [nxt]
+                if cyc not in runtime_cycles:
+                    runtime_cycles.append(cyc)
+            elif color[nxt] == 0:
+                visit_cycle(nxt)
+        stack.pop()
+        color[node] = 2
+    for node in sorted(dep_names):
+        if color[node] == 0:
+            visit_cycle(node)
+    # Colisiones reales de ficheros entre la selección final (revalidación
+    # independiente del bucle; aplica también si se agotó el presupuesto).
+    final_owners = {}
+    for e in final_entries:
+        for rel in path_files(e.path):
+            final_owners.setdefault(rel, []).append(e)
+    for rel, group in sorted(final_owners.items()):
+        uniq = []
+        seenp = set()
+        for e in group:
+            if e.path in seenp:
+                continue
+            seenp.add(e.path)
+            uniq.append(e)
+        if len(uniq) < 2:
+            continue
+        detail = ", ".join(
+            f"{e.name} {e.version} [{e.channel}] ({e.path})"
+            for e in uniq)
+        channels = {e.channel for e in uniq}
+        abi = " (ABI/procedencia incompatible)" if len(channels) > 1 else ""
+        final_errors.append(
+            f"conflicto de archivos en {args.prefix}/{rel}{abi}: {detail}")
+    if final_errors:
+        existing = set(errors)
+        existing.update(last_errors)
+        for err in final_errors:
+            if err not in existing:
+                last_errors.append(err)
     if last_errors:
         errors.extend(last_errors)
+    if resolution_status == "solution" and (errors or final_errors):
+        resolution_status = "unsatisfiable"
 
     # 5) Construir resultado determinista (aunque haya errores: diagnóstico).
     selected = dict(fixed)
@@ -1033,8 +1460,6 @@ def plan_closure(args):
         if name not in fixed:
             selected[name] = e
     selected_paths = {e.path for e in selected.values()}
-    for p in [r[2] for r in base_rows] + requested_paths + closure_paths:
-        pass
     # Candidatos no seleccionados (incluidos los de nombres fijos).
     for name, ents in alt_by_name.items():
         for e in ents:
@@ -1052,6 +1477,10 @@ def plan_closure(args):
     active_known = base_path_set | req_path_set
     add = sorted(p for p in selected_paths if p not in active_known)
     result["add"] = add
+    result["converged"] = converged
+    result["resolution_status"] = resolution_status
+    result["search"] = search_stats
+    result["runtime_cycles"] = runtime_cycles
     result["remove"] = sorted(set(remove))
     result["selected"] = [
         {"name": e.name, "version": e.version, "channel": e.channel,
@@ -1095,6 +1524,11 @@ def main(argv=None):
     pp.add_argument("--requested-file", required=True)
     pp.add_argument("--closure-file", required=True)
     pp.add_argument("--out", default="")
+    pp.add_argument("--max-rounds", type=int, default=0,
+                    help="límite acotado de iteraciones greedy (0=automático)")
+    pp.add_argument("--max-search-states", type=int, default=20000,
+                    help="presupuesto determinista de estados para la "
+                         "búsqueda acotada de respaldo (default 20000)")
     args = ap.parse_args(argv)
     if args.cmd == "verify":
         return verify(args)
