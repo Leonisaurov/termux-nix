@@ -172,6 +172,16 @@ el PoC los aplica sobre la copia de build. Al crear la receta se convierten en
   y por el paquete `termux-nix`), y puede desactivarse por completo con
   `TERMUX_NIX_NO_ACTIVATE=1`. Con S2 los paquetes autónomos dejarán de
   necesitar esta activación.
+- Problema 3 (PERF-005, Workstream E): un plan S1 con retiradas y altas hacía
+  dos mutaciones (`nix profile remove` y `nix profile add`) y creaba una
+  generación intermedia extra. `CmdProfileAdd` acepta ahora
+  `--remove-element <nombre-o-store-path>` repetible: retira esos elementos
+  del manifiesto antes de añadir los instalables y llama a `updateProfile`
+  una sola vez, de modo que la retirada y el alta del plan quedan en una única
+  generación atómica (con el mismo `termuxLockProfile` y `termuxActivateProfile`
+  del parche). El hook y `termux-nix` usan esta primitiva únicamente cuando el
+  plan tiene ambas partes; una retirada o alta sola conserva la operación
+  nativa simple. No se reescribe el manifiesto vivo fuera de Nix.
 - Verificación: compilación focalizada en CI (`build.yml`) y matriz AVD (la
   ejecución en AVD se registra en `PROGRESS.md`); tests unitarios del hook y
   del backend moderno en `tests/test_m13_profile.py`.

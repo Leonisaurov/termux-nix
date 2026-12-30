@@ -3329,14 +3329,22 @@ pkg_install_modern() {
     local links_before=$STATE_DIR/.install-links.$$
     profile_generation_links > "$links_before"
     TX_OLD_TARGET=$prev
-    if [ ${#plan_remove[@]} -gt 0 ]; then
-        if ! nix_tool_diag "nix profile remove" nix profile remove --profile "$PROFILE" "${plan_remove[@]}"; then
-            tx_revert_failed "$prev" "$links_before" "falló retirar entradas reemplazadas"
+    local -a plan_remove_args=()
+    local _prem
+    for _prem in "${plan_remove[@]}"; do
+        plan_remove_args+=(--remove-element "$_prem")
+        note "plan S1: retirando $_prem en la misma generación que el alta"
+    done
+    if [ ${#plan_remove_args[@]} -gt 0 ]; then
+        if ! nix_tool_diag "nix profile add (con retiradas del plan)" \
+                nix profile add --profile "$PROFILE" "${plan_remove_args[@]}" \
+                "${dl_opts[@]}" "${profile_opts[@]}" -- \
+                "${installables[@]}" "${missing[@]}"; then
+            tx_revert_failed "$prev" "$links_before" "falló nix profile add"
             rm -f "$prev_snap" "$links_before"
-            die "falló retirar entradas reemplazadas; el perfil no se modificó"
+            die "falló nix profile add; el perfil no se modificó"
         fi
-    fi
-    if ! nix_tool_diag "nix profile add" nix profile add --profile "$PROFILE" \
+    elif ! nix_tool_diag "nix profile add" nix profile add --profile "$PROFILE" \
             "${dl_opts[@]}" "${profile_opts[@]}" \
             "${installables[@]}" "${missing[@]}"; then
         tx_revert_failed "$prev" "$links_before" "falló nix profile add"
@@ -3585,15 +3593,28 @@ pkg_upgrade_modern() {
     # esta transacción); main no se toca.
     for _sid in "${!_up_srcs[@]}"; do repo_substituters_add dl_opts "$_sid"; done
     TX_OLD_TARGET=$prev
-    if [ ${#remove_elems[@]} -gt 0 ]; then
+    if [ ${#remove_elems[@]} -gt 0 ] && [ ${#add_installables[@]} -gt 0 ]; then
+        local -a up_remove_args=()
+        local _urem
+        for _urem in "${remove_elems[@]}"; do
+            up_remove_args+=(--remove-element "$_urem")
+        done
+        if ! nix_tool_diag "nix profile add (upgrade)" \
+                nix profile add --profile "$PROFILE" "${up_remove_args[@]}" \
+                "${dl_opts[@]}" -- "${add_installables[@]}"; then
+            tx_revert_failed "$prev" "$links_before" "falló nix profile add en upgrade"
+            profile_links_restore "$links_snap"
+            rm -f "$prev_snap" "$links_before" "$links_snap"
+            die "falló nix profile add en upgrade; perfil revertido"
+        fi
+    elif [ ${#remove_elems[@]} -gt 0 ]; then
         if ! nix_tool_diag "nix profile remove (upgrade)" nix profile remove --profile "$PROFILE" "${remove_elems[@]}"; then
             tx_revert_failed "$prev" "$links_before" "falló nix profile remove en upgrade"
             profile_links_restore "$links_snap"
             rm -f "$prev_snap" "$links_before" "$links_snap"
             die "falló nix profile remove en upgrade"
         fi
-    fi
-    if [ ${#add_installables[@]} -gt 0 ]; then
+    elif [ ${#add_installables[@]} -gt 0 ]; then
         if ! nix_tool_diag "nix profile add (upgrade)" nix profile add --profile "$PROFILE" "${dl_opts[@]}" "${add_installables[@]}"; then
             tx_revert_failed "$prev" "$links_before" "falló nix profile add en upgrade"
             profile_links_restore "$links_snap"
@@ -3613,15 +3634,29 @@ pkg_upgrade_modern() {
         rm -f "$prev_snap" "$links_before" "$links_snap"
         die "upgrade rechazado (Conflicts/dependencias)"
     fi
-    if [ ${#S1_PLAN_REMOVE[@]} -gt 0 ]; then
+    if [ ${#S1_PLAN_REMOVE[@]} -gt 0 ] && [ ${#S1_PLAN_ADD[@]} -gt 0 ]; then
+        local -a up_plan_remove_args=()
+        local _uprem
+        for _uprem in "${S1_PLAN_REMOVE[@]}"; do
+            up_plan_remove_args+=(--remove-element "$_uprem")
+        done
+        if ! nix_tool_diag "nix profile add (plan upgrade)" \
+                nix profile add --profile "$PROFILE" "${up_plan_remove_args[@]}" \
+                "${dl_opts[@]}" -- "${S1_PLAN_ADD[@]}"; then
+            tx_revert_failed "$prev" "$links_before" "falló completar el cierre en upgrade"
+            profile_links_restore "$links_snap"
+            rm -f "$prev_snap" "$links_before" "$links_snap"
+            die "falló completar el cierre en upgrade; perfil revertido"
+        fi
+        profile_paths_invalidate
+    elif [ ${#S1_PLAN_REMOVE[@]} -gt 0 ]; then
         if ! nix_tool_diag "nix profile remove (plan upgrade)" nix profile remove --profile "$PROFILE" "${S1_PLAN_REMOVE[@]}"; then
             tx_revert_failed "$prev" "$links_before" "falló retirar entradas del plan en upgrade"
             profile_links_restore "$links_snap"
             rm -f "$prev_snap" "$links_before" "$links_snap"
             die "falló retirar entradas del plan en upgrade; perfil revertido"
         fi
-    fi
-    if [ ${#S1_PLAN_ADD[@]} -gt 0 ]; then
+    elif [ ${#S1_PLAN_ADD[@]} -gt 0 ]; then
         if ! nix_tool_diag "nix profile add (plan upgrade)" nix profile add --profile "$PROFILE" "${dl_opts[@]}" "${S1_PLAN_ADD[@]}"; then
             tx_revert_failed "$prev" "$links_before" "falló completar el cierre en upgrade"
             profile_links_restore "$links_snap"
@@ -3720,14 +3755,6 @@ pkg_reinstall_modern() {
             [ "$pname" = "$name" ] || continue
             [ -n "$elem" ] && remove_elems+=("$elem")
         done
-        if [ ${#remove_elems[@]} -gt 0 ]; then
-            if ! nix_tool_diag "nix profile remove (reinstall)" nix profile remove --profile "$PROFILE" "${remove_elems[@]}"; then
-                tx_revert_failed "$prev_orig" "$links_before" "falló nix profile remove en reinstall"
-                profile_links_restore "$links_snap"
-                rm -f "$prev_snap" "$links_before" "$links_snap"
-                die "falló nix profile remove en reinstall"
-            fi
-        fi
         # Nunca el flake de main para una entrada de fuente opt-in.
         if [ -n "$sel_src" ] && source_flake_attr_set "$sel_src" "$name" "$path" 2>/dev/null; then
             want="$sel_src#$SRC_FLAKE_ATTR"
@@ -3737,7 +3764,21 @@ pkg_reinstall_modern() {
             want=$path
         fi
         [ -n "$sel_src" ] && repo_substituters_add dl_opts "$sel_src"
-        if ! nix_tool_diag "nix profile add (reinstall)" nix profile add --profile "$PROFILE" "${dl_opts[@]}" "$want"; then
+        if [ ${#remove_elems[@]} -gt 0 ]; then
+            local -a re_remove_args=()
+            local _rrem
+            for _rrem in "${remove_elems[@]}"; do
+                re_remove_args+=(--remove-element "$_rrem")
+            done
+            if ! nix_tool_diag "nix profile add (reinstall)" \
+                    nix profile add --profile "$PROFILE" "${re_remove_args[@]}" \
+                    "${dl_opts[@]}" -- "$want"; then
+                tx_revert_failed "$prev_orig" "$links_before" "falló nix profile add en reinstall"
+                profile_links_restore "$links_snap"
+                rm -f "$prev_snap" "$links_before" "$links_snap"
+                die "falló nix profile add en reinstall; perfil revertido"
+            fi
+        elif ! nix_tool_diag "nix profile add (reinstall)" nix profile add --profile "$PROFILE" "${dl_opts[@]}" "$want"; then
             tx_revert_failed "$prev_orig" "$links_before" "falló nix profile add en reinstall"
             profile_links_restore "$links_snap"
             rm -f "$prev_snap" "$links_before" "$links_snap"
@@ -3754,15 +3795,28 @@ pkg_reinstall_modern() {
             rm -f "$prev_snap" "$links_before" "$links_snap"
             die "reinstall rechazado (Conflicts/dependencias)"
         fi
-        if [ ${#S1_PLAN_REMOVE[@]} -gt 0 ]; then
+        if [ ${#S1_PLAN_REMOVE[@]} -gt 0 ] && [ ${#S1_PLAN_ADD[@]} -gt 0 ]; then
+            local -a re_plan_remove_args=()
+            local _rerem
+            for _rerem in "${S1_PLAN_REMOVE[@]}"; do
+                re_plan_remove_args+=(--remove-element "$_rerem")
+            done
+            if ! nix_tool_diag "nix profile add (plan reinstall)" \
+                    nix profile add --profile "$PROFILE" "${re_plan_remove_args[@]}" \
+                    "${dl_opts[@]}" -- "${S1_PLAN_ADD[@]}"; then
+                tx_revert_failed "$prev_orig" "$links_before" "falló cierre en reinstall"
+                profile_links_restore "$links_snap"
+                rm -f "$prev_snap" "$links_before" "$links_snap"
+                die "falló cierre en reinstall"
+            fi
+        elif [ ${#S1_PLAN_REMOVE[@]} -gt 0 ]; then
             if ! nix_tool_diag "nix profile remove (plan reinstall)" nix profile remove --profile "$PROFILE" "${S1_PLAN_REMOVE[@]}"; then
                 tx_revert_failed "$prev_orig" "$links_before" "falló retirar entradas del plan en reinstall"
                 profile_links_restore "$links_snap"
                 rm -f "$prev_snap" "$links_before" "$links_snap"
                 die "falló retirar entradas del plan en reinstall"
             fi
-        fi
-        if [ ${#S1_PLAN_ADD[@]} -gt 0 ]; then
+        elif [ ${#S1_PLAN_ADD[@]} -gt 0 ]; then
             if ! nix_tool_diag "nix profile add (plan reinstall)" nix profile add --profile "$PROFILE" "${dl_opts[@]}" "${S1_PLAN_ADD[@]}"; then
                 tx_revert_failed "$prev_orig" "$links_before" "falló cierre en reinstall"
                 profile_links_restore "$links_snap"

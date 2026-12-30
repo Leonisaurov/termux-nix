@@ -177,6 +177,7 @@ if cmd == "profile" and len(args) >= 2:
     sub = args[1]
     profile = None
     rest = []
+    remove_elements = []
     i = 2
     while i < len(args):
         a = args[i]
@@ -186,6 +187,10 @@ if cmd == "profile" and len(args) >= 2:
             i += 3
         elif a == "--priority":
             i += 2
+        elif a == "--remove-element":
+            remove_elements.append(args[i + 1]); i += 2
+        elif a == "--":
+            i += 1
         elif a.startswith("-"):
             rest.append(a); i += 1
         else:
@@ -203,6 +208,14 @@ if cmd == "profile" and len(args) >= 2:
     if sub == "add":
         manifest = load_manifest(profile)
         elems = manifest.setdefault("elements", {})
+        for spec in remove_elements:
+            if spec in elems:
+                del elems[spec]
+            else:
+                for _name, _el in list(elems.items()):
+                    if spec in _el.get("storePaths", []):
+                        del elems[_name]
+                        break
         for spec in rest:
             kind, attr, path = resolve_installable(spec)
             el = {"storePaths": [path], "active": True, "priority": 5}
@@ -230,7 +243,8 @@ if cmd == "profile" and len(args) >= 2:
                 # Nix real avisa "already added" y no actualiza.
                 continue
             elems[name] = el
-        log({"cmd": "profile add", "profile": profile, "installables": rest})
+        log({"cmd": "profile add", "profile": profile, "installables": rest,
+             "remove_elements": remove_elements})
         build_generation(manifest)
         run_port_hook("add")
         sys.exit(0)
@@ -878,6 +892,39 @@ class PkgModernTests(ModernBase):
                          [str(hello2)])
 
 
+    def test_upgrade_plan_combinado_batch_sin_remove_intermedio(self):
+        # PERF-005: upgrade con reemplazo de paquete aplica la retirada y el
+        # alta en la misma mutación nativa; sin `profile remove` intermedio.
+        hello, dep1 = self.install_base_hello()
+        self.run_pkg("install", "hello")
+        hello2 = self.add_pkg(
+            "hello", "2.13.0", "d" * 32 + "-termux-hello-2.13.0-1-x86_64",
+            files={"hello": "#!/bin/sh\necho hello2\n"})
+        self.set_catalog([("hello", "2.13.0", hello2)])
+        self.set_flake_map([("hello", "2.13.0", hello2)])
+        (self.flake_dir / "packages.tsv").write_text(
+            f"hello\thello\t{hello2}\n")
+        self.set_closure({str(hello2): [], str(dep1): []})
+        self.clear_log()
+        out = self.run_pkg("upgrade")
+        self.assertIn("actualiza hello", out.stdout)
+        entries = self.log_entries()
+        self.assertFalse(
+            [e for e in entries if e.get("cmd") == "profile remove"],
+            entries)
+        adds = [e for e in entries if e.get("cmd") == "profile add"]
+        self.assertEqual(len(adds), 1, adds)
+        self.assertIn("hello", adds[0].get("remove_elements", []))
+        self.assertIn("termux#hello", adds[0]["installables"])
+        paths = sorted(p for el in self.profile_json()["elements"].values()
+                       for p in el["storePaths"])
+        self.assertEqual(paths, sorted([str(hello2), str(dep1)]))
+        self.run_pkg("rollback")
+        paths = sorted(p for el in self.profile_json()["elements"].values()
+                       for p in el["storePaths"])
+        self.assertEqual(paths, sorted([str(hello), str(dep1)]))
+
+
 class ClosurePlanIntegrationTests(ModernBase):
     """P0.A: E2/E5 resueltos antes de `nix profile add` (sin colisión)."""
 
@@ -1380,6 +1427,139 @@ class HookTests(ModernBase):
                       rollback_hunk[setenv_pos:activation_pos])
         self.assertIn('unsetenv("TERMUX_NIX_PROFILE_LOCKED")',
                       rollback_hunk)
+
+
+    def test_patch_0008_expone_remove_element_atomico(self):
+        # PERF-005: el parche nativo retira y añade en una sola generación;
+        # el hook y pkg (termux-nix) usan esa primitiva.
+        patch = (ROOT / "packages" / "nix" /
+                 "0008-termux-profile-hook.patch").read_text()
+        self.assertIn('.longName = "remove-element"', patch)
+        self.assertIn("removeElements", patch)
+        self.assertIn("manifest.elements.erase", patch)
+        hook = (ROOT / "scripts" / "termux-nix-profile-hook").read_text()
+        self.assertIn('--remove-element', hook)
+        nix = (ROOT / "scripts" / "termux-nix").read_text()
+        self.assertIn('--remove-element', nix)
+
+
+    def _instrument_nix_store_queries(self):
+        real = self.prefix / "bin" / "nix-store.real"
+        shutil.copy2(self.prefix / "bin" / "nix-store", real)
+        real.chmod(0o755)
+        log = self.fake_root / "nix-store-queries.log"
+        self.prefix.joinpath("bin", "nix-store").write_text(
+            "#!/usr/bin/env python3\n"
+            "import json, os, sys\n"
+            f"with open({str(log)!r}, 'a') as fh:\n"
+            "    fh.write(json.dumps(sys.argv[1:]) + '\\n')\n"
+            f"os.execv({str(real)!r}, [{str(real)!r}] + sys.argv[1:])\n")
+        self.prefix.joinpath("bin", "nix-store").chmod(0o755)
+        return log
+
+    @staticmethod
+    def _query_roots(log):
+        if not log.exists():
+            return []
+        return [json.loads(line) for line in log.read_text().splitlines()
+                if line.strip()]
+
+    def test_hook_cierre_incremental_solo_consulta_raiz_nueva(self):
+        # PERF-001: adición pequeña a un perfil grande reutiliza el cierre
+        # cacheado de las raíces previas y solo consulta la raíz nueva.
+        log = self._instrument_nix_store_queries()
+        pkgs = []
+        closure = {}
+        for i in range(25):
+            p = self.add_pkg(
+                "pkg%d" % i, "1.0",
+                ("%032x" % (i + 1)) + "-termux-pkg%d-1.0-x86_64" % i,
+                files={"pkg%d" % i: "#!/bin/sh\n"})
+            pkgs.append(p)
+            closure[str(p)] = []
+        manifest = {
+            "version": 3,
+            "elements": {
+                "pkg%d" % i: {
+                    "storePaths": [str(p)], "active": True, "priority": 5,
+                    "originalUrl": "flake:termux",
+                    "attrPath": "packages.x86_64-android.pkg%d" % i}
+                for i, p in enumerate(pkgs)}}
+        gen3 = self.store / "fakegen-3"
+        (gen3 / "bin").mkdir(parents=True)
+        (gen3 / "manifest.json").write_text(json.dumps(manifest))
+        (self.profiles / "default-3-link").symlink_to(gen3)
+        (self.profiles / "default").unlink()
+        (self.profiles / "default").symlink_to("default-3-link")
+        dep = self.add_pkg("libnew", "1.0", "f" * 32 + "-termux-libnew-1.0-x86_64",
+                            files={"libnew.so": "x"})
+        newpkg = self.add_pkg("newpkg", "1.0",
+                               "e" * 32 + "-termux-newpkg-1.0-x86_64",
+                               files={"newpkg": "#!/bin/sh\n"})
+        closure[str(newpkg)] = [str(dep)]
+        closure[str(dep)] = []
+        self.set_closure(closure)
+        # Primera mutación: caché fría -> consulta todas las raíces actuales.
+        self.run_hook("add")
+        self.assertEqual(len(self._query_roots(log)), 1)
+        self.assertEqual(len([a for a in self._query_roots(log)[0]
+                               if a.startswith("/")]), 25)
+        # Segunda mutación: adición pura de una raíz -> solo se consulta esa.
+        log.unlink()
+        manifest["elements"]["newpkg"] = {
+            "storePaths": [str(newpkg)], "active": True, "priority": 5,
+            "originalUrl": "flake:termux",
+            "attrPath": "packages.x86_64-android.newpkg"}
+        gen4 = self.store / "fakegen-4"
+        (gen4 / "bin").mkdir(parents=True)
+        (gen4 / "manifest.json").write_text(json.dumps(manifest))
+        (self.profiles / "default-4-link").symlink_to(gen4)
+        (self.profiles / "default").unlink()
+        (self.profiles / "default").symlink_to("default-4-link")
+        self.run_hook("add")
+        queries = self._query_roots(log)
+        self.assertEqual(len(queries), 1, queries)
+        self.assertIn(str(newpkg), queries[0])
+        self.assertNotIn(str(pkgs[0]), queries[0])
+
+    def test_hook_plan_combinado_es_una_sola_mutacion(self):
+        # PERF-005: retirada + alta del plan S1 se aplica con una sola
+        # llamada nativa (--remove-element), no con remove y add separados.
+        app = self.add_pkg(
+            "app", "1.0", "1" * 32 + "-termux-app-1.0-x86_64",
+            files={"app": "#!/bin/sh\necho app\n"})
+        old_dep = self.add_pkg(
+            "libdep", "1.0", "2" * 32 + "-termux-libdep-1.0-x86_64",
+            files={"libdep.so": "old"})
+        new_dep = self.add_pkg(
+            "libdep", "2.0", "3" * 32 + "-termux-libdep-2.0-x86_64",
+            files={"libdep.so": "new"})
+        new_app = self.add_pkg(
+            "newapp", "1.0", "4" * 32 + "-termux-newapp-1.0-x86_64",
+            files={"newapp": "#!/bin/sh\n"},
+            control={"depends": "libdep (>= 2.0)\n"})
+        self._hook_prev_new(
+            {"app": (app, {"originalUrl": "flake:termux"}),
+             "libdep": (old_dep, {})},
+            {"app": (app, {"originalUrl": "flake:termux"}),
+             "libdep": (old_dep, {}),
+             "newapp": (new_app, {"originalUrl": "flake:termux"})},
+            {str(app): [], str(old_dep): [], str(new_app): [str(new_dep)],
+             str(new_dep): []})
+        self.clear_log()
+        self.run_hook("add")
+        entries = self.log_entries()
+        self.assertFalse(
+            [e for e in entries if e.get("cmd") == "profile remove"],
+            entries)
+        adds = [e for e in entries if e.get("cmd") == "profile add"]
+        self.assertTrue(adds, entries)
+        self.assertIn(str(old_dep), adds[-1].get("remove_elements", []))
+        self.assertIn(str(new_dep), adds[-1].get("installables", []))
+        paths = [p for el in self.profile_json()["elements"].values()
+                 for p in el.get("storePaths", [])]
+        self.assertIn(str(new_dep), paths)
+        self.assertNotIn(str(old_dep), paths)
 
 
 class BootstrapWiringTests(unittest.TestCase):

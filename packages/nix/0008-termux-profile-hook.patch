@@ -3,20 +3,20 @@ diff --git a/src/nix/profile.cc b/src/nix/profile.cc
 +++ b/src/nix/profile.cc
 @@ -20,6 +20,11 @@
  #include <iomanip>
- 
+
  #include "nix/util/strings.hh"
 +#include "nix/util/environment-variables.hh"
 +#include "nix/util/processes.hh"
 +
 +#include <cstdlib>
 +#include <memory>
- 
+
  namespace nix {
- 
-@@ -335,6 +339,45 @@
+
+@@ -335,9 +340,52 @@
      return res;
  }
- 
+
 +/* Termux-Nix (port Bionic/Android): integración con el gestor nativo.
 + *
 + * 1. Serialización: `nix profile add/remove/upgrade` de Nix 2.36 no toma el
@@ -59,17 +59,70 @@ diff --git a/src/nix/profile.cc b/src/nix/profile.cc
  struct CmdProfileAdd : InstallablesCommand, MixDefaultProfile
  {
      std::optional<int64_t> priority;
-@@ -363,6 +406,9 @@
- 
++    /* Termux-Nix (PERF-005): retira elementos del perfil en la MISMA
++     * generación que el alta, evitando dos mutaciones y una generación
++     * intermedia cuando la reconciliación S1 reemplaza un proveedor. */
++    std::vector<std::string> removeElements;
+
+     CmdProfileAdd()
+     {
+@@ -347,6 +395,14 @@
+             .labels = {"priority"},
+             .handler = {&priority},
+         });
++        addFlag({
++            .longName = "remove-element",
++            .description = "Remove a profile element (name or store path) before adding, in the same generation.",
++            .labels = {"element"},
++            .handler = {[this](std::string arg) {
++                removeElements.push_back(std::move(arg));
++            }},
++        });
+     };
+
+     std::string description() override
+@@ -363,8 +419,40 @@
+
      void run(ref<Store> store, Installables && installables) override
      {
 +        std::unique_ptr<PathLocks> profileLock;
 +        termuxLockProfile(profileLock, *profile);
 +
          ProfileManifest manifest(*getEvalState(), *profile);
- 
+
++        for (auto & spec : removeElements) {
++            bool removed = false;
++            auto existing = manifest.elements.find(spec);
++            if (existing != manifest.elements.end()) {
++                notice("removing '%s'", existing->second.identifier());
++                manifest.elements.erase(existing);
++                removed = true;
++            } else {
++                for (auto it = manifest.elements.begin(); it != manifest.elements.end(); ) {
++                    bool matchesStorePath = false;
++                    for (auto & storePath : it->second.storePaths) {
++                        if (store->printStorePath(storePath) == spec) {
++                            matchesStorePath = true;
++                            break;
++                        }
++                    }
++                    if (matchesStorePath) {
++                        notice("removing '%s'", it->second.identifier());
++                        it = manifest.elements.erase(it);
++                        removed = true;
++                    } else {
++                        ++it;
++                    }
++                }
++            }
++            if (!removed)
++                warn("'%s' does not match any packages in the profile.", spec);
++        }
++
          auto builtPaths = builtPathsPerInstallable(
-@@ -472,6 +518,8 @@
+             Installable::build2(getEvalStore(), store, Realise::Outputs, installables, bmNormal));
+
+@@ -472,6 +560,8 @@
                  conflictError.priority - 1,
                  conflictError.priority + 1);
          }
@@ -77,28 +130,28 @@ diff --git a/src/nix/profile.cc b/src/nix/profile.cc
 +        termuxActivateProfile(*profile, "add");
      }
  };
- 
-@@ -667,6 +715,9 @@
- 
+
+@@ -667,6 +757,9 @@
+
      void run(ref<Store> store) override
      {
 +        std::unique_ptr<PathLocks> profileLock;
 +        termuxLockProfile(profileLock, *profile);
 +
          ProfileManifest oldManifest(*getEvalState(), *profile);
- 
+
          ProfileManifest newManifest = oldManifest;
-@@ -688,6 +739,8 @@
+@@ -688,6 +781,8 @@
          printInfo("removed %d packages, kept %d packages", removedCount, newManifest.elements.size());
- 
+
          updateProfile(*store, newManifest.build(store));
 +
 +        termuxActivateProfile(*profile, "remove");
      }
  };
- 
-@@ -707,6 +760,9 @@
- 
+
+@@ -707,6 +802,9 @@
+
      void run(ref<Store> store) override
      {
 +        std::unique_ptr<PathLocks> profileLock;
@@ -106,17 +159,18 @@ diff --git a/src/nix/profile.cc b/src/nix/profile.cc
 +
          fetchSettings.tarballTtl = 0;
          ProfileManifest manifest(*getEvalState(), *profile);
- 
-@@ -800,6 +856,8 @@
+
+@@ -800,6 +898,8 @@
          }
- 
+
          updateProfile(*store, manifest.build(store));
 +
 +        termuxActivateProfile(*profile, "upgrade");
      }
  };
- 
-@@ -955,6 +1013,27 @@
+
+@@ -954,7 +1054,28 @@
+
      void run(ref<Store> store) override
      {
 -        switchGeneration(*profile, version, dryRun);
@@ -144,7 +198,7 @@ diff --git a/src/nix/profile.cc b/src/nix/profile.cc
 +            unsetenv("TERMUX_NIX_PROFILE_LOCKED");
      }
  };
- 
+
 diff --git a/src/libstore/profiles.cc b/src/libstore/profiles.cc
 --- a/src/libstore/profiles.cc
 +++ b/src/libstore/profiles.cc
@@ -153,11 +207,11 @@ diff --git a/src/libstore/profiles.cc b/src/libstore/profiles.cc
  #include "nix/store/local-fs-store.hh"
  #include "nix/util/users.hh"
 +#include "nix/util/environment-variables.hh"
- 
+
  #include <sys/types.h>
  #include <sys/stat.h>
 @@ -278,6 +279,11 @@
- 
+
  void lockProfile(PathLocks & lock, const std::filesystem::path & profile)
  {
 +    /* Termux-Nix: `pkg` sujeta el mismo lock `<profile>.lock` (flock) durante

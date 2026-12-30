@@ -324,24 +324,28 @@ run_closure_plan() { # helper py profile
         rm -f "$cur_snap" "$base_file" "$req_file" "$closure_file" \
             "$plan_file" "$add_file" "$rem_file"; return 1; }
 
-    local -a roots=()
-    local p
-    while IFS=$'\t' read -r _pname _pver p _pexp; do
-        [ -n "$p" ] || continue
-        is_s2_package "$p" && continue
-        roots+=("$p")
-    done < "$cur_snap"
-    if [ ${#roots[@]} -gt 0 ]; then
-        if ! env NIX_CONF_DIR="$CONF_DIR" \
-                NIX_STATE_DIR="${NIX_STATE_DIR:-$NIX_ROOT/var/nix}" \
-                NIX_STORE_DIR="${NIX_STORE_DIR:-$NIX_ROOT/store}" \
-                "$nix_store" --query --requisites "${roots[@]}" \
-                > "$closure_file" 2>/dev/null; then
-            note "no se pudo consultar el cierre del store del perfil"
-            rm -f "$cur_snap" "$base_file" "$req_file" "$closure_file" \
-                "$plan_file" "$add_file" "$rem_file"
-            return 1
-        fi
+    # Cierre incremental (PERF-001): reutiliza la caché inmutable por conjunto
+    # exacto de raíces del perfil, o el cierre previo + el de las raíces
+    # añadidas cuando la mutación es una adición pura. Cualquier otro caso
+    # (retiradas, reemplazos, caché ausente/corrupta/incompleta) cae al
+    # cierre completo; nunca se acepta una caché incompleta como éxito.
+    local -a closure_stats_args=()
+    if [ -n "${TERMUX_NIX_CLOSURE_STATS_FILE:-}" ]; then
+        closure_stats_args=(--stats-file "$TERMUX_NIX_CLOSURE_STATS_FILE")
+    fi
+    if ! "$py" "$helper" closure --prev-snapshot "$prev_snap" \
+            --cur-snapshot "$cur_snap" --out "$closure_file" \
+            --cache-dir "$STATE_DIR/closure-cache" \
+            --nix-store "$nix_store" \
+            --store "${NIX_STORE_DIR:-$NIX_ROOT/store}" \
+            --catalog "$CONF_DIR/catalog.tsv" \
+            --conf-dir "$CONF_DIR" \
+            --nix-state-dir "${NIX_STATE_DIR:-$NIX_ROOT/var/nix}" \
+            "${closure_stats_args[@]}"; then
+        note "no se pudo consultar el cierre del store del perfil"
+        rm -f "$cur_snap" "$base_file" "$req_file" "$closure_file" \
+            "$plan_file" "$add_file" "$rem_file"
+        return 1
     fi
 
     if ! "$py" "$helper" plan --prefix "$PREFIX" \
@@ -373,7 +377,27 @@ PY
     mapfile -t plan_add < "$add_file"
     mapfile -t plan_remove < "$rem_file"
 
-    if [ ${#plan_remove[@]} -gt 0 ]; then
+    if [ ${#plan_remove[@]} -gt 0 ] && [ ${#plan_add[@]} -gt 0 ]; then
+        # PERF-005: una sola mutación nativa (una única generación) para
+        # retirar las entradas reemplazadas y añadir el cierre planificado.
+        note "plan S1: reconciliando ${#plan_remove[@]} retiradas y ${#plan_add[@]} altas en una generación"
+        local -a remove_args=()
+        local rp
+        for rp in "${plan_remove[@]}"; do
+            remove_args+=(--remove-element "$rp")
+        done
+        if ! env TERMUX_NIX_PROFILE_LOCKED=1 TERMUX_NIX_NO_ACTIVATE=1 \
+                NIX_CONF_DIR="$CONF_DIR" NIX_STATE_DIR="${NIX_STATE_DIR:-$NIX_ROOT/var/nix}" \
+                NIX_STORE_DIR="${NIX_STORE_DIR:-$NIX_ROOT/store}" \
+                "$nix_bin" profile add --profile "$profile_arg" \
+                "${remove_args[@]}" \
+                -- "${plan_add[@]}"; then
+            note "falló aplicar el plan S1; se revierte el perfil"
+            rm -f "$cur_snap" "$base_file" "$req_file" "$closure_file" \
+                "$plan_file" "$add_file" "$rem_file"
+            return 1
+        fi
+    elif [ ${#plan_remove[@]} -gt 0 ]; then
         note "plan S1: retirando ${#plan_remove[@]} entradas reemplazadas"
         if ! env TERMUX_NIX_PROFILE_LOCKED=1 TERMUX_NIX_NO_ACTIVATE=1 \
                 NIX_CONF_DIR="$CONF_DIR" NIX_STATE_DIR="${NIX_STATE_DIR:-$NIX_ROOT/var/nix}" \
@@ -385,8 +409,7 @@ PY
                 "$plan_file" "$add_file" "$rem_file"
             return 1
         fi
-    fi
-    if [ ${#plan_add[@]} -gt 0 ]; then
+    elif [ ${#plan_add[@]} -gt 0 ]; then
         note "completando el cierre: ${#plan_add[@]} dependencias (plan S1)"
         if ! env TERMUX_NIX_PROFILE_LOCKED=1 TERMUX_NIX_NO_ACTIVATE=1 \
                 NIX_CONF_DIR="$CONF_DIR" NIX_STATE_DIR="${NIX_STATE_DIR:-$NIX_ROOT/var/nix}" \
