@@ -1,6 +1,6 @@
 # Cualificación física AArch64 — Workstream A bootstrap usr-n (2026-12-28)
 
-Dispositivo: Samsung SM-G781U `RFCNB036HWV`, Android 13 (SDK 33), arm64-v8a
+Dispositivo: Samsung SM-G781U `ANON-DEVICE-01`, Android 13 (SDK 33), arm64-v8a
 (aarch64), 4 KiB, Seccomp 2, SELinux enforcing, Termux
 `0.119.0-beta.3` (APK de investigación con puente `tx`).
 

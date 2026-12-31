@@ -120,7 +120,7 @@ Por tanto:
 
 ## 5. Resultados físicos (candidato bootstrap coherente y S2 v2)
 
-**EJECUTADO en SM-G781U `RFCNB036HWV`** (Android 13, aarch64, PAGE_SIZE 4096
+**EJECUTADO en SM-G781U `ANON-DEVICE-01`** (Android 13, aarch64, PAGE_SIZE 4096
 en Python, SELinux enforcing, uid 10780; sin root, sin tocar SELinux, sin
 `pm clear` y sin borrar datos de usuario). El teléfono fue liberado por el
 owner para la sesión; los logs crudos quedan en

@@ -108,7 +108,7 @@
   },
   "physical_clean_install_validation": {
     "result": "PASS",
-    "device": "SM-G781U RFCNB036HWV Android 13 SDK 33 aarch64",
+    "device": "SM-G781U ANON-DEVICE-01 Android 13 SDK 33 aarch64",
     "bootstrap_tag": "v0.4.2-m22-rc1",
     "bootstrap_aarch64_sha256": "d253e93fde955f6b8dd4c6e59de099eca6701602ae9546f8f960593938ac4cbc",
     "evidence": "docs/evidence/m22/final/clean-install-v0.4.2-2026-12-26/",

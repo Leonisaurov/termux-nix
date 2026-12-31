@@ -12,7 +12,7 @@ línea base M21 limpia y ejecutó el ciclo completo con el candidato corregido.
 
 ## Dispositivo y procedencia
 
-- Samsung SM-G781U `RFCNB036HWV`, Android 13 (SDK 33), `arm64-v8a`.
+- Samsung SM-G781U `ANON-DEVICE-01`, Android 13 (SDK 33), `arm64-v8a`.
 - `com.termux` oficial `0.119.0-beta.3` (`versionCode=1022`) conservado; solo
   se borraron sus datos con `pm clear com.termux` (decisión autorizada) y se
   reinstaló el bootstrap M21 en el prefijo vivo `/data/data/com.termux/files/usr`.

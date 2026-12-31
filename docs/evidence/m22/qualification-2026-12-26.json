@@ -36,7 +36,7 @@
     "staged_dir_removed_after_tests": true
   },
   "android_physical_environment": {
-    "device": "SM-G781U (RFCNB036HWV)",
+    "device": "SM-G781U (ANON-DEVICE-01)",
     "android_release": "13",
     "android_sdk": "33",
     "abi": "arm64-v8a",

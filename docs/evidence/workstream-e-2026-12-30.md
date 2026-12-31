@@ -15,7 +15,7 @@
   `5088563917c1ede8b7ed6cf00436c108faf3fb50`. No se tocaron releases, tags,
   assets, snapshots, bindings, cachés públicos ni Pages. No se ejecutó
   Docker/QEMU/MicroVM/emulador local ni se modificó el teléfono físico.
-- **Cualificación física**: ejecutada el 2026-12-31 en SM-G781U `RFCNB036HWV`
+- **Cualificación física**: ejecutada el 2026-12-31 en SM-G781U `ANON-DEVICE-01`
   con el binario Nix revisión 4 reconstruido en CI; logs en
   `docs/evidence/workstream-e-physical-2026-12-31/` y resumen en §8.
 - **Benchmark emparejado**:
@@ -346,7 +346,7 @@ real en ambos arches.
 
 ### 8.1 Dispositivo y artefacto
 
-- **Dispositivo**: Samsung SM-G781U `RFCNB036HWV`
+- **Dispositivo**: Samsung SM-G781U `ANON-DEVICE-01`
   (`ro.product.device=r8q`), Android 13 (`ro.build.version.sdk=33`),
   `arm64-v8a`, `PAGE_SIZE=4096`, kernel Linux `4.19.113` aarch64 Android,
   Termux uid `u0_a780` (`untrusted_app_27`), vía ADB + Termux Bridge

@@ -1,7 +1,7 @@
 # Evidencia de dispositivo preservada antes del borrado de Termux (Sprint 8)
 
 Copia seleccionada (2026-12-26, 688 KiB / 96 ficheros) de evidencia que solo
-existía en `$HOME` del SM-G781U `RFCNB036HWV`, tomada mediante `tx` antes de
+existía en `$HOME` del SM-G781U `ANON-DEVICE-01`, tomada mediante `tx` antes de
 autorizar el borrado de datos de `com.termux`.
 
 Incluye únicamente ficheros pequeños de valor diagnóstico; se excluyeron

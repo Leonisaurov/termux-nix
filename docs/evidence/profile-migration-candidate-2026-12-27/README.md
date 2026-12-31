@@ -2,7 +2,7 @@
 
 Rama `fix/bootstrap-catalog-derivation-parity` (no fusionada, sin publicar).
 Commit final de código cualificado: `923f3da12f0158bf7821b6fa1b9c9bd95b6b0405`.
-Dispositivo: SM-G781U `RFCNB036HWV`, aarch64, Android 13, Termux
+Dispositivo: SM-G781U `ANON-DEVICE-01`, aarch64, Android 13, Termux
 `0.119.0-beta.3` (APK de investigación con puente `tx`).
 
 ## Migración del perfil legacy real (antes del borrado autorizado)

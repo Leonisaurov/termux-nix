@@ -18,7 +18,7 @@
 - **Entorno de cualificación**: pruebas locales ligeras, validación estática
   y workflows no publicantes de GitHub Actions; posteriormente, con el
   teléfono conectado y autorizado por el usuario, validación física acotada en
-  SM-G781U `RFCNB036HWV` (Android 13, aarch64, `uid=10780`, Python 3.14.11,
+  SM-G781U `ANON-DEVICE-01` (Android 13, aarch64, `uid=10780`, Python 3.14.11,
   bash 5.3.20) el 2026-12-31 (§10). No se ejecutó Docker/QEMU/MicroVM/AVD ni
   emulador local. No se modificó ningún parche nativo de C++ ni se requiere
   rebuild de Nix.

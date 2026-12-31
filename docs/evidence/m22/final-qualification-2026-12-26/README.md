@@ -50,7 +50,7 @@ ni releases.
 
 ## Entorno físico
 
-- Samsung SM-G781U `RFCNB036HWV` (`device-info.txt`), Android 13 (SDK 33),
+- Samsung SM-G781U `ANON-DEVICE-01` (`device-info.txt`), Android 13 (SDK 33),
   `arm64-v8a`, kernel `4.19.113-27223811`.
 - Termux oficial `0.119.0-beta.3` (`versionCode=1022`), APK no reinstalado.
 - `HOME=/data/data/com.termux/files/home`,
