@@ -5448,3 +5448,123 @@ remoto (`result/bin/hello`) funcionan.
   sin merge ni promoción automática.
 - **Evidencia**: `docs/evidence/workstream-g-general-robustness-2026-12-30.md`
   (§10) y `docs/evidence/workstream-g-physical-2026-12-31/` (logs crudos).
+
+### Integración final de Workstream G y cierre consolidado A–G (sesión 70, 2026-12-31)
+
+- **Objetivo**: verificar las referencias remotas, hacer el preflight de publicación,
+  fusionar condicionalmente PR #13 con merge commit normal, sincronizar `main`,
+  monitorizar CI post-merge no publicante y registrar el cierre acumulado A–G sin
+  iniciar Recipe v4 ni mutar la distribución pública.
+- **Referencias verificadas antes del merge**:
+  - `main` remoto `8f922218c86af3a87806e5967f984dadd5adbe44`.
+  - Rama `fix/audit-general-robustness` `f8ec3a1c4bfa8080717f14005c996051c7a596d2`;
+    PR #13 `OPEN`, `MERGEABLE`, `CLEAN`, base `8f92221…`, head `f8ec3a1…`.
+  - Producción G `be97432c5388e6f13ca9d6d7f3d2818f2c53fa6d`; checkpoints
+    documentales `8b8458094242d5066fc781ada75ff21e9bfdd67e` y `f8ec3a1c4bfa8080717f14005c996051c7a596d2`.
+  - `git log --stat be97432..f8ec3a1` confirmó que los dos commits posteriores
+    a producción solo tocan `HANDOFF.md`, `PROGRESS.md` y
+    `docs/evidence/workstream-g-*` (6 ficheros documentales/evidencia).
+  - `v0.4.2-m22` en `5088563917c1ede8b7ed6cf00436c108faf3fb50`.
+- **Preflight de workflows** (`scripts/ci-plan.py --git-range
+  8f92221..f8ec3a1 --format summary` + inspección de `.github/workflows/*.yml`):
+  - `build: False`, `catalog: allow_build=False`, `cache auto: False`; el diff
+    de G son 48 ficheros (22 scripts, 20 tests, 4 de evidencia, 2 documentos).
+  - Únicos workflows con trigger `push` coincidente: `lint.yml` (todo push) y
+    `catalog.yml` (paths `scripts/catalog-checkpoint.py`,
+    `tests/test_catalog_checkpoint.py`).
+  - `catalog.yml` en `push` ejecuta solo `validate` y `check` con permisos
+    `contents: read`; `catalog`/`release` no pueden ejecutarse en push
+    (`allow_catalog_build=false`; `release` exige `workflow_dispatch` o
+    `schedule`). `publish.yml`, `pages.yml`, `promote-release.yml`,
+    `build.yml`, `s2-package.yml` y `catalog.yml` exigen dispatch explícito y
+    `publish=true` (más política de elegibilidad en promoción).
+  - `build.yml`, `flake-eval.yml` y `s2-package.yml` no coinciden con ningún
+    path cambiado; `bootstrap-parity-qual.yml` y `candidate-bootstrap.yml` solo
+    disparan en push a `fix/bootstrap-catalog-derivation-parity`; el resto son
+    `workflow_dispatch`/`workflow_call`. Los schedules preexistentes (`catalog`
+    03:17 UTC y `repo-sync` 04:43 UTC) no se disparan por push y no se tocaron.
+  - No se ejecutó ninguna mutación pública para probar salvaguardas.
+- **Verificación local ligera antes del merge** (worktree G, árbol idéntico al
+  head del PR):
+  - `python3 -m unittest tests.test_profile_path
+    tests.test_closure_plan.ClosureInputRobustnessTests
+    tests.test_closure_plan.ClosureQueryCacheTests.test_unreadable_catalog_disables_closure_cache
+    tests.test_m22_env tests.test_m13_profile.ProfileJsonRobustnessTests
+    tests.test_m13_profile.HookTests.test_hook_rechaza_json_invalido_de_profile_list_y_revierte
+    tests.test_termux_link tests.test_repo_sources.MetadataRobustnessTests
+    tests.test_pages_cache tests.test_activation_cache_integrity
+    tests.test_ci_plan tests.test_release_policy -q`
+    → **`Ran 122 tests in 23.908s` / `OK`**.
+  - `SHA256SUMS` de la evidencia física G verificado: los cuatro ficheros
+    (`device-check.log`, `device-check-activate.log`, `device-check.sh`,
+    `device-check-activate.sh`) devuelven `OK`. Los dos `.log` estaban en el
+    worktree G pero ignorados por `.gitignore` (`*.log`); se incorporaron al
+    checkout canónico para que la evidencia referenciada por `SHA256SUMS` esté
+    presente en `main`.
+- **Merge ejecutado**:
+  - `gh pr merge 13 --repo Leonisaurov/termux-nix --merge` → exit 0.
+  - Merge commit `2e107550d8b1dc26a54e2115af12a1ccba881f7e`, padres
+    `8f922218c86af3a87806e5967f984dadd5adbe44` +
+    `f8ec3a1c4bfa8080717f14005c996051c7a596d2`; `mergedAt=2026-12-31T06:50:41Z`;
+    estado PR `MERGED`. Sin squash, rebase ni force-push; rama original
+    preservada en `f8ec3a1…`.
+  - `git fetch origin --prune` + `git merge --ff-only origin/main` → `main` local
+    en `2e10755…`, sincronizado con `origin/main`; árbol idéntico a
+    `f8ec3a1…` (`2fd5881ce235be2c22d8c7a2b9b9b203dcca4467`).
+- **CI post-merge no publicante sobre `2e107550…`**:
+  - `lint` push `52918809871`: **success** (job `shell` 10m30s; syntax check,
+    unit tests y ShellCheck OK).
+  - `catalog` push `52918809903`:
+    - Intento 1: **failure** en el job `check`, paso «Comparar índice remoto con
+      el estado publicado», salida literal:
+      `verify-termux-index: SHA256 de Packages (7d7c8166d062db13ba04a549725c50fc08d9187eca837cdc6bb53191d66f67d4) != el del InRelease firmado (64e8f9ae6e13124a53df77b58d751a9b5bc7ae8b5238b68e71729185fb97acf5)`.
+      Causa: desajuste transitorio del índice upstream de Termux
+      (`packages-cf.termux.dev`); `scripts/verify-termux-index.sh` y
+      `scripts/termux-apt-to-nix.py` no cambiaron en G y no hubo cambio de
+      código entre intentos. `validate` sí había pasado; `catalog` y `release`
+      quedaron skipped.
+    - Intento 2 (`gh run rerun 52918809903 --failed`): **success**; jobs
+      `validate` y `check` success, `catalog` y `release` **skipped**. Sin
+      publicación ni mutación pública.
+- **Distribución pública verificada**: `v0.4.2-m22` sigue en
+  `5088563917c1ede8b7ed6cf00436c108faf3fb50`, con 11 assets y fecha de
+  publicación `2026-12-26T23:14:26Z`; sin releases/tags/snapshots/bindings/
+  cachés públicos/Pages nuevos o reemplazados por la integración. No se
+  ejecutaron Docker/QEMU/MicroVM/AVD/emulador local ni se tocó el teléfono
+  físico.
+- **Cierre consolidado A–G (registrado en `HANDOFF.md`)**: 76 entradas de
+  disposición en las matrices A–G = **75 IDs únicos** (PERF-005 en C y E) más
+  **H-006 refutado** aparte. Se preservan:
+  - Correcciones de fuente integradas: A (11), B (17), C (10), D (17), E (4),
+    F (14: GEN-004/005 + CI-001..012), G (3: TN-002/TN-004/GEN-001).
+  - Entornos cualificados: Ubuntu/GitHub Actions y SM-G781U `RFCNB036HWV`
+    (Android 13, aarch64, 4 KiB) en las sesiones específicas A, A+C, B+D, F3,
+    E y G; no todas las rutas tienen ejecución física.
+  - Limitaciones condicionales: **NPS-006 STAGED** (Recipe v4 e inputs
+    inmutables del S1 builder; `pinned=false`, `parity-locked-s1`);
+    resolvedores B acotados al universo modelado y presupuesto; AND-009
+    estático; best-effort solo para cachés derivadas no autoritativas,
+    diagnósticos y limpieza temporal no bloqueante.
+  - No disponible: **B22 16 KiB Android real** (emulador x86_64 con bugs de
+    kernel, APK oficial v0.118.3 incompatible, sin hardware aarch64 16 KiB;
+    `android-16k` `claimable=false`); evidencia obligatoria de release (7 casos
+    por arquitectura; 4 casos Android `unavailable` por arquitectura y falta
+    firma de producción); x86_64 nativo de S2 v2; Neovim funcional en el
+    candidato bootstrap.
+  - **S2 v2 privado, no promoción pública**: 12/12 paquetes en aarch64 físico
+    4 KiB, bindings privados firmados con `privateOnly=true`,
+    `published=false`, `notStable=true`, `stableRelease=false`,
+    `publicBindingsModified=false`; `s2-v2-promotion` rc=2
+    `state=constructed_private`, `nativeExecutionQualified=false`. `s2-adapt.py`
+    y `s2/packages.json` v1 públicos intactos.
+  - Refutados: H-006 (no reabierto; sin cambios de caché). Duplicados/
+    solapamientos históricos: PERF-005 (C→E), PERF-003/TN-003 (A), NPS-013/
+    NPS-015 (B×D), NPS-007 (resuelto por PR #3 y preservado). No se cuentan
+    como 76 defectos independientes.
+  - **Política vigente**: `qualification_incomplete`,
+    **`promotionEligible=false`**, **`stableReleaseReady=false`**. No se
+    concede elegibilidad de release estable.
+- **Siguiente**: base autoritativa `main`
+  `2e107550d8b1dc26a54e2115af12a1ccba881f7e` (más el commit documental de
+  cierre); Recipe v4 / NPS-006 queda como siguiente workstream autorizado, sin
+  iniciarse en esta sesión. No publicar ni promover releases.

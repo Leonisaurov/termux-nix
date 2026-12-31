@@ -4,6 +4,189 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
+## Integración final Workstream G y cierre consolidado A–G (2026-12-31, sesión 70)
+
+- **Estado Git**: PR #13 (`fix/audit-general-robustness`,
+  <https://github.com/Leonisaurov/termux-nix/pull/13>) **MERGED** en `main`
+  con merge commit normal `2e107550d8b1dc26a54e2115af12a1ccba881f7e`
+  (padres `8f922218c86af3a87806e5967f984dadd5adbe44` +
+  `f8ec3a1c4bfa8080717f14005c996051c7a596d2`), sin squash, rebase ni
+  force-push. La rama original `fix/audit-general-robustness` se conserva en
+  `f8ec3a1c4bfa8080717f14005c996051c7a596d2`. `main` local y remoto
+  sincronizados en `2e10755…`; el árbol de `2e10755…` es idéntico al de
+  `f8ec3a1…` (`2fd5881ce235be2c22d8c7a2b9b9b203dcca4467`).
+- **SHAs autoritativos de G**: producción
+  `be97432c5388e6f13ca9d6d7f3d2818f2c53fa6d`; checkpoint documental
+  `8b8458094242d5066fc781ada75ff21e9bfdd67e`; HEAD final de evidencia
+  `f8ec3a1c4bfa8080717f14005c996051c7a596d2`. Los dos commits posteriores a
+  la producción (`8b84580`, `f8ec3a1`) solo modifican `HANDOFF.md`,
+  `PROGRESS.md` y `docs/evidence/workstream-g-*`. El diff `8f92221..f8ec3a1`
+  son 48 ficheros: 22 scripts, 20 tests, 4 de evidencia y 2 documentos; no
+  hay cambio de producción posterior a `be97432`.
+- **Referencias remotas verificadas**: `git ls-remote origin` confirma `main`
+  `2e107550d8b1dc26a54e2115af12a1ccba881f7e`, rama G
+  `f8ec3a1c4bfa8080717f14005c996051c7a596d2` y `v0.4.2-m22`
+  `5088563917c1ede8b7ed6cf00436c108faf3fb50`. PR #13: estado `MERGED`,
+  `mergedAt=2026-12-31T06:50:41Z`, base `8f92221…`, head `f8ec3a1…`.
+- **Cualificación G preservada (reutilizada, no repetida)**: suite completa
+  **1493 tests, OK (skipped=1)**; batería focalizada G **65 tests, OK**;
+  validación física acotada en SM-G781U `RFCNB036HWV` (Android 13, aarch64,
+  4 KiB) **31 PASS / 0 FAIL**; `lint` push `52903519311`, `lint` PR
+  `52903567096` y sobre `f8ec3a1` push `52915657859` / PR `52915664697`
+  **success**; `catalog` push `52903519380` **success** (`catalog`/`release`
+  skipped); `bootstrap-parity-qual` dispatch `52905361830` **success**
+  (x86_64 y aarch64). No se repitió la validación física ni se reconstruyó Nix
+  nativo: G no cambia `packages/nix`, parches C++ ni mecanismos nativos.
+- **Disposiciones G preservadas**: **TN-002 FIXED** (JSON malformado, tipos
+  inválidos, claves duplicadas y metadata persistida truncada/ilegible se
+  rechazan con diagnóstico controlado y rc≠0, sin mutar ni publicar),
+  **TN-004 FIXED** (errores de recorrido, lectura, escritura/copia/rename,
+  symlinks y limpieza transaccional se propagan o reportan; las cachés
+  derivadas no autoritativas, diagnósticos y limpieza temporal no bloqueante
+  mantienen best-effort explícito) y **GEN-001 FIXED** (PATH con parameter
+  expansion sin globbing, conservando IFS, opciones del shell, orden, filtros,
+  espacios, duplicados, comodines literales y PATH ausente). Se mantienen los
+  A+B+C+D+E+F guarantees y no se reabren hallazgos completados ni H-006.
+- **Evidencia física G**: `docs/evidence/workstream-g-physical-2026-12-31/`
+  incluye `device-check.log`, `device-check-activate.log`,
+  `device-check.sh`, `device-check-activate.sh` y `SHA256SUMS`; los cuatro
+  hashes verifican con `sha256sum -c SHA256SUMS` (OK).
+- **Preflight de publicación (antes del merge)**: sobre el diff de G, los
+  únicos workflows con trigger `push` que coinciden son `lint.yml` (todo push)
+  y `catalog.yml` (paths `scripts/catalog-checkpoint.py` y
+  `tests/test_catalog_checkpoint.py`). `catalog.yml` en `push` solo ejecuta
+  `validate` y `check` (permisos `contents: read`); `catalog` y `release`
+  quedan **skipped** porque el plan de impacto fija `allow_catalog_build=false`
+  en push y el job `release` exige `workflow_dispatch` o `schedule`. Los jobs
+  de mutación de `publish.yml`, `pages.yml`, `promote-release.yml`,
+  `build.yml`, `s2-package.yml` y `catalog.yml` exigen `workflow_dispatch`
+  explícito y `publish=true` (y política de elegibilidad en promoción).
+  `build.yml`, `flake-eval.yml` y `s2-package.yml` no coinciden con ningún
+  path cambiado; `bootstrap-parity-qual.yml` y `candidate-bootstrap.yml` solo
+  disparan en push a `fix/bootstrap-catalog-derivation-parity`; el resto son
+  `workflow_dispatch`/`workflow_call`. Los `schedule` preexistentes
+  (`catalog` 03:17 UTC y `repo-sync` 04:43 UTC) no se disparan por push y no se
+  modificaron. No se ejecutó ninguna mutación pública para probar las
+  salvaguardas.
+- **CI post-merge sobre `2e107550…`**: `lint` push `52918809871` **success**;
+  `catalog` push `52918809903`: intento 1 falló en `check` por desajuste
+  transitorio del índice upstream de Termux
+  (`verify-termux-index: SHA256 de Packages (7d7c8166…) != el del InRelease
+  firmado (64e8f9ae…)`), sin cambio de código entre intentos; intento 2
+  **success** con `validate` y `check` success y `catalog`/`release`
+  **skipped**. No se publicó nada.
+- **Verificación local posterior al merge**: batería focalizada (regresiones G
+  + `tests.test_ci_plan` + `tests.test_release_policy`) → **Ran 122 tests,
+  OK** en el árbol idéntico a `2e10755…`; `git diff --check` OK.
+- **Distribución pública**: `v0.4.2-m22` permanece en
+  `5088563917c1ede8b7ed6cf00436c108faf3fb50` (11 assets, publicado
+  2026-12-26T23:14:26Z); sin releases, tags, snapshots, bindings, cachés
+  públicos nuevos o reemplazados, ni despliegue de GitHub Pages por esta
+  integración. No se ejecutaron Docker, QEMU, MicroVM, AVD/emulador local ni
+  se tocó el dispositivo físico en esta sesión.
+
+### Cierre consolidado de los siete workstreams (A–G)
+
+**Inventario y conteo honesto.** Las matrices A–G contienen **76 entradas de
+disposición** que corresponden a **75 IDs únicos**, más **H-006 refutado** por
+separado. No se cuentan como 76 defectos independientes confirmados: PERF-005
+aparece en C (diferido) y E (corregido), PERF-003 y TN-003 comparten el mismo
+mecanismo de admisión de recursos/tamaño gzip de A, NPS-013 y NPS-015 son
+reconciliaciones conjuntas B×D, y NPS-007 ya estaba resuelto por PR #3 y solo
+se preserva.
+
+1. **Correcciones de fuente integradas.**
+   - **A (11)**: SEC-001..004, REL-001/002, PERF-003, TN-003, PERF-006,
+     GEN-002/003.
+   - **B (17)**: NPS-001..005/009/013/016, TNX-001..004/R01/R02,
+     GEN-006..008.
+   - **C (10)**: REL-003, H-001..005, H-007, H-008, TN-001 y PERF-005
+     (diferido a E).
+   - **D (17)**: NPS-006..012/014/015, AND-001..009; NPS-006 queda STAGED,
+     NPS-007 preservado de PR #3 y AND-003..008 corregidos solo en el
+     adaptador v2 privado.
+   - **E (4)**: PERF-001/002/004/005, incluido el rebuild nativo revisión 4
+     del parche 0008.
+   - **F (14)**: GEN-004/005 y CI-001..012 (procedencia/manifiesto,
+     política de release, salvaguardas de publicación, S2 v2 privado).
+   - **G (3)**: TN-002, TN-004, GEN-001.
+
+2. **Entornos de ejecución cualificados.**
+   - Host Ubuntu y GitHub Actions: unitarios, lint, CI no publicante,
+     candidatos privados firmados y AVD x86_64 4 KiB de las sesiones previas.
+   - Teléfono físico **SM-G781U `RFCNB036HWV`** (Android 13 SDK 33, aarch64,
+     kernel 4.19.113, **PAGE_SIZE=4096**, SELinux Enforcing, Seccomp 2):
+     A (fresh install autorizada con `pm clear`), A+C (swap/rollback/restore,
+     Vim/Neovim, concurrencia), B+D (dependencias, runtime nativo),
+     F3 (candidato bootstrap coherente y S2 v2 aarch64 12/12), E
+     (PERF-001/002/004/005 con Nix revisión 4) y G (31 PASS / 0 FAIL en
+     directorios temporales, perfil real `default-2-link` sin cambios).
+   - Cualificación limitada: muchas correcciones de fuente solo tienen
+     evidencia unitaria/CI/host (p. ej. NPS-010, AND-003..009, política F y
+     rutas sintéticas de G); no se presentan como validación física.
+
+3. **Limitaciones arquitectónicas condicionales.**
+   - **NPS-006: STAGED.** El builder S1 usa herramientas mutables de
+     `$PREFIX/bin` (`bash`, `coreutils`, `findutils`, `dpkg-deb`);
+     `s1BuilderContract` declara `stage="parity-locked-s1"`, `pinned=false`.
+     Requiere **Recipe v4** y **inputs inmutables del S1 builder**, más una
+     nueva generación firmada del catálogo/caché. No está corregido y no se
+     cuenta como tal.
+   - **B22: cualificación real de runtime Android de 16 KiB pendiente.** No hay
+     evidencia de ejecución real 16 KiB: el emulador x86_64 16 KiB tiene bugs
+     de kernel documentados, la APK oficial de Termux v0.118.3 es incompatible
+     y no hay hardware aarch64 16 KiB. El gate `android-16k` de
+     `release-policy.py` sigue `claimable=false`; SM-G781U es 4 KiB y no
+     acredita 16 KiB. No bloquea la release 4 KiB.
+   - Resolvedores acotados (NPS-002/003/005/016): completos solo dentro del
+     universo modelado y del presupuesto `--max-search-states` (20000);
+     «incomplete» nunca significa insatisfacibilidad demostrada.
+   - AND-009 es análisis estático y no enumera construcciones dinámicas de
+     shell. Se mantiene el best-effort explícito solo para cachés derivadas no
+     autoritativas (closure/activate), diagnósticos/logging y limpieza temporal
+     no bloqueante; toda autoridad/estado falla cerrado.
+
+4. **Cualificación no disponible o pendiente.**
+   - **S2 v2 es cualificación privada, distinta de la promoción pública**: los
+     bindings privados firmados qualificaron 12/12 paquetes en aarch64 físico
+     4 KiB con `privateOnly=true`, `published=false`, `notStable=true`,
+     `stableRelease=false`, `publicBindingsModified=false`; el contrato
+     `s2-v2-promotion` devuelve rc=2, `state=constructed_private`,
+     `nativeExecutionQualified=false`. `s2/packages.json` y
+     `scripts/s2-adapt.py` v1 públicos no cambiaron; S2 v2 no está promovido ni
+     publicado.
+   - **Evidencia obligatoria de release**: el inventario de política tiene 7
+     casos obligatorios por arquitectura. La evaluación real de F3 solo
+     acreditó `release-provenance`, `artifact-integrity` y
+     `artifact-signature` en `ubuntu-host` con política local aislada
+     (`--allow-local-dev`), y marcó `unavailable` los cuatro casos Android por
+     arquitectura: `bootstrap-fresh-install`, `bootstrap-migration`,
+     `neovim-functional` y `s2-v1-compat`. Falta también la **firma de
+     producción de la evidencia de cualificación**.
+   - Otros huecos no ejercitados: ejecución nativa x86_64 de S2 v2, gate
+     funcional Vim/Neovim dentro del candidato bootstrap, emulador 4 KiB para
+     esos casos y 16 KiB real.
+   - **Política vigente**: `qualification_incomplete`,
+     **`promotionEligible=false`** y **`stableReleaseReady=false`**. No se
+     concede elegibilidad de release estable mientras no exista evidencia
+     completa firmada que lo establezca independientemente. La publicación
+     requiere autorización explícita separada.
+
+5. **Hallazgos refutados.** H-006 (activation-cache index-validation bypass):
+   refutado previamente, no reabierto y sin cambios de caché. NPS-007 (ya
+   resuelto por PR #3) no se reabre.
+
+6. **Duplicados o solapamientos históricos.** PERF-005 (C→E), PERF-003/TN-003
+   (A, mismo mecanismo de recursos), NPS-013/NPS-015 (reconciliación B×D),
+   NPS-007 (PR #3). Las entradas históricas se preservan para trazabilidad,
+   pero no se suman como defectos independientes.
+
+- **Siguiente**: base autoritativa para el próximo workstream: `main` en
+  `2e107550d8b1dc26a54e2115af12a1ccba881f7e` (incluye A–G) más este bloque
+  documental; Recipe v4 (NPS-006 e inputs inmutables del S1 builder) queda
+  como siguiente trabajo autorizado, sin iniciarlo en esta sesión. No se
+  publica ni promueve ningún artefacto.
+
 ## Workstream G — robustez general y manejo de errores (2026-12-30, sesión 69)
 
 - **Estado Git**: rama `fix/audit-general-robustness` (worktree

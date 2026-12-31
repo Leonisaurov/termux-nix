@@ -1,0 +1,43 @@
+== entorno físico
+uid=10780 arch=aarch64 python=Python 3.14.11
+bash=5.3.20(1)-release prefix_real=/data/data/com.termux/files/usr
+perfil_real_antes=default-2-link
+== GEN-001: PATH sin pathname expansion
+PASS: GEN-001 bash PATH literal (/data/data/com.termux/files/usr/bin:/data/data/com.termux/files/home/wg-qual/work/glob/*:/data/data/com.termux/files/home/wg-qual/work/glob/A?:/data/data/com.termux/files/home/wg-qual/work/glob/no-match-*:/data/data/com.termux/files/home/wg-qual/work/glob/dir with spaces:/data/data/com.termux/files/home/wg-qual/work/glob/foo:/data/data/com.termux/files/home/wg-qual/work/glob/foo:/usr/bin|:)
+PASS: GEN-001 sh PATH literal (/data/data/com.termux/files/usr/bin:/data/data/com.termux/files/home/wg-qual/work/glob/*:/data/data/com.termux/files/home/wg-qual/work/glob/A?:/data/data/com.termux/files/home/wg-qual/work/glob/no-match-*:/data/data/com.termux/files/home/wg-qual/work/glob/dir with spaces:/data/data/com.termux/files/home/wg-qual/work/glob/foo:/data/data/com.termux/files/home/wg-qual/work/glob/foo:/usr/bin|:)
+PASS: GEN-001 bash source repetido y set -f preservado
+PASS: GEN-001 sh source repetido y set -f preservado
+== TN-002: termux-nix rechaza nix profile list --json inválido
+PASS: TN-002 termux-nix JSON inválido (syntax, rc=1)
+PASS: TN-002 termux-nix JSON inválido (top-list, rc=1)
+PASS: TN-002 termux-nix JSON inválido (elements-list, rc=1)
+PASS: TN-002 termux-nix JSON inválido (duplicate, rc=1)
+PASS: TN-002 termux-nix JSON inválido (storepath-type, rc=1)
+PASS: TN-002 termux-nix no creó perfil al fallar
+== TN-002: closure snapshot fail-closed
+PASS: TN-002 closure snapshot rechazado (syntax, rc=1)
+PASS: TN-002 closure snapshot rechazado (top-list, rc=1)
+PASS: TN-002 closure snapshot rechazado (version, rc=1)
+PASS: TN-002 closure snapshot rechazado (element, rc=1)
+PASS: TN-002 closure snapshot rechazado (storepaths, rc=1)
+PASS: TN-002 closure snapshot rechazado (missing-path, rc=1)
+PASS: TN-002 closure snapshot válido
+== TN-002: termux-nix-env spec/tx corruptos
+PASS: TN-002 env spec JSON inválido (rc=2)
+PASS: TN-002 env tx corrupto conservado y error controlado (rc=1)
+PASS: TN-002 env show detecta spec guardada corrupta (rc=2)
+== TN-002: bootstrap freshness con metadata instalada corrupta
+PASS: TN-002 freshness_classify corrupto -> corrupt
+PASS: TN-002 enforce_freshness rechaza corrupto incluso con ALLOW_DOWNGRADE (rc=1)
+== TN-004: recorrido ilegible en closure
+PASS: TN-004 closure verify falla con generación ilegible (rc=1)
+== TN-004: closure cache desactivada si catálogo ilegible
+PASS: TN-004 closure no usa ni escribe caché con catálogo ilegible
+== TN-004: maint-compat y reconcile con manifest corrupto
+PASS: TN-004 maint-compat manifest corrupto falla controlado (rc=1)
+PASS: TN-004 reconcile manifest corrupto se reporta como error (rc=1)
+== TN-004: termux-link journal malformado
+PASS: TN-004 termux-link journal malformado conservado (rc=1)
+== comprobación de no mutación del prefijo/perfil real
+PASS: prefijo/perfil real sin cambios (profile=default-2-link)
+RESULTADO: PASS=28 FAIL=0
