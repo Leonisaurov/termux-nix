@@ -222,6 +222,21 @@ else
     bad "native_rejects_unverified_inherited_flags (rc=$nofd_rc)"
     record native_rejects_unverified_inherited_flags 1 "rc=$nofd_rc"
 fi
+ext_profile_before=$(profile_target)
+timeout -k 10 120 env TERMUX_NIX_BOOTSTRAP_LOCKED=1 \
+    nix profile remove --profile "$PROFILE" hello \
+    > "$LOGS/native_bootstrap_flag_without_fd.log" 2>&1
+boot_nofd_rc=$?
+if [ "$boot_nofd_rc" != 0 ] \
+        && [ "$(profile_target)" = "$ext_profile_before" ] \
+        && grep -q 'TERMUX_NIX_BOOTSTRAP_LOCKED_FD' "$LOGS/native_bootstrap_flag_without_fd.log" \
+        && [ -e "$PREFIX/bin/hello" ]; then
+    ok "native_rejects_unverified_bootstrap_flag"
+    record native_rejects_unverified_bootstrap_flag 0 "rc=$boot_nofd_rc profile_unchanged=1"
+else
+    bad "native_rejects_unverified_bootstrap_flag (rc=$boot_nofd_rc)"
+    record native_rejects_unverified_bootstrap_flag 1 "rc=$boot_nofd_rc"
+fi
 
 # Nix nativo directo sobre perfiles desechables (sin activación del prefijo).
 run_cmd native_add 300 nix profile add --profile "$alt" termux#hello

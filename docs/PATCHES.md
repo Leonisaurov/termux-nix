@@ -129,22 +129,30 @@ el PoC los aplica sobre la copia de build. Al crear la receta se convierten en
 
 ## 0008 — Integración de `nix profile` con el prefijo Termux (M13)
 
-- Archivos: `src/nix/profile.cc`, `src/libstore/profiles.cc`
-  (`packages/nix/0008-termux-profile-hook.patch`).
+- Archivos: `src/nix/profile.cc`, `src/libstore/profiles.cc`,
+  `src/libstore/include/nix/store/pathlocks.hh`,
+  `src/libstore/pathlocks.cc` (`packages/nix/0008-termux-profile-hook.patch`).
 - Problema 1 (concurrencia): en Nix 2.36 `nix profile add/remove/upgrade` no
   adquieren el lock del perfil (solo `rollback`/`createGeneration` usaban
   `PathLocks`), por lo que dos procesos o `pkg` + `nix profile` podían perder
-  actualizaciones. Parche: `termuxLockProfile` toma el mismo `flock` de
-  `<profile>.lock` (vía `lockProfile`) al inicio de add/remove/upgrade y,
-  para `rollback` con `!dryRun`, antes de `switchGeneration`; en rollback el
-  flag `TERMUX_NIX_PROFILE_LOCKED=1` se fija ANTES de adquirir el lock (si
-  no, `switchGeneration`→`lockProfile` se autointerbloquea contra el fd
-  propio: bug runtime reproducido en dispositivo SM-G781U 2026-12-28) y se
-  restaura el valor previo al salir; el lock se conserva durante la
-  activación. Si el
-  llamador ya lo tiene (`TERMUX_NIX_PROFILE_LOCKED=1`, p. ej. `pkg`), se omite
-  para no interbloquear; `lockProfile` de `profiles.cc` respeta la misma
-  variable para que `nix profile rollback` lanzado por `pkg` no se bloquee.
+  actualizaciones. Parche (revisión 5): `termuxLockProfile` adquiere la misma
+  jerarquía que `termux-nix`/hook: primero `EXT_LOCK`
+  (`.<basename(PREFIX)>.bootstrap.lock`, hermano del prefijo) y después
+  `<profile>.lock` (vía `lockProfile`), al inicio de add/remove/upgrade y,
+  para `rollback` con `!dryRun`, antes de `switchGeneration`. La mutación
+  nativa no toca el perfil hasta obtener ambos locks. `PathLocks` expone el
+  descriptor del lock (`getDescriptor`) para heredarlo al hook.
+- Herencia verificada (no por flags): `pkg` exporta los descriptores con
+  flock ya adquirido (`TERMUX_NIX_BOOTSTRAP_LOCKED_FD`,
+  `TERMUX_NIX_PROFILE_LOCKED_FD`); `termux-nix-profile-hook` y Nix solo
+  omiten una adquisición si el descriptor apunta al inodo vigente del lock
+  (`fstat`/`stat`, dev+ino) y el `flock(LOCK_EX|LOCK_NB)` real funciona. Un
+  flag/path sin descriptor válido se rechaza explícitamente
+  (`TERMUX_NIX_PROFILE_LOCKED=1 requiere TERMUX_NIX_PROFILE_LOCKED_FD
+  válido` / `lock del perfil heredado inválido`). Nix pasa ambos descriptores
+  al hook e invoca los `nix profile` anidados del hook con la misma posesión
+  verificable; `lockProfile` de `profiles.cc` verifica el descriptor heredado
+  para que `switchGeneration` no se autointerbloquee en rollback.
 - Problema 2 (activación S1): un `nix profile add` directo cambia la
   generación pero no materializa `$PREFIX`, de modo que el programa no era
   ejecutable sin ejecutar `pkg` ni reiniciar sesión. Parche: tras mutar el
@@ -155,17 +163,17 @@ el PoC los aplica sobre la copia de build. Al crear la receta se convierten en
   generación visible (retira enlaces intermedios), activa con
   `termux-nix-activate` (journal/conffiles/rollback) y revierte el enlace del
   perfil si la activación falla. Si el hook falla, la orden `nix` devuelve
-  error. En `rollback` (no `dryRun`), `CmdProfileRollback` toma el lock del
-  perfil antes de `switchGeneration` y lo mantiene durante toda la activación
-  (pasando `TERMUX_NIX_PROFILE_LOCKED=1` para que `lockProfile` no se
-  autointerbloquee); el hook omite el `flock` fd7 cuando esa variable vale 1
-  porque el llamador ya lo sujeta. Si el hook se invoca sin la variable (p.
-  ej. rollback directo sin el parche), mantiene la ruta de fallback con
-  `flock` `<profile>.lock` (con verificación de inodo y de contenido no vacío)
-  durante la activación y la eventual reversión. Los fallos retiran las
-  generaciones nuevas de la transacción para que no envenenen el siguiente
-  `rollback`; si además no se puede restaurar una generación previa válida,
-  el hook lo informa explícitamente y devuelve error.
+  error. En `rollback` (no `dryRun`), `CmdProfileRollback` toma ambos locks
+  antes de `switchGeneration` y los mantiene durante toda la activación
+  (pasando sus descriptores a `lockProfile`); el hook verifica esos
+  descriptores y omite el `flock` fd7 solo si son válidos. Si el hook se
+  invoca sin variables heredadas (p. ej. rollback directo sin el parche),
+  mantiene la ruta de fallback con `flock` `<profile>.lock` (con verificación
+  de inodo y de contenido no vacío) durante la activación y la eventual
+  reversión. Los fallos retiran las generaciones nuevas de la transacción para
+  que no envenenen el siguiente `rollback`; si además no se puede restaurar
+  una generación previa válida, el hook lo informa explícitamente y devuelve
+  error.
 - Por qué es correcto: preserva la semántica de `nix profile` (manifest.json,
   generaciones, rollback) y añade las garantías que el modelo S1 de Termux
   necesita; el hook solo existe en el port (script instalado por el bootstrap
@@ -182,9 +190,12 @@ el PoC los aplica sobre la copia de build. Al crear la receta se convierten en
   del parche). El hook y `termux-nix` usan esta primitiva únicamente cuando el
   plan tiene ambas partes; una retirada o alta sola conserva la operación
   nativa simple. No se reescribe el manifiesto vivo fuera de Nix.
-- Verificación: compilación focalizada en CI (`build.yml`) y matriz AVD (la
-  ejecución en AVD se registra en `PROGRESS.md`); tests unitarios del hook y
-  del backend moderno en `tests/test_m13_profile.py`.
+- Verificación: compilación real en CI (`build.yml`, artefacto de la
+  revisión 5 con marker `termux-nix-build m13 revision 5
+  patch0008-lock-fd`), ejecución en Termux Runtime Fast/PRoot/SELinux
+  simulado y MicroVM aarch64 enforcing (`baseline-regressions.yml`), y tests
+  unitarios del hook, backend moderno y contrato de locks en
+  `tests/test_m13_profile.py` y `tests/test_profile_lock_contract.py`.
 
 ## Sin parche: opciones upstream
 

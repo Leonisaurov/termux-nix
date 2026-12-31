@@ -44,17 +44,26 @@ saltaba la adquisición real del lock.
   se trunca **por el descriptor** (`: > /proc/self/fd/N`) manteniendo el flock
   exclusivo ya adquirido y volviendo a verificar tamaño/inodo. Nunca se borra
   un lock activo.
-- El parche 0008 adquiere primero el lock real y solo después fija
-  `TERMUX_NIX_PROFILE_LOCKED=1` (y `TERMUX_NIX_PROFILE_LOCKED_PATH=<profile>`)
-  para que `switchGeneration`/`lockProfile` no vuelva a bloquear el mismo
-  proceso; restaura los valores anteriores en éxito y excepción. El patch
-  solo acepta el flag heredado si
-  `TERMUX_NIX_PROFILE_LOCKED_PATH` coincide con el perfil que se está
-  protegiendo (`termuxLockProfile` y `lockProfile`).
-- Orden de adquisición consistente en los cuatro helpers y la activación:
-  `EXT_LOCK` -> `<profile>.lock` -> `lock.flock` -> `activate.lock`.
+- El parche 0008 (revisión 5) adquiere la misma jerarquía que los helpers:
+  primero `EXT_LOCK` (`.<basename(PREFIX)>.bootstrap.lock`) y después
+  `<profile>.lock`; la mutación nativa no toca el perfil antes de obtener
+  ambos locks. `PathLocks` expone el descriptor del lock y el parche inyecta
+  en el hook ambos descriptores (`TERMUX_NIX_BOOTSTRAP_LOCKED_FD`,
+  `TERMUX_NIX_PROFILE_LOCKED_FD`) con `FD_CLOEXEC` retirado, restaurando el
+  entorno previo al salir.
+- La herencia no se acepta por flag/path: `termux-nix`, el hook y las dos
+  rutas del parche (`termuxLockProfile`/`lockProfile`) verifican que el
+  descriptor abierto apunta al inodo vigente (`fstat`/`stat` dev+ino) y que
+  `flock(LOCK_EX|LOCK_NB)` real funciona. Un flag sin descriptor válido se
+  rechaza explícitamente en vez de omitir la adquisición. El hook valida la
+  posesión real antes de omitir su lock de rollback y la reutiliza para los
+  `nix profile` anidados del plan S1.
+- Orden de adquisición consistente en los cuatro helpers, Nix nativo y la
+  activación: `EXT_LOCK` -> `<profile>.lock` -> `lock.flock` ->
+  `activate.lock`.
 - Tests corregidos: `tests/test_m13_profile.py` ya no espera un PID dentro de
-  `default.lock`; se añaden `tests/test_profile_lock_contract.py` y casos en
+  `default.lock`; se añaden `tests/test_profile_lock_contract.py` (incluida la
+  herencia verificada y el rechazo de flags sin fd) y casos en
   `tests/test_bootstrap_prefix.py` / `tests/test_bootstrap_switch.py`.
 
 ## 2. Módulos Python del perfil activo
@@ -99,7 +108,13 @@ intercepta los intérpretes Python del perfil (`bin/python`, `bin/python3`,
   virtuales usen el prefijo fusionado (incluido `ensurepip` de
   `python-ensurepip-wheels`).
 - `-I`, `-E` y `-S` se ejecutan sin inyectar variables (semántica aislada de
-  Nix y de entornos virtuales), conservando también el argv0.
+  Nix y de entornos virtuales), conservando también el argv0. El analizador
+  de argumentos del wrapper entiende flags agrupadas (`-BS`, `-sE`, …) y
+  opciones con argumento (`-W arg`/`-Warg`, `-X arg`/`-Xarg`,
+  `--check-hash-based-pycs arg`) antes de `-I`/`-E`/`-S`; `-c`/`-m`, `--` y
+  el primer argumento no-opción terminan el análisis. Un subproceso aislado
+  lanzado desde Python del perfil no hereda `PYTHONHOME`/`PYTHONPATH` inyectados
+  (el `sitecustomize` ya los retiró del entorno del proceso).
 - El enlace público `$PREFIX/bin/python*` apunta al wrapper; así
   `sys.prefix` es el prefijo fusionado del perfil y `sys.path` incluye
   `$PREFIX/lib/pythonX.Y/site-packages`, con stdlib y extensiones nativas
@@ -111,6 +126,15 @@ intercepta los intérpretes Python del perfil (`bin/python`, `bin/python3`,
   (`PythonProfileWrapperTests`).
 - No se usa `pip` para instalar módulos ausentes ni se inyecta un
   `PYTHONPATH` global en builds Nix aislados.
+- **Distinción de alcance**: esto es compatibilidad del perfil activo
+  (`$PREFIX/bin/python*` → wrapper). La ejecución autónoma `nix run
+  termux#python` usa directamente el intérprete inmutable del store:
+  `sys.prefix` queda bajo `nix/store`, no ve los módulos del perfil y no
+  hereda `PYTHONHOME`/`PYTHONPATH`. Es la semántica Nix esperada, no un fallo
+  del wrapper. **Limitación restante**: ejecutar el binario del store por ruta
+  directa (o `nix run`/`nix shell`) no obtiene la fusión del perfil; el
+  wrapper solo actúa al invocar los enlaces públicos `$PREFIX/bin/python*`
+  (y no puede aislar a un subproceso que ejecute el store path directo).
 
 ### Evidencia CI (Termux Runtime Fast/PRoot)
 

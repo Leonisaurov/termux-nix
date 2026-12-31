@@ -336,6 +336,22 @@ else
         "alive=$prof_alive ext_held=$ext_held_by_native rc=$prof_rc"
 fi
 check_lock_empty lock_empty_after_profile_order "$profile_lock"
+
+# Flag de bootstrap heredado sin fd válido tampoco autoriza la mutación.
+boot_before=$(profile_target)
+timeout -k 10 60 env TERMUX_NIX_BOOTSTRAP_LOCKED=1 \
+    nix profile add --profile "$PROFILE" termux#hello \
+    > "$LOGS/native_bootstrap_flag_without_fd.log" 2>&1
+boot_nofd_rc=$?
+if [ "$boot_nofd_rc" != 0 ] \
+        && [ "$(profile_target)" = "$boot_before" ] \
+        && grep -q 'TERMUX_NIX_BOOTSTRAP_LOCKED_FD' "$LOGS/native_bootstrap_flag_without_fd.log"; then
+    ok "native_rejects_unverified_bootstrap_flag"
+    record native_rejects_unverified_bootstrap_flag 0 "rc=$boot_nofd_rc profile_unchanged=1"
+else
+    bad "native_rejects_unverified_bootstrap_flag (rc=$boot_nofd_rc)"
+    record native_rejects_unverified_bootstrap_flag 1 "rc=$boot_nofd_rc"
+fi
 run_cmd pkg_install_hello_after_profile_order 900 pkg install hello
 
 # Flags/path heredados SIN descriptor válido no autorizan omitir el lock.
