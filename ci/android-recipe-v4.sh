@@ -234,9 +234,18 @@ def build_and_inspect(name, attempt, ambient_env=None):
     if show.returncode != 0:
         return {"ok": False, "stage": "show", "stderr": show.stderr.strip()}
     show_data = json.loads(show.stdout)
-    entry = show_data.get(drv) or next(iter(show_data.values()))
+    if isinstance(show_data, dict) and isinstance(
+            show_data.get("derivations"), dict):
+        der_map = show_data["derivations"]
+    else:
+        der_map = show_data
+    entry = der_map.get(drv) or next(iter(der_map.values()))
+    if isinstance(entry.get("inputs"), dict):
+        drvs_raw = entry["inputs"].get("drvs") or {}
+    else:
+        drvs_raw = entry.get("inputDrvs") or {}
     nix_input_drvs = {}
-    for p, val in (entry.get("inputDrvs") or {}).items():
+    for p, val in drvs_raw.items():
         nix_input_drvs[p] = (list(val.get("outputs") or [])
                               if isinstance(val, dict) else list(val))
     parity_pkg = parity["packages"][name]

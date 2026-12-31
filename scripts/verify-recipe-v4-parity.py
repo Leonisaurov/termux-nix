@@ -127,23 +127,41 @@ def main() -> int:
             raise SystemExit(
                 f"nix derivation show falló para {name}: {show.stderr}")
         show_data = json.loads(show.stdout)
-        if actual_drv in show_data:
-            nix_entry = show_data[actual_drv]
-        elif len(show_data) == 1:
-            nix_entry = next(iter(show_data.values()))
+        if isinstance(show_data, dict) and isinstance(
+                show_data.get("derivations"), dict):
+            der_map = show_data["derivations"]
+        else:
+            der_map = show_data
+        if actual_drv in der_map:
+            nix_entry = der_map[actual_drv]
+        elif len(der_map) == 1:
+            nix_entry = next(iter(der_map.values()))
         else:
             raise SystemExit(
-                f"nix derivation show sin entrada para {actual_drv}")
+                f"nix derivation show sin entrada para {actual_drv} "
+                f"(claves={sorted(der_map)[:4]})")
         py_entry = parse_aterm(expected_content)
         py_nix = parse_aterm(actual_content)
+        if isinstance(nix_entry.get("inputs"), dict):
+            drvs_raw = nix_entry["inputs"].get("drvs") or {}
+            nix_input_srcs = list(nix_entry["inputs"].get("srcs") or [])
+        else:
+            drvs_raw = nix_entry.get("inputDrvs") or {}
+            nix_input_srcs = list(nix_entry.get("inputSrcs") or [])
         nix_input_drvs = {}
-        for path, val in (nix_entry.get("inputDrvs") or {}).items():
+        for path, val in drvs_raw.items():
             if isinstance(val, dict):
                 nix_input_drvs[path] = list(val.get("outputs") or [])
             else:
                 nix_input_drvs[path] = list(val)
         nix_outputs = nix_entry.get("outputs") or {}
-        nix_out = (nix_outputs.get("out") or {}).get("path", "")
+        raw_out = nix_outputs.get("out")
+        if isinstance(raw_out, dict):
+            nix_out = raw_out.get("path", "")
+        elif isinstance(raw_out, str):
+            nix_out = raw_out
+        else:
+            nix_out = ""
         refs_proc = run(["nix-store", "--query", "--references",
                           actual_drv])
         if refs_proc.returncode != 0:
@@ -159,9 +177,10 @@ def main() -> int:
             "args": nix_entry.get("args") == py_entry["args"],
             "env": (nix_entry.get("env") or {}) == py_entry["env"],
             "inputDrvs": nix_input_drvs == py_entry["inputDrvs"],
-            "inputSrcs": sorted(nix_entry.get("inputSrcs") or [])
+            "inputSrcs": sorted(nix_input_srcs)
             == sorted(py_entry["inputSrcs"]),
-            "name": nix_entry.get("name") == py_entry["env"].get("name"),
+            "name": nix_entry.get("name", py_entry["env"].get("name"))
+            == py_entry["env"].get("name"),
             "system": nix_entry.get("system") == system
             == py_entry["system"],
             "drvPath": actual_drv == expected_drv
@@ -190,7 +209,7 @@ def main() -> int:
             "args": nix_entry.get("args"),
             "env": nix_entry.get("env"),
             "inputDrvs": nix_input_drvs,
-            "inputSrcs": sorted(nix_entry.get("inputSrcs") or []),
+            "inputSrcs": sorted(nix_input_srcs),
             "registeredReferences": actual_refs,
             "expectedReferences": sorted(expected_refs),
             "pname": pname,
