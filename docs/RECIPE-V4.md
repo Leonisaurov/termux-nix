@@ -158,7 +158,7 @@ La interpretación JSON de Nix 2.36 (`{"version":4,"derivations":{...}}`,
 `inputs.drvs`/`inputs.srcs`, paths relativos al store) se maneja explícitamente
 y se normaliza antes de comparar.
 
-Resultado host (run `52927525685`, 2026-12-31): **PASS en x86_64 y aarch64**,
+Resultado host (run `52936420400`, 2026-12-31): **PASS en x86_64 y aarch64**,
 7/7 paquetes por arquitectura (`RESULTADO: PASS (paquetes=7, fallos=0)` en
 ambos), con `nix (Nix) 2.36.0`.
 
@@ -190,13 +190,13 @@ Identidades x86_64 (aarch64 y log completo en el artefacto de CI
 
 | Paquete | Versión | `outPath` | `drvPath` | sha256 `.deb` |
 |---|---|---|---|---|
-| hello | 2.12.3-1 | `…/9f42i1gz20mz6jyfk6p2iya969lq9vfz-termux-hello-2.12.3-1-x86_64` | `…/5g6pd6b1bsyghl5qicx7v0ds0grqkxi1-termux-hello-2.12.3-1-x86_64.drv` | `9d791f5c…` |
-| libiconv | 1.19.1 | `…/sr9n4rbssbwb51nwqxa3kf2f3qp6wb0z-termux-libiconv-1.19.1-x86_64` | `…/54xkm0pi6093fhxrzygzsc8kad4nf8yq-termux-libiconv-1.19.1-x86_64.drv` | `3eb0c454…` |
-| readline | 8.3.6 | `…/mds8vh8c7q88kn3kdqii85n3xc6l4z99-termux-readline-8.3.6-x86_64` | `…/jzld5iz57pqxfhvj8j6xjlfxpws5w62s-termux-readline-8.3.6-x86_64.drv` | `e9684798…` |
-| ncurses | 6.6.20260307+really6.5.20250830-1 | `…/5jdl9szwdzv3w1qk78s66i4h0ipzsy4d-termux-ncurses-6.6.20260307+really6.5.20250830-1-x86_64` | `…/31xw3n5lxzr06kkwrilpmq9ci2prv34g-termux-ncurses-6.6.20260307+really6.5.20250830-1-x86_64.drv` | `2e7c0d53…` |
-| libandroid-support | 29-1 | `…/v1j0yz1936jiz0s9vybp02xdzgj79l3x-termux-libandroid-support-29-1-x86_64` | `…/qyksr292akrdzcz8dc98psizfnnhyf8b-termux-libandroid-support-29-1-x86_64.drv` | `66590076…` |
-| bzip2 | 1.0.8-8 | `…/47wr3nkqwv23iq4csrjd7jmdmky78v1d-termux-bzip2-1.0.8-8-x86_64` | `…/x712nydhbwrbrjg2cpp9fvfa88j8lymx-termux-bzip2-1.0.8-8-x86_64.drv` | `1a44821b…` |
-| libbz2 | 1.0.8-8 | `…/23lja3a5hmb20q9zhf21iz5rcl5sh77a-termux-libbz2-1.0.8-8-x86_64` | `…/hm2j1rwv5zg9wlklglaf80cvd6k51lbh-termux-libbz2-1.0.8-8-x86_64.drv` | `f6f81d38…` |
+| hello | 2.12.3-1 | `…/xhnn0mlkrlp8h3f0803ilxfrm0v3bz6z-termux-hello-2.12.3-1-x86_64` | `…/n952yl7wlf5r69hgdyzckmqzqyal5pvq-termux-hello-2.12.3-1-x86_64.drv` | `9d791f5c…` |
+| libiconv | 1.19.1 | `…/q7dgppw7q80dbzmbbib7f8c6d7zb21g5-termux-libiconv-1.19.1-x86_64` | `…/h3nb23abhsvdalampidc2g8psqwrdc77-termux-libiconv-1.19.1-x86_64.drv` | `3eb0c454…` |
+| readline | 8.3.6 | `…/2639lay13dn62aqk7fn98parl6nrp7rd-termux-readline-8.3.6-x86_64` | `…/vsqgxdh2i503k3bxsh12mqx6c6xmjbbg-termux-readline-8.3.6-x86_64.drv` | `e9684798…` |
+| ncurses | 6.6.20260307+really6.5.20250830-1 | `…/k8m6hk6caki0728c87pq22l3ad6fadhv-termux-ncurses-6.6.20260307+really6.5.20250830-1-x86_64` | `…/mjggq9k8iwai1fq9ly24xhc3vfdl1l94-termux-ncurses-6.6.20260307+really6.5.20250830-1-x86_64.drv` | `2e7c0d53…` |
+| libandroid-support | 29-1 | `…/12fhwvml5q4cp613wgmx6i2bj33qc4zl-termux-libandroid-support-29-1-x86_64` | `…/b89k8plci013fw2z7irmw0q513rhd7l6-termux-libandroid-support-29-1-x86_64.drv` | `66590076…` |
+| bzip2 | 1.0.8-8 | `…/fsbb16rz33jik57ynab8phx1z8qjmn54-termux-bzip2-1.0.8-8-x86_64` | `…/j183cz3slwn67b8ac6rwmlfsaw7bzlqs-termux-bzip2-1.0.8-8-x86_64.drv` | `1a44821b…` |
+| libbz2 | 1.0.8-8 | `…/szi7s7bh8l1z11n1d40khvvnxj7q8gzr-termux-libbz2-1.0.8-8-x86_64` | `…/5f4g99b61hdfj0x9fifg2wb7gawq2bxs-termux-libbz2-1.0.8-8-x86_64.drv` | `f6f81d38…` |
 
 (`…` = `/data/data/com.termux/files/usr/nix/store`)
 

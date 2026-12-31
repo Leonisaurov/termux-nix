@@ -1,0 +1,104 @@
+# Locks de perfil y resolución de módulos Python del perfil activo
+
+Correcciones base independientes de Recipe v4 (mismo branch de integración,
+commits separados) que evitaban cualificar Recipe v4 en Termux real.
+
+## 1. Locks de perfil compatibles con PathLocks de Nix 2.36.0
+
+### Mecanismo upstream (Nix 2.36.0)
+
+`src/libstore/unix/pathlocks.cc`:
+
+- `PathLocks::lockPaths(paths)` abre `<path>.lock` con `O_CREAT` y toma
+  `flock(LOCK_EX)`.
+- Tras adquirirlo hace `fstat(fd)` y solo acepta el lock si
+  `st_size == 0`. Si el tamaño no es cero registra `has become stale` y
+  reintenta en bucle sobre el path.
+- `PathLocks::unlock()` con `setDeletion(true)` desenlaza el path y escribe
+  `"d"` en el inodo viejo.
+
+### Causa raíz verificada
+
+Los cuatro helpers de shell escribían `"$$"` en `<profile>.lock`:
+
+- `scripts/termux-nix` (`lock_acquire`)
+- `scripts/termux-nix-profile-hook` (rama `rollback`)
+- `scripts/nix-bootstrap-init` (`init_lock_acquire`)
+- `scripts/termux-nix-bootstrap` (`bootstrap_lock_acquire`)
+
+Un `nix` nativo posterior abría ese fichero no vacío y quedaba reintentando
+indefinidamente esperando `st_size == 0`. Además, el parche
+`packages/nix/0008-termux-profile-hook.patch` fijaba
+`TERMUX_NIX_PROFILE_LOCKED=1` **antes** de llamar a
+`termuxLockProfile(...)` en `CmdProfileRollback`, por lo que `lockProfile` se
+saltaba la adquisición real del lock.
+
+### Corrección
+
+- Ningún helper escribe contenido en el lock del perfil: el fichero queda con
+  tamaño 0 mientras se sujeta.
+- Tras `flock`, se verifica que el descriptor abierto sigue enlazado al path
+  vigente (`/proc/self/fd/N -ef <lock>`), reintentando si Nix desenlazó el
+  inodo (`setDeletion`).
+- Si el inodo vigente está contaminado por versiones anteriores (`size > 0`),
+  se trunca **por el descriptor** (`: > /proc/self/fd/N`) manteniendo el flock
+  exclusivo ya adquirido y volviendo a verificar tamaño/inodo. Nunca se borra
+  un lock activo.
+- El parche 0008 adquiere primero el lock real y solo después fija
+  `TERMUX_NIX_PROFILE_LOCKED=1` para que `switchGeneration`/`lockProfile` no
+  vuelva a bloquear el mismo proceso; restaura el valor anterior en éxito y
+  excepción.
+- Orden de adquisición consistente en los cuatro helpers y la activación:
+  `EXT_LOCK` -> `<profile>.lock` -> `lock.flock` -> `activate.lock`.
+- Tests corregidos: `tests/test_m13_profile.py` ya no espera un PID dentro de
+  `default.lock`; se añaden `tests/test_profile_lock_contract.py` y casos en
+  `tests/test_bootstrap_prefix.py` / `tests/test_bootstrap_switch.py`.
+
+## 2. Módulos Python del perfil activo
+
+### Reproducción verificada
+
+En Termux Runtime con bootstrap público v0.4.2-m22 (`ci/baseline-python-repro.sh`):
+
+- `pkg install python-yt-dlp` falla (rc=1) en el postinst de `python-pip` con
+  `ModuleNotFoundError: No module named 'pip'` (el fichero pip sí está en el
+  output del paquete y en el perfil, pero el intérprete no lo busca ahí).
+- `pkg install python-msgpack` termina con rc=0; el módulo existe en el output
+  del paquete (`…/nix/store/sbh76…-termux-python-msgpack-…/lib/python3.14/site-packages/msgpack/__init__.py`)
+  y en el perfil activo
+  (`/data/data/com.termux/files/usr/lib/python3.14/site-packages/msgpack/__init__.py`),
+  pero `python3 -c 'import msgpack'` falla con
+  `ModuleNotFoundError: No module named 'msgpack'`.
+- Diagnóstico: `sys.executable` es el enlace del perfil, pero `sys.prefix`,
+  `sys.base_prefix` y `sys.exec_prefix` son el store inmutable:
+  `/data/data/com.termux/files/usr/nix/store/lcq2fzhb17mfkda5jl517pqj9d9da1n0-termux-python-3.14.11-x86_64`.
+  `sys.path` apunta a `…/lib/python3.14/site-packages` del store, no al
+  `$PREFIX/lib/python3.14/site-packages` fusionado del perfil.
+
+### Corrección general
+
+`scripts/termux-nix-activate` (fast path Python y fallback bash, fresh y delta)
+intercepta los intérpretes Python del perfil (`bin/python`, `bin/python3`,
+`bin/python3.<minor>`):
+
+- Se genera un wrapper gestionado en estado de termux-nix
+  (`$PREFIX/nix/var/lib/termux-nix/python-wrappers/<store-python-path>/<intérprete>`),
+  con un path distinto por store path real del intérprete para que una
+  actualización no sobrescriba el wrapper de la generación anterior.
+- El wrapper fija `PYTHONHOME=$PREFIX` solo si no estaba definido y hace
+  `exec` del intérprete real del store.
+- El enlace público `$PREFIX/bin/python*` apunta al wrapper; así
+  `sys.prefix` es el prefijo fusionado del perfil y `sys.path` incluye
+  `$PREFIX/lib/pythonX.Y/site-packages`, con stdlib y extensiones nativas
+  resueltas desde los symlinks ya activados.
+- `-I`/entornos aislados del store siguen ignorando `PYTHONHOME`; las
+  derivaciones Nix que ejecutan el intérprete del store directamente no ven
+  el perfil mutable. Los scripts `#!/data/data/com.termux/files/usr/bin/python3`
+  o `python3.X` (pip, yt-dlp, etc.) pasan por el wrapper.
+- Rollback de perfil: el journal de activación guarda el enlace al wrapper
+  (o el `relink` anterior) y restaura/retira exactamente igual que cualquier
+  enlace gestionado. Install/remove/upgrade/rollback y cambios de versión de
+  Python se cubren en `tests/test_activation.py`
+  (`PythonProfileWrapperTests`).
+- No se usa `pip` para instalar módulos ausentes ni se inyecta un
+  `PYTHONPATH` global en builds Nix aislados.
