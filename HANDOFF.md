@@ -10,7 +10,8 @@ criterios de aceptación.
   `d6da47d036c7f2aba3d172e36583dd76f9e070ac` (merge G
   `2e107550d8b1dc26a54e2115af12a1ccba881f7e` preservado); sin merge a
   `main` y sin cambios en la distribución pública (`v0.4.2-m22` sigue en
-  `5088563917c1ede8b7ed6cf00436c108faf3fb50`). PR draft: {PR_URL}.
+  `5088563917c1ede8b7ed6cf00436c108faf3fb50`). PR draft:
+  <https://github.com/Leonisaurov/termux-nix/pull/14>.
 - **Recipe v4 / NPS-006 (sigue STAGED)**:
   - Implementación compartida en `scripts/termux-recipe-v4.py`, integrada en
     `scripts/termux-apt-to-nix.py` (`--recipe-version 4
@@ -64,7 +65,8 @@ criterios de aceptación.
     output y perfil pero `import msgpack` fallaba; `pkg install python-yt-dlp`
     fallaba en postinst de `python-pip` (`ModuleNotFoundError: No module named
     'pip'`).
-  - **Cualificación runtime** (run `52954122748`, commit `3bd9084`):
+  - **Cualificación runtime** (run `52962330698`, commit `815b47a`; también
+    verde en `52954122748`/`52952253696`):
     Termux Runtime proot/fast/fast-selinux-sim **3 × 59 PASS / 0 FAIL** con
     Nix 2.36.0 real; cubre locks, recuperación de lock contaminado, interop
     pkg/native Nix/rollback, Python (pip, yt-dlp, módulos puros, extensiones

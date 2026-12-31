@@ -39,7 +39,14 @@ run_cmd() { # id timeout cmd...
     install_fixed_tools || return 1
     timeout -k 10 "$t" "$@" > "$log" 2>&1
     rc=$?
-    if [ "$rc" -eq 0 ]; then ok "$id"; else bad "$id (rc=$rc)"; fi
+    if [ "$rc" -eq 0 ]; then
+        ok "$id"
+    else
+        bad "$id (rc=$rc)"
+        printf -- '--- tail %s (rc=%s) ---\n' "$id" "$rc"
+        tail -n 80 "$log" 2>/dev/null || true
+        printf -- '--- end %s ---\n' "$id"
+    fi
     record "$id" "$rc" "$*"
     return "$rc"
 }

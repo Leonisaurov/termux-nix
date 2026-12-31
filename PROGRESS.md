@@ -5621,9 +5621,9 @@ remoto (`result/bin/hello`) funcionan.
     `lib/python*/site-packages/*` ausentes y manejo de directorios
     `materialized` ausentes; tests `PythonProfileWrapperTests` y
     mantenimiento en `tests/test_activation.py`.
-  - Cualificación runtime final ligera: run `52954122748`, proot/fast/fast-selinux-sim
+  - Cualificación runtime final ligera: run `52962330698`, proot/fast/fast-selinux-sim
     **59/59 PASS** cada uno (pip/yt-dlp/módulos/extensiones/.pth/venv/rollback/
-    concurrencia/locks).
+    concurrencia/locks; también verde en `52954122748`/`52952253696`).
   - MicroVM aarch64 SELinux enforcing (job `163954829322`): {MICROVM_BASE}.
 - **Verificación local**: tests focalizados `tests.test_recipe_v4`,
   `tests.test_activation` (incl. wrapper y mantenimiento),
