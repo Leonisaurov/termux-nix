@@ -1,0 +1,12 @@
+profile_link=default-8-link
+profile_target=/data/data/com.termux/files/usr/nix/store/dcikg23qsls81q92rz07bgh3z6238w4b-profile
+activation_current=/data/data/com.termux/files/usr/nix/store/dcikg23qsls81q92rz07bgh3z6238w4b-profile
+ACT_MATCHES_PROFILE=yes
+LOCK_ABSENT /data/data/com.termux/files/home/we-qual/sandbox/usr/nix/var/nix/profiles/default.lock
+LOCK_FREE /data/data/com.termux/files/home/we-qual/sandbox/.usr.bootstrap.lock
+LOCK_FREE /data/data/com.termux/files/home/we-qual/sandbox/usr/nix/var/lib/termux-nix/lock.flock
+LOCK_FREE /data/data/com.termux/files/home/we-qual/sandbox/usr/nix/var/lib/termux-nix/activate.lock
+ALT_SHIM_IS_PY=1
+REAL_NIX=/data/data/com.termux/files/usr/nix/store/qyzyf6gqv2l37lvjafl4xir3pgg843b0-nix-2.36.0-termux/bin/nix
+REAL_PROFILE=default-2-link
+REAL_ACT=

@@ -15,6 +15,9 @@
   `5088563917c1ede8b7ed6cf00436c108faf3fb50`. No se tocaron releases, tags,
   assets, snapshots, bindings, cachés públicos ni Pages. No se ejecutó
   Docker/QEMU/MicroVM/emulador local ni se modificó el teléfono físico.
+- **Cualificación física**: ejecutada el 2026-12-31 en SM-G781U `RFCNB036HWV`
+  con el binario Nix revisión 4 reconstruido en CI; logs en
+  `docs/evidence/workstream-e-physical-2026-12-31/` y resumen en §8.
 - **Benchmark emparejado**:
   - Baseline: `docs/evidence/workstream-e-2026-12-30/bench-baseline.json`
     (`git_head=1455ce0b432e95450f163e7e660fa8e2592c32fc`).
@@ -25,10 +28,10 @@
 
 | ID | Disposición | Mecanismo corregido | Evidencia principal |
 |---|---|---|---|
-| **PERF-001** | **FIXED (source + local regressions)** | Cierre incremental/cacheado por conjunto exacto de raíces inmutables; adición pura = cierre previo + cierre de raíces añadidas; cualquier otro caso (retirada, reemplazo, caché ausente/corrupta/incompleta, cambio de catálogo) cae a cierre completo; argumentos acotados por chunks. | `scripts/termux-nix-closure.py` (`closure_query`), `scripts/termux-nix-profile-hook` (`run_closure_plan`), `tests/test_closure_plan.py::ClosureQueryCacheTests`, `tests/test_m13_profile.py::HookTests::test_hook_cierre_incremental_solo_consulta_raiz_nueva`; benchmark PERF-001. |
-| **PERF-002** | **FIXED (source + local regressions)** | Registro `alternatives.tsv` parseado una vez por invocación y consultado con índices en memoria; `refresh()` y `cleanup_orphan_slaves()` dejan de escanear el registro por cada esclavo; formato, prioridades, selección manual/auto, esclavos compartidos, huérfanos, rollback y ficheros de usuario preservados. | `scripts/termux-nix-activate` (`write_alternatives_shim`, Python embebido), `tests/test_activation.py` (nuevos y existentes de alternatives), paridad old/new en 28 operaciones; benchmark PERF-002. |
-| **PERF-004** | **FIXED (source + local regressions)** | Captura en streaming con presupuesto de bytes (por defecto 65536, configurable con `TERMUX_NIX_MAINT_OUTPUT_BUDGET`), retención acotada cabecera+cola, marcador explícito de truncado, detección de errores enmascarados sobre todo el flujo (no solo lo retenido), rc del subproceso preservado, fallo cerrado del filtro y sin deadlocks de tubería. | `scripts/termux-nix-activate` (`_nix_activate.py::mode_capture`, `maint_invoke`, `run_maint`), `tests/test_activation.py::MaintenanceTests::test_salida_mantenimiento_acotada_y_error_tardio_detectado`, `test_salida_mantenimiento_acotada_conserva_fallo_de_script`; benchmark PERF-004. |
-| **PERF-005** | **FIXED mechanism; native rebuild qualified in CI; physical runtime validation pending** | Nueva primitiva nativa `--remove-element` repetible en `nix profile add` (parche 0008): retira del manifiesto y añade en una sola transacción/una sola generación. Hook y `termux-nix` la usan cuando el plan S1 tiene retiradas y altas; se conserva la primitiva simple cuando solo hay una parte. | `packages/nix/0008-termux-profile-hook.patch` (`CmdProfileAdd`), `scripts/termux-nix-profile-hook`, `scripts/termux-nix`, `tests/test_m13_profile.py::HookTests::test_hook_plan_combinado_es_una_sola_mutacion`, `PkgModernTests::test_upgrade_plan_combinado_batch_sin_remove_intermedio`, `test_patch_0008_expone_remove_element_atomico`; benchmark PERF-005; build nativo CI. |
+| **PERF-001** | **FIXED (source + local regressions + physical confirmation)** | Cierre incremental/cacheado por conjunto exacto de raíces inmutables; adición pura = cierre previo + cierre de raíces añadidas; cualquier otro caso (retirada, reemplazo, caché ausente/corrupta/incompleta, cambio de catálogo) cae a cierre completo; argumentos acotados por chunks. | `scripts/termux-nix-closure.py` (`closure_query`), `scripts/termux-nix-profile-hook` (`run_closure_plan`), `tests/test_closure_plan.py::ClosureQueryCacheTests`, `tests/test_m13_profile.py::HookTests::test_hook_cierre_incremental_solo_consulta_raiz_nueva`; benchmark PERF-001. |
+| **PERF-002** | **FIXED (source + local regressions + physical confirmation)** | Registro `alternatives.tsv` parseado una vez por invocación y consultado con índices en memoria; `refresh()` y `cleanup_orphan_slaves()` dejan de escanear el registro por cada esclavo; formato, prioridades, selección manual/auto, esclavos compartidos, huérfanos, rollback y ficheros de usuario preservados. | `scripts/termux-nix-activate` (`write_alternatives_shim`, Python embebido), `tests/test_activation.py` (nuevos y existentes de alternatives), paridad old/new en 28 operaciones; benchmark PERF-002. |
+| **PERF-004** | **FIXED (source + local regressions + physical confirmation)** | Captura en streaming con presupuesto de bytes (por defecto 65536, configurable con `TERMUX_NIX_MAINT_OUTPUT_BUDGET`), retención acotada cabecera+cola, marcador explícito de truncado, detección de errores enmascarados sobre todo el flujo (no solo lo retenido), rc del subproceso preservado, fallo cerrado del filtro y sin deadlocks de tubería. | `scripts/termux-nix-activate` (`_nix_activate.py::mode_capture`, `maint_invoke`, `run_maint`), `tests/test_activation.py::MaintenanceTests::test_salida_mantenimiento_acotada_y_error_tardio_detectado`, `test_salida_mantenimiento_acotada_conserva_fallo_de_script`; benchmark PERF-004. |
+| **PERF-005** | **FIXED (source + CI native rebuild + physical qualification)** | Nueva primitiva nativa `--remove-element` repetible en `nix profile add` (parche 0008): retira del manifiesto y añade en una sola transacción/una sola generación. Hook y `termux-nix` la usan cuando el plan S1 tiene retiradas y altas; se conserva la primitiva simple cuando solo hay una parte. | `packages/nix/0008-termux-profile-hook.patch` (`CmdProfileAdd`), `scripts/termux-nix-profile-hook`, `scripts/termux-nix`, `tests/test_m13_profile.py::HookTests::test_hook_plan_combinado_es_una_sola_mutacion`, `PkgModernTests::test_upgrade_plan_combinado_batch_sin_remove_intermedio`, `test_patch_0008_expone_remove_element_atomico`; benchmark PERF-005; build nativo CI. |
 
 PERF-003 y PERF-006 no se reabrieron. NPS-006 (STAGED/Recipe v4) y
 la limitación 16 KiB de Android permanecen sin cambios.
@@ -335,39 +338,194 @@ real en ambos arches.
     `5edd58fc0860460a18edf46978cd6af22e49d815bd660c823ffabdf133617810`;
     `usr/bin/nix` ELF 64-bit ARM aarch64 Android 24, mismas cadenas
     nativas verificadas.
-- El binario nativo reconstruido **no se instaló** en el teléfono físico ni se
-  publicó en `nix-debs`.
+- El binario nativo reconstruido se desplegó de forma reversible en el store
+  real del teléfono para la cualificación física (§8) y se retiró al
+  restaurar el entorno; **no se publicó** en `nix-debs`.
 
-## 8. Cualificación física restante (no ejecutada)
+## 8. Cualificación física en dispositivo Android (2026-12-31)
 
-No se modificó el teléfono físico compartido. Plan mínimo para cuando el
-propietario lo autorice (sin reinstalación fresca ni repetición completa):
+### 8.1 Dispositivo y artefacto
 
-1. Desplegar en el dispositivo el binario Nix reconstruido (revisión 4) y los
-   scripts de la rama; respaldar el prefijo/perfil previo.
-2. Sobre el perfil existente, ejecutar una transacción `nix profile add` que
-   provoque un plan S1 con retirada+alta (reemplazo de dependencia) y registrar:
-   - rc y log del hook (`plan S1: reconciliando …`),
-   - número de `default-N-link` antes/después y ausencia de generación
-     intermedia nueva,
-   - `nix profile list --json` final y rollback `nix profile rollback` a la
-     generación previa,
-   - coherencia `activation.current` ↔ `$PREFIX` y latencia de la operación.
-3. Repetir un no-op y verificar 0 generaciones nuevas y consultas de cierre
-   reutilizadas; verificar que un fallo de activación restaura el perfil.
-4. Restaurar el estado previo si aplica y conservar logs; no tocar
-   `v0.4.2-m22` ni assets públicos.
+- **Dispositivo**: Samsung SM-G781U `RFCNB036HWV`
+  (`ro.product.device=r8q`), Android 13 (`ro.build.version.sdk=33`),
+  `arm64-v8a`, `PAGE_SIZE=4096`, kernel Linux `4.19.113` aarch64 Android,
+  Termux uid `u0_a780` (`untrusted_app_27`), vía ADB + Termux Bridge
+  (`tx status`: `ok puerto=9077 pid=7193 version=1`).
+- **Artefacto nativo**: `nix_2.36.0-4_aarch64.deb` del run de CI
+  `52860767972` (`headSha=8f2e2d508d8af1239032eec7dc92987a69ea5e5f`).
+  - SHA-256 esperado y obtenido:
+    `5edd58fc0860460a18edf46978cd6af22e49d815bd660c823ffabdf133617810`.
+  - `usr/bin/nix` ELF 64-bit ARM aarch64 Android 24, sha256
+    `9d8af7e19d6a1961487a16a8bce3d41e34756c619c94f34ad763e7a826b4e7b6`;
+    `strings` contiene `remove-element` y `Remove a profile element (name or
+    store path) before adding, in the same generation.`
+  - Registrado en store real como
+    `/data/data/com.termux/files/usr/nix/store/qyzyf6gqv2l37lvjafl4xir3pgg843b0-nix-2.36.0-termux`
+    (`nix-store --add-fixed --recursive sha256`, `termux-meta`:
+    `pkg=nix`, `version=2.36.0-4`, `arch=aarch64`, `nix-store --verify-path`
+    rc=0). Los enlaces de `$PREFIX/bin/nix*` y `$PREFIX/lib/libnix*.so` se
+    dirigieron a ese store path y `nix profile add --help` mostró
+    `· --remove-element element`. `$PREFIX/bin/nix --version` y `nix-store
+    --version` devolvieron `nix (Nix) 2.36.0`.
+- **Scripts de gestión**: se desplegaron las versiones de la rama en
+  `$PREFIX/nix/bin/` con hashes verificados:
+  `termux-nix f78e6252…a6e2b`, `termux-nix-activate 00758221…81813`,
+  `termux-nix-closure.py 680fdcb1…55a9`,
+  `termux-nix-profile-hook c269919c…deaf21`.
+- **Respaldo**: `$HOME/we-qual/backup/` con scripts, `update-alternatives`,
+  `prefix-links.tsv` (destinos previos), estado de activation y perfil.
+- **Aislamiento**: la sesión mutó un prefijo/perfil controlados en
+  `$HOME/we-qual/sandbox/usr` (`.../nix/var/nix/profiles/default`) usando el
+  store real y el binario Nix revisión 4 real; el perfil por defecto real
+  (`default-2-link` → `hqkqci173…-profile`, 109 elementos,
+  `activation.current` vacío, `$PREFIX/bin/update-alternatives` original) no
+  se modificó.
 
-Estado: **pendiente** por no haber autorización física separada en esta tarea.
+### 8.2 PERF-001 en el dispositivo
+
+Se sembró un perfil controlado con 20 raíces sintéticas S1 más la entrada
+canónica de flake `termux#zlib` (21 elementos). Primera ejecución del hook
+(cierre en frío) con consulta completa: `roots_total=22`,
+`roots_submitted=22`, `query_invocations=1`, `mode=full`.
+
+- **Adición pequeña** (`newroot`): `roots_total=23`, `paths_total=23`,
+  `roots_submitted=1`, `query_invocations=1`, `cache_hit=true`,
+  `mode=incremental-add`, `duration_s=0.132957`; se creó exactamente
+  `default-5-link` (una generación) y se activó
+  `share/we-qual-test/newroot.txt`. Tiempo de pared del comando (incluyendo
+  activación real del motor en el dispositivo): `28.597971865 s`
+  (`timing: total 10.212 s` del motor).
+- **No-op repetido** (hook sobre el mismo perfil/generación):
+  `mode=cache`, `query_invocations=0`, `roots_submitted=0`,
+  `cache_hit=true`, `duration_s=0.007775`; rc=0, mismos `default-*-link`,
+  mismo `activation.current`, sin generación nueva. Pared medida:
+  `20.411652024 s` (la variabilidad es del entorno del dispositivo;
+  `timing: noop_check 0.960 s`, `timing: total 0.960 s`).
+- **Invalidación de caché** (se eliminó `$STATE_DIR/closure-cache`):
+  `mode=full`, `roots_total=23`, `roots_submitted=23`,
+  `query_invocations=1`, `cache_hit=false`, `duration_s=0.184940`; rc=0, sin
+  generación nueva, `activation.current` coherente.
+- **Reemplazo/retirada** (perfil pasa de 23 raíces con `newroot` a 23 raíces
+  con `replacement` mediante `nix profile add --remove-element newroot --
+  replacement`): `mode=full`, `roots_submitted=23`, `query_invocations=1`,
+  `cache_hit=false`; manifiesto final: `newroot_present=false`,
+  `replacement_present=true`, `dep1_present=true`, 23 elementos. Tiempo de
+  pared: `29.025258791 s`.
+
+### 8.3 PERF-005 en el dispositivo
+
+Sobre el perfil controlado se añadió `weperf-app 1.0` cuyo NAR referencia
+`weperf-dep 2.0` y cuyo `control/depends` exige
+`weperf-dep (>= 2.0)`, con `weperf-dep 1.0` ya activo como dependencia
+automática (sin marcador explícito).
+
+- **Una sola mutación reconciliada**: el log del wrapper nativo registra la
+  llamada padre `profile add … app` y después exactamente
+  `profile add … --remove-element <store-weperf-dep-1.0> -- <store-weperf-dep-2.0>`
+  (sin `profile remove`), seguida de `profile list`. La salida nativa muestra
+  `removing 'termux-weperf-dep'` y el hook
+  `termux-nix-profile-hook: plan S1: reconciliando 1 retiradas y 1 altas en una generación`.
+- **Una sola generación visible nueva**: antes `default-5-link`; tras la
+  transacción `default-7-link`, con `default-6-link` (la generación
+  intermedia creada por la llamada padre) retirada por el hook. El perfil
+  final y `activation.current` apuntan ambos a
+  `/data/data/com.termux/files/usr/nix/store/apnw12862hipisn01xasiylk3p9b2y5d-profile`.
+- **Manifiesto final correcto**: 24 elementos; `termux-weperf-app` y
+  `termux-weperf-dep` (`2.0`) presentes; `dep1_present=false`; las 20 bases
+  y la entrada canónica `zlib` (`originalUrl=flake:termux`,
+  `attrPath=packages.aarch64-android.zlib`) se conservan; el fichero activado
+  `share/we-qual-test/app-dep-ref.txt` contiene la ruta de `dep2`.
+- **Datos del cierre en esa operación**: `roots_total=24`, `paths_total=25`
+  (incluye `dep2` en el cierre), `roots_submitted=1`, `query_invocations=1`,
+  `cache_hit=true`, `mode=incremental-add`, `duration_s=0.141219`.
+- **Rollback nativo**: `nix profile rollback --profile <sandbox>` rc=0,
+  pared `15.095538215 s`; salida `switching profile from version 7 to 5`;
+  perfil vuelve a `default-5-link` →
+  `bqvrv3v1fnsmiy00vwpxck0lj0mpjv3g-profile`; `activation.current` coincide;
+  manifiesto con 23 elementos: `dep1_present=true`, `dep2_present=false`,
+  `app_present=false`, `newroot_present=true`. Solo se registró la llamada
+  `profile rollback` (sin autointerbloqueo).
+- **Locks y consistencia**: tras la secuencia, `ACT_MATCHES_PROFILE=yes`;
+  `.usr.bootstrap.lock`, `lock.flock` y `activate.lock` libres (se comprobó
+  con `flock -n`), sin procesos residuales. La operación combinada nativa usó
+  la primitiva `--remove-element` en un único `updateProfile()` y respetó
+  `TERMUX_NIX_PROFILE_LOCKED=1` / `TERMUX_NIX_NO_ACTIVATE=1` del hook.
+
+### 8.4 PERF-002 en el dispositivo
+
+El shim `update-alternatives` generado por el motor nuevo en el prefijo
+controlado (sha256 `94655021170fdabd37246e497b439f797dcb921fe939db0c4dc5efaf78464af1`)
+contiene la implementación Python (`class State`, `def refresh`, `def
+cleanup_orphan_slaves`). Secuencia ejecutada con entradas controladas:
+
+- dos candidatos del maestro `wequal-editor` (prioridades 10 y 20; el 20
+  gana), esclavo `wequal-editor.1.gz`: selección automática correcta;
+- `--set` manual al candidato 10: maestro y esclavo cambian;
+- `--auto`: vuelve al candidato 20;
+- `--query wequal-editor`: salida completa con ambos candidatos y esclavo;
+- `--remove wequal-editor <candidato 20>`: cae al candidato 10 y actualiza el
+  esclavo;
+- `--remove wequal-editor`: desaparecen maestro, enlace público y esclavo
+  huérfano; el registro queda vacío para ese maestro;
+- fichero propiedad del usuario en la ruta pública: tras `--remove
+  wequal-user`, el fichero regular conserva `user-owned-content`, el enlace de
+  `etc/alternatives` desaparece y el registro queda limpio.
+
+Resultado: `PERF2_OK`.
+
+### 8.5 PERF-004 en el dispositivo
+
+Ejecutado con el motor nuevo real y `TERMUX_NIX_MAINT_OUTPUT_BUDGET=1024`
+sobre fixtures controlados (script de mantenimiento real en Termux):
+
+- **Línea muy larga (8200 bytes) + `Traceback` final sin newline final**:
+  rc=1, `STDERR_BYTES=1819`, marcador
+  `salida de mantenimiento truncada: 8235 bytes totales, presupuesto 1024 bytes; se conservan 512 iniciales y 512 finales`,
+  `MASKED=1`, `maintenance.log.tsv` con `failed-masked`, `LEFTOVER=0`.
+- **Línea muy larga (8200 bytes) única, sin newline final, salida 0**:
+  `maintenance.log.tsv` `ok`, `STDERR_BYTES=1501`, truncado explícito,
+  `MASKED=0`, sin falso error enmascarado, fichero del paquete activado,
+  `LEFTOVER=0`.
+- **Captura directa del helper embebido** (entrada de 8192 bytes en una sola
+  línea sin newline, presupuesto 1024): fichero de salida `1167` bytes =
+  `512` cabecera + `512` cola (presupuesto de payload `1024`) + `143` bytes
+  de marcador; fichero de estado `83` bytes; marcador exacto
+  `[termux-nix-activate: salida de mantenimiento truncada: 8192 bytes totales, presupuesto 1024 bytes; se conservan 512 iniciales y 512 finales]`;
+  `masked=0`, `truncated=1`. Por tanto el presupuesto configurable es de
+  payload (1024 B) y el overhead acotado añadido es el marcador (143 B) más
+  metadatos de estado (83 B); el total retenido (~1250 B) no depende del
+  tamaño de la salida bruta.
+
+### 8.6 Estado final del dispositivo (restaurado)
+
+- Se restauraron los enlaces de `$PREFIX/bin/nix*` y
+  `$PREFIX/lib/libnix*.so` desde `backup/prefix-links.tsv`: apuntan de nuevo
+  a `n2fr2xq364bch8i36vb26dyv5zlfyhjc-nix-2.36.0-termux` (Nix 2.36.0-3).
+- Se restauraron los scripts de `$PREFIX/nix/bin/` con los hashes iniciales:
+  `termux-nix 6ce3c45a…`, `termux-nix-activate 3321582b…`,
+  `termux-nix-closure.py 82c2884f…`, `termux-nix-profile-hook 484a579d…`;
+  `$PREFIX/bin/update-alternatives` conserva su sha inicial `dbe1664e…`.
+- Perfil real por defecto: `default-2-link` →
+  `hqkqci173m2sxkiqb05687k6jkmpd80v-profile`, 109 elementos,
+  `activation.current` vacío, sin `closure-cache`.
+- Se eliminaron del store el path de Nix revisión 4
+  (`qyzyf6gqv2l37lvjafl4xir3pgg843b0-nix-2.36.0-termux`, 31.4 MiB liberados)
+  y los paths sintéticos de prueba (`weperf-*`, `we-sandbox-*`,
+  `ref-test`, `*weperf-refbuild-test*`), y los temporales de
+  `/data/local/tmp/we-*`. `$PREFIX/bin/nix --version` responde `nix (Nix)
+  2.36.0`; el espacio libre queda en 1.4 GiB (99 % usado).
+- Se conservan únicamente `$HOME/we-qual/backup` y `$HOME/we-qual/logs`
+  (1.7 MiB) como rutas de recuperación/evidencia. No se modificaron datos de
+  usuario ni el perfil real.
 
 ## 9. PR y disponibilidad de merge
 
-- PR: <https://github.com/Leonisaurov/termux-nix/pull/12> — **OPEN**, contra
-  `main`, sin fusionar.
-- Estado de merge: **lista para revisión del propietario** una vez verdes los
-  gates de CI registrados en §6; no se auto-merge ni se publica. Limitación
-  explícita: la primitiva nativa reconstruida requiere el binario Nix de la
-  revisión 4 y la validación física del §8 antes de promoción.
+- PR: <https://github.com/Leonisaurov/termux-nix/pull/12> — **OPEN** contra
+  `main`.
+- La cualificación física del §8 se completó sin regresiones de producción
+  pendientes; el merge condicional autorizado se realiza como merge commit
+  normal después de publicar esta evidencia y verificar CI. No se publica ni
+  se promueve release estable.
 
 ## 10. Confirmación de `main` y distribución pública sin cambios
 

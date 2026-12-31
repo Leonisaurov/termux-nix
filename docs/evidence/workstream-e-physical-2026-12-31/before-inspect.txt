@@ -1,0 +1,37 @@
+=== device props
+SM-G781U
+r8q
+13
+33
+arm64-v8a
+4096
+=== tx identity
+uid=10780(u0_a780) gid=10780(u0_a780) groups=10780(u0_a780),1077(external_storage),3003(inet),9997(everybody),20780(u0_a780_cache),50780(all_a780) context=u:r:untrusted_app_27:s0:c12,c259,c512,c768
+PREFIX=/data/data/com.termux/files/usr
+Linux localhost 4.19.113-27223811 #1 SMP PREEMPT Fri Sep 19 18:50:57 KST 2025 aarch64 Android
+=== nix/profile
+lrwxrwxrwx. 1 u0_a780 u0_a780   18 Dec 29 23:32 /data/data/com.termux/files/usr/nix/var/nix/profiles/default -> default-2-link
+
+/data/data/com.termux/files/usr/nix/var/nix/profiles/:
+total 8
+lrwxrwxrwx. 1 u0_a780 u0_a780   18 Dec 29 23:32 default -> default-2-link
+lrwxrwxrwx. 1 u0_a780 u0_a780   86 Dec 29 23:32 default-1-link -> /data/data/com.termux/files/usr/nix/store/354msy1a8xymd2k18p3bfzfrngxcx8lb-profile
+lrwxrwxrwx. 1 u0_a780 u0_a780   86 Dec 29 23:32 default-2-link -> /data/data/com.termux/files/usr/nix/store/hqkqci173m2sxkiqb05687k6jkmpd80v-profile
+-rw-------. 1 u0_a780 u0_a780   11 Dec 30 15:06 default.lock
+drwxr-xr-x. 2 u0_a780 u0_a780 3488 Dec 29 23:32 per-user
+current=/data/data/com.termux/files/usr/nix/store/hqkqci173m2sxkiqb05687k6jkmpd80v-profile
+act=
+nix (Nix) 2.36.0
+gestor:   nix
+perfil:   /data/data/com.termux/files/usr/nix/var/nix/profiles/default
+nix:      /data/data/com.termux/files/usr/nix/var/nix/profiles/default/bin/nix
+switch:   nix nativo (bootstrap usr-n)
+pkg:      shim del bootstrap verificado
+catálogo: /data/data/com.termux/files/usr/nix/etc/catalog.tsv (2931 paquetes)
+activación: ninguna
+=== scripts
+6ce3c45ab4cb1da808276c933b0cad41b800155b8a82e49d6fc9d0bc5bfd9c0d  /data/data/com.termux/files/usr/nix/bin/termux-nix
+3321582bf00e4a8344a0e28c319d07bd8fd144e4ccfb899fde20208c59fb3573  /data/data/com.termux/files/usr/nix/bin/termux-nix-activate
+484a579ddbcb97c26f2197651e50a4fe5a923c02097b8567751d177045bec309  /data/data/com.termux/files/usr/nix/bin/termux-nix-profile-hook
+82c2884faa5938172f1b538981d99648a14857f453a68a30426a3c3d95edb543  /data/data/com.termux/files/usr/nix/bin/termux-nix-closure.py
+dbe1664eecfb98e11d9f84d7c0e7d1cf0e38411251c3e7fd5df64a2b44130a21  /data/data/com.termux/files/usr/bin/update-alternatives

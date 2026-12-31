@@ -1,0 +1,12 @@
+## /data/data/com.termux/files/usr/nix/store/jjbdzg1qf7f1vz0zs3irvb1yxqgfi76p-termux-weperf-base-00-1.0-aarch64
+referrers:
+/data/data/com.termux/files/usr/nix/store/bpcs4ci6sf905ay7vbv1zmmns68kg1kw-profile
+## /data/data/com.termux/files/usr/nix/store/5iw9b24z7p4lywzz2v27p8fbf7vz9cb7-termux-weperf-app-1.0-aarch64
+referrers:
+/data/data/com.termux/files/usr/nix/store/bpcs4ci6sf905ay7vbv1zmmns68kg1kw-profile
+real_profile_has_weperf=0
+real_profile_link=default-2-link
+nix_sha=f5245a855b70e9c4531a30dbf2a0cc77646eaf42858c79cbb8c1bb2c9addb49b
+nix_version=nix (Nix) 2.36.0
+1.7M	/data/data/com.termux/files/home/we-qual
+/dev/block/sda37 108G 106G  1.4G  99% /data/user/0

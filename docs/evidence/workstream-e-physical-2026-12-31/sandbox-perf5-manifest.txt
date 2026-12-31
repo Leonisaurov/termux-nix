@@ -1,0 +1,13 @@
+elements 24
+zlib {"active": true, "attrPath": "packages.aarch64-android.zlib", "originalUrl": "flake:termux", "outputs": null, "priority": 5, "storePaths": ["/data/data/com.termux/files/usr/nix/store/p9j5zdy43hasnkndhlf8c3wy9s7w6qbn-termux-zlib-1.4-aarch64"], "url": "path:/data/data/com.termux/files/usr/nix/etc/termux-flake?lastModified=1798608722&narHash=sha256-b3lcw1Jjh8OUvMdJ7Kaa2/S6qAxgwezdkr/EqDwDYfE%3D"}
+termux-weperf-app {"active": true, "priority": 5, "storePaths": ["/data/data/com.termux/files/usr/nix/store/5iw9b24z7p4lywzz2v27p8fbf7vz9cb7-termux-weperf-app-1.0-aarch64"]}
+termux-weperf-dep {"active": true, "priority": 5, "storePaths": ["/data/data/com.termux/files/usr/nix/store/r3bmc5bbdffqc98ifzqxflk2m0f1bn86-termux-weperf-dep-2.0-aarch64"]}
+termux-weperf-newroot {"active": true, "priority": 5, "storePaths": ["/data/data/com.termux/files/usr/nix/store/spk7483i2gdk44a7clhhzm1fs5wvi1r2-termux-weperf-newroot-1.0-aarch64"]}
+dep1_present False
+dep2_present True
+app_present True
+newroot_present True
+base_count 20
+---
+/data/data/com.termux/files/usr/nix/store/5iw9b24z7p4lywzz2v27p8fbf7vz9cb7-termux-weperf-app-1.0-aarch64/share/we-qual-test/app-dep-ref.txt
+/data/data/com.termux/files/usr/nix/store/r3bmc5bbdffqc98ifzqxflk2m0f1bn86-termux-weperf-dep-2.0-aarch64
