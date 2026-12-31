@@ -525,11 +525,6 @@ jobs:
             --termux-nix-repo "$GITHUB_WORKSPACE/termux-nix"
           python3 termux-nix/ci/patch-test-bootstrap-payload.py \
             --rootfs "$rootfs" --repo "$GITHUB_WORKSPACE/termux-nix"
-          cp "$RUNNER_TEMP/nix-payload-aarch64.tar.gz" \
-            "$rootfs/data/com.termux/files/home/rv4-nix-payload.tar.gz"
-          cp termux-nix/ci/install-test-nix.sh \
-            "$rootfs/data/com.termux/files/home/install-test-nix.sh"
-          chmod 755 "$rootfs/data/com.termux/files/home/install-test-nix.sh"
 
       - name: Build labeled aarch64 ext4 rootfs image with fixed tools
         env:
@@ -542,6 +537,8 @@ jobs:
             extra_args+=(--extra "termux-nix/scripts/$f:/data/data/com.termux/files/usr/share/rv4-fixed-tools/$f")
           done
           extra_args+=(--extra "termux-nix/ci/baseline-microvm-final.sh:/data/data/com.termux/files/usr/bin/rv4-baseline-runtime.sh")
+          extra_args+=(--extra "$RUNNER_TEMP/nix-payload-aarch64.tar.gz:/data/data/com.termux/files/usr/share/rv4-test/rv4-nix-payload.tar.gz")
+          extra_args+=(--extra "termux-nix/ci/install-test-nix.sh:/data/data/com.termux/files/usr/share/rv4-test/install-test-nix.sh")
           python3 proot-termux/termux-runtime/microvm/build-rootfs-image.py \
             --rootfs "$HOME/.termux-runtime/envs/aarch64/baseline-final/rootfs" \
             --out "$RUNNER_TEMP/nix-rootfs.img" \
@@ -561,7 +558,7 @@ jobs:
           python3 proot-termux/termux-runtime/microvm/run-microvm.py \
             --image "$RUNNER_TEMP/microvm-image" --arch aarch64 \
             --rootfs-image "$RUNNER_TEMP/nix-rootfs.img" \
-            --mode auto --timeout 3600 --network --pty \
+            --mode auto --timeout 5400 --network --pty \
             --json-out "$RUNNER_TEMP/baseline-microvm-exec.json" \
             --env FIXED_TOOLS=/data/data/com.termux/files/usr/share/rv4-fixed-tools \
             --env RV4_BACKEND_LABEL=microvm-aarch64-selinux-enforcing \

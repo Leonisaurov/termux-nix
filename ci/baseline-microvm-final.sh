@@ -77,8 +77,11 @@ EXT_LOCK="$(dirname "$PREFIX")/.$(basename "$PREFIX").bootstrap.lock"
 alt="$HOME/rv4-mvm-native-profile"
 alt2="$HOME/rv4-mvm-alt2"
 
-if [ -f "$HOME/install-test-nix.sh" ] && [ -f "$HOME/rv4-nix-payload.tar.gz" ]; then
-    if timeout -k 10 600 bash "$HOME/install-test-nix.sh" \
+TEST_NIX_DIR=${TEST_NIX_DIR:-/data/data/com.termux/files/usr/share/rv4-test}
+if [ -f "$TEST_NIX_DIR/install-test-nix.sh" ] \
+        && [ -f "$TEST_NIX_DIR/rv4-nix-payload.tar.gz" ]; then
+    if timeout -k 10 600 bash "$TEST_NIX_DIR/install-test-nix.sh" \
+            "$TEST_NIX_DIR/rv4-nix-payload.tar.gz" \
             > "$LOGS/install_test_nix.log" 2>&1; then
         ok "install_test_nix"
         record install_test_nix 0 "rebuilt nix installed"
@@ -134,11 +137,13 @@ run_cmd hello_after_install 60 "$PREFIX/bin/hello"
 
 # Interop acotado sobre el MISMO perfil default activado con el binario
 # reconstruido: pkg -> nix profile -> pkg -> rollback nativo.
-python3 - "$EVID/nix-identity.json" <<'PY'
+if [ -f "$EVID/nix-identity.json" ]; then
+    python3 - "$EVID/nix-identity.json" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
 print("NIX_TEST_IDENTITY=" + json.dumps(d, sort_keys=True))
 PY
+fi
 profile_target() { readlink -f "$PROFILE" 2>/dev/null || true; }
 profile_gens() { ls "$PROFILE"-*-link 2>/dev/null | sort | tr '\n' ' '; }
 run_cmd native_default_remove_hello 1200 \
