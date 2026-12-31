@@ -172,7 +172,9 @@ fi
 # (rollback directo sin el parche), se toma el mismo fichero <profile>.lock
 # y se mantiene durante la activación/reversión. add/remove/upgrade ya lo
 # sujetan en Nix.
-if [ "$cmd" = rollback ] && [ "${TERMUX_NIX_PROFILE_LOCKED:-}" != 1 ]; then
+if [ "$cmd" = rollback ] \
+        && { [ "${TERMUX_NIX_PROFILE_LOCKED:-}" != 1 ] \
+             || [ "${TERMUX_NIX_PROFILE_LOCKED_PATH:-}" != "$profile_arg" ]; }; then
     lock_attempts=0
     while :; do
         exec 7>>"$profile_arg.lock" || die "no se pudo abrir el lock del perfil"

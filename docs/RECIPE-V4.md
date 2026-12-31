@@ -158,9 +158,9 @@ La interpretación JSON de Nix 2.36 (`{"version":4,"derivations":{...}}`,
 `inputs.drvs`/`inputs.srcs`, paths relativos al store) se maneja explícitamente
 y se normaliza antes de comparar.
 
-Resultado host (run `52936420400`, 2026-12-31): **PASS en x86_64 y aarch64**,
-7/7 paquetes por arquitectura (`RESULTADO: PASS (paquetes=7, fallos=0)` en
-ambos), con `nix (Nix) 2.36.0`.
+Resultado host (run `52954074247`, 2026-12-31; detalle equivalente en
+`52936420400`): **PASS en x86_64 y aarch64**, 7/7 paquetes por arquitectura
+(`RESULTADO: PASS (paquetes=7, fallos=0)` en ambos), con `nix (Nix) 2.36.0`.
 
 Identidades del piloto (salida real de la reconstrucción Python verificada
 contra Nix):
@@ -208,6 +208,21 @@ infraestructura de `m21-proot-matrix.yml` y `proot-termux/termux-runtime`.
 La cualificación final con SELinux enforcing real usa el MicroVM aarch64 del
 mismo workflow tras pasar los tests ligeros. El AVD Android completo se reserva
 para lo que exige framework/aplicación Android.
+
+Resultado de runtime en el run `52954074247` (commit `3bd9084`): los tres
+backends (`Termux Runtime proot`, `fast`, `fast-selinux-sim`) **success**; el
+job `Compare Recipe v4 runtime backends (reproducibility)` **success** con
+`ok=true`. Los tres producen los mismos `drvPath`, `outPath`, NAR hashes y
+referencias registradas, y coinciden con la reconstrucción Python/host. El
+NAR hash de cada paquete fue idéntico en los tres backends:
+`bzip2=f09c5e1d…`, `hello=872cc49c…`, `libandroid-support=3df0e5d4…`,
+`libbz2=21a7fd4f…`, `libiconv=42af0feb…`, `ncurses=ac2698d5…`,
+`readline=28ff0214…` (valores completos en el artefacto
+`recipe-v4-runtime-comparison-52954074247`). Las pruebas negativas
+(`mutableBashRejected`, `wrongToolchainDigest`, `missingBuilder`) pasan en
+los tres backends. El MicroVM aarch64 con SELinux enforcing se ejecuta con
+`--pty` (Nix necesita `/dev/ptmx` + devpts para abrir el PTY del builder) y su
+resultado se registra en el run de evidencia final.
 
 ### Separación de planos
 

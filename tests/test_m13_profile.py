@@ -1310,16 +1310,25 @@ class HookTests(ModernBase):
         (self.profiles / "default.lock").mkdir()
         env = dict(self.env)
         env["TERMUX_NIX_PROFILE_LOCKED"] = "1"
+        env["TERMUX_NIX_PROFILE_LOCKED_PATH"] = str(self.profile)
         r = subprocess.run(["bash", str(HOOK), str(self.profile), "rollback"],
                            capture_output=True, text=True, env=env)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertTrue(self.engine_log.exists())
-        # Sin la variable, la ruta fd7 se intenta y falla al abrir el lock.
-        env.pop("TERMUX_NIX_PROFILE_LOCKED")
+        # El flag heredado no autoriza otro perfil: path distinto => intenta
+        # abrir <profile>.lock y falla al ser un directorio.
+        env["TERMUX_NIX_PROFILE_LOCKED_PATH"] = str(self.base / "otro-perfil")
         r2 = subprocess.run(["bash", str(HOOK), str(self.profile), "rollback"],
                             capture_output=True, text=True, env=env)
         self.assertNotEqual(r2.returncode, 0)
         self.assertIn("lock del perfil", r2.stderr)
+        # Sin la variable, la ruta fd7 se intenta y falla al abrir el lock.
+        env.pop("TERMUX_NIX_PROFILE_LOCKED")
+        env.pop("TERMUX_NIX_PROFILE_LOCKED_PATH")
+        r3 = subprocess.run(["bash", str(HOOK), str(self.profile), "rollback"],
+                            capture_output=True, text=True, env=env)
+        self.assertNotEqual(r3.returncode, 0)
+        self.assertIn("lock del perfil", r3.stderr)
 
     def test_fallo_cierre_sin_restauracion_posible_lo_informa(self):
         # prev apunta a una generación inexistente y no queda ningún enlace
@@ -2073,6 +2082,7 @@ _FAKE_NIX_ROLLBACK_PATCHED = '''    if sub == "rollback":
             # (2)+(4) hook REAL con el flag y con el lock aún sujeto.
             env = dict(os.environ)
             env["TERMUX_NIX_PROFILE_LOCKED"] = "1"
+            env["TERMUX_NIX_PROFILE_LOCKED_PATH"] = str(default_profile)
             env.pop("TERMUX_NIX_NO_ACTIVATE", None)
             hook = Path(os.environ.get("PREFIX", "/data/data/com.termux/files/usr")) / "nix/bin/termux-nix-profile-hook"
             if hook.is_file():
@@ -2261,6 +2271,7 @@ class PatchedRollbackLockContractTests(ModernBase):
         (self.state / "activation.current").write_text(str(self.gen1) + "\n")
         env = dict(self.env)
         env["TERMUX_NIX_PROFILE_LOCKED"] = "1"
+        env["TERMUX_NIX_PROFILE_LOCKED_PATH"] = str(self.profile)
         r = self._run_timeout(
             ["bash", str(HOOK), str(self.profile), "rollback"],
             timeout=25, env=env)
