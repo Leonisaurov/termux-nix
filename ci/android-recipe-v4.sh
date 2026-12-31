@@ -414,7 +414,27 @@ try:
             hidden_note = "renamed"
         except OSError as exc:
             hidden_note = f"not-hidden:{exc.__class__.__name__}"
-    for name in sorted(expected["packages"]):
+    # Borrar en orden inverso a las dependencias (primero quien referencia,
+    # después las dependencias): Nix no permite borrar un output mientras
+    # otro output vigente lo referencia en su base de datos.
+    names = sorted(expected["packages"])
+    deps = {}
+    for n in names:
+        raw = (packages[n].get("nixInputDepends")
+               if packages[n].get("nixInputDepends") is not None
+               else packages[n].get("depends")) or []
+        deps[n] = [d for d in raw if d in expected["packages"]]
+    remaining = set(names)
+    delete_order = []
+    while remaining:
+        ready = [n for n in sorted(remaining)
+                 if not any(n in deps[o] for o in remaining if o != n)]
+        if not ready:
+            ready = sorted(remaining)
+        for n in ready:
+            delete_order.append(n)
+            remaining.discard(n)
+    for name in delete_order:
         out = expected["packages"][name]["outPath"]
         dele = run([nix_store, "--delete", "--ignore-liveness", out])
         if dele.returncode != 0:
