@@ -791,14 +791,10 @@ def reconstruct(packages: dict, system: str,
             out_env=out_path, input_drvs=published_inputs, input_srcs=[deb],
             args=args, builder=builder, path_env=path_env,
             extra_env=extra_env)
-        if is_v4:
-            refs = sorted(set(re.findall(
-                r'/data/data/com\.termux/files/usr/nix/store/'
-                r'[0-9a-df-np-sv-z]{32}-[A-Za-z0-9+._?=-]+',
-                full_published)))
-        else:
-            refs = sorted({deb} | {di["published_drv_path"]
-                                   for _d, di in deps})
+        # Referencias del .drv en Nix 2.36 (Derivation::infoForDerivation):
+        # inputDrvs + inputSrcs, nunca builder/PATH outputs. Para v1-v3 solo
+        # había deps; v4 añade los .drv del toolchain como inputDrvs.
+        refs = sorted({deb} | {path for path, _outs in published_inputs})
         typ = "text" + "".join(":" + r for r in refs)
         published_drv_path = make_store_path(
             typ, "sha256:" + sha256_hex(full_published.encode()),
