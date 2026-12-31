@@ -10,6 +10,11 @@ name: baseline-regressions
 #                      enforcing real, solo tras pasar los tests ligeros.
 on:
   workflow_dispatch:
+    inputs:
+      nix_build_run_id:
+        description: 'Run ID de build.yml con los .deb reconstruidos de Nix 2.36.0 (revisión 5)'
+        required: false
+        default: ''
   push:
     branches:
       - feat/recipe-v4-immutable-builders
@@ -21,12 +26,15 @@ on:
       - 'scripts/termux-nix-bootstrap'
       - 'packages/nix/0008-termux-profile-hook.patch'
       - 'ci/baseline-*.sh'
+      - 'ci/install-test-nix.sh'
+      - 'ci/extract-nix-deb-payload.py'
       - 'ci/patch-test-bootstrap-payload.py'
       - 'tests/test_profile_lock_contract.py'
       - '.github/workflows/baseline-regressions.yml'
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: baseline-regressions-${{ github.ref }}-${{ github.event_name }}
@@ -232,6 +240,48 @@ jobs:
           bash proot-termux/termux-runtime/build.sh
           TMPDIR="$RUNNER_TEMP" bash proot-termux/proot/scripts/build-native.sh --skip-package
 
+      - name: Resolver run de build del Nix reconstruido
+        id: nixdeb
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_RUN_ID: ${{ inputs.nix_build_run_id }}
+        run: |
+          set -euo pipefail
+          run_id="$INPUT_RUN_ID"
+          if [ -z "$run_id" ]; then
+            run_id=$(gh run list --repo "$GITHUB_REPOSITORY" \
+              --workflow build.yml --commit "$GITHUB_SHA" --status success \
+              --limit 1 --json databaseId \
+              --jq '.[0].databaseId // empty')
+          fi
+          [ -n "$run_id" ] || {
+            echo "::error::falta nix_build_run_id y no hay build.yml success para $GITHUB_SHA" >&2
+            exit 1
+          }
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+
+      - name: Descargar .deb reconstruido de Nix (x86_64)
+        uses: actions/download-artifact@v4
+        with:
+          name: debs-x86_64
+          path: nix-deb-x86_64
+          run-id: ${{ steps.nixdeb.outputs.run_id }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+
+      - name: Extraer payload de Nix reconstruido (x86_64)
+        run: |
+          set -euo pipefail
+          deb=$(find nix-deb-x86_64 -name 'nix_*.deb' | head -1)
+          test -n "$deb"
+          echo "Nix deb: $deb"
+          sha256sum "$deb"
+          python3 termux-nix/ci/extract-nix-deb-payload.py \
+            --deb "$deb" \
+            --out-tar "$RUNNER_TEMP/nix-payload-x86_64.tar.gz" \
+            --json-out "$RUNNER_TEMP/nix-payload-x86_64.json" \
+            --expected-marker 'termux-nix-build m13 revision 5 patch0008-lock-fd'
+
       - name: Provision rootfs, prepared termux-nix env and fixed tools
         run: |
           set -euo pipefail
@@ -261,6 +311,11 @@ jobs:
           fi
           python3 termux-nix/ci/patch-test-bootstrap-payload.py \
             --rootfs "$rootfs" --repo "$GITHUB_WORKSPACE/termux-nix"
+          cp "$RUNNER_TEMP/nix-payload-x86_64.tar.gz" \
+            "$rootfs/data/com.termux/files/home/rv4-nix-payload.tar.gz"
+          cp termux-nix/ci/install-test-nix.sh \
+            "$rootfs/data/com.termux/files/home/install-test-nix.sh"
+          chmod 755 "$rootfs/data/com.termux/files/home/install-test-nix.sh"
           ft="$rootfs/data/com.termux/files/home/rv4-fixed-tools"
           mkdir -p "$ft"
           for f in termux-nix termux-nix-activate termux-nix-profile-hook \
@@ -322,6 +377,7 @@ jobs:
           path: |
             ${{ runner.temp }}/baseline-runtime-${{ matrix.name }}.log
             ${{ runner.temp }}/baseline-evidence-${{ matrix.name }}/**
+            ${{ runner.temp }}/nix-payload-x86_64.json
           if-no-files-found: warn
           retention-days: 14
 
@@ -415,6 +471,48 @@ jobs:
             -sigfile "$cache/bootstrap-aarch64.tar.gz.json.sig" >/dev/null
           grep -q "\"sha256\": \"$sha\"" "$cache/bootstrap-aarch64.tar.gz.json"
 
+      - name: Resolver run de build del Nix reconstruido (aarch64)
+        id: nixdeb
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_RUN_ID: ${{ inputs.nix_build_run_id }}
+        run: |
+          set -euo pipefail
+          run_id="$INPUT_RUN_ID"
+          if [ -z "$run_id" ]; then
+            run_id=$(gh run list --repo "$GITHUB_REPOSITORY" \
+              --workflow build.yml --commit "$GITHUB_SHA" --status success \
+              --limit 1 --json databaseId \
+              --jq '.[0].databaseId // empty')
+          fi
+          [ -n "$run_id" ] || {
+            echo "::error::falta nix_build_run_id y no hay build.yml success para $GITHUB_SHA" >&2
+            exit 1
+          }
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+
+      - name: Descargar .deb reconstruido de Nix (aarch64)
+        uses: actions/download-artifact@v4
+        with:
+          name: debs-aarch64
+          path: nix-deb-aarch64
+          run-id: ${{ steps.nixdeb.outputs.run_id }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+
+      - name: Extraer payload de Nix reconstruido (aarch64)
+        run: |
+          set -euo pipefail
+          deb=$(find nix-deb-aarch64 -name 'nix_*.deb' | head -1)
+          test -n "$deb"
+          echo "Nix deb: $deb"
+          sha256sum "$deb"
+          python3 termux-nix/ci/extract-nix-deb-payload.py \
+            --deb "$deb" \
+            --out-tar "$RUNNER_TEMP/nix-payload-aarch64.tar.gz" \
+            --json-out "$RUNNER_TEMP/nix-payload-aarch64.json" \
+            --expected-marker 'termux-nix-build m13 revision 5 patch0008-lock-fd'
+
       - name: Prepare aarch64 termux-nix rootfs
         run: |
           set -euo pipefail
@@ -427,6 +525,11 @@ jobs:
             --termux-nix-repo "$GITHUB_WORKSPACE/termux-nix"
           python3 termux-nix/ci/patch-test-bootstrap-payload.py \
             --rootfs "$rootfs" --repo "$GITHUB_WORKSPACE/termux-nix"
+          cp "$RUNNER_TEMP/nix-payload-aarch64.tar.gz" \
+            "$rootfs/data/com.termux/files/home/rv4-nix-payload.tar.gz"
+          cp termux-nix/ci/install-test-nix.sh \
+            "$rootfs/data/com.termux/files/home/install-test-nix.sh"
+          chmod 755 "$rootfs/data/com.termux/files/home/install-test-nix.sh"
 
       - name: Build labeled aarch64 ext4 rootfs image with fixed tools
         env:
@@ -501,6 +604,7 @@ jobs:
             ${{ runner.temp }}/baseline-microvm.log
             ${{ runner.temp }}/baseline-microvm.err
             ${{ runner.temp }}/baseline-microvm-exec.json
+            ${{ runner.temp }}/nix-payload-aarch64.json
             baseline-microvm-summary.json
           if-no-files-found: warn
           retention-days: 14

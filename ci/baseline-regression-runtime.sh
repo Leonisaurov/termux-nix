@@ -89,12 +89,48 @@ echo "== baseline regressions runtime: uid=$(id -u) arch=$(uname -m) prefix=$PRE
 install_fixed_tools || { echo "no se pudieron instalar herramientas fijadas" >&2; exit 1; }
 
 profile_lock="$PREFIX/nix/var/nix/profiles/default.lock"
+PROFILE="$PREFIX/nix/var/nix/profiles/default"
+EXT_LOCK="$(dirname "$PREFIX")/.$(basename "$PREFIX").bootstrap.lock"
 alt="$HOME/rv4-alt-profile"
 native="$HOME/rv4-native-profile"
 conc="$HOME/rv4-conc-profile"
 
+# Instalar el Nix reconstruido de la rama (revisión 5, parche 0008 corregido)
+# antes de cualquier prueba; nunca el binario antiguo del bootstrap público.
+if [ -f "$HOME/install-test-nix.sh" ] && [ -f "$HOME/rv4-nix-payload.tar.gz" ]; then
+    if timeout -k 10 300 bash "$HOME/install-test-nix.sh" \
+            > "$LOGS/install_test_nix.log" 2>&1; then
+        ok "install_test_nix"
+        record install_test_nix 0 "rebuilt nix installed"
+    else
+        bad "install_test_nix"
+        record install_test_nix 1 "ver $LOGS/install_test_nix.log"
+    fi
+    cat "$LOGS/install_test_nix.log"
+    if [ -f "$HOME/rv4-nix-identity.json" ]; then
+        cp "$HOME/rv4-nix-identity.json" "$EVID/nix-identity.json"
+    fi
+else
+    bad "install_test_nix (payload ausente)"
+    record install_test_nix 1 "payload ausente"
+fi
+
 run_cmd nix_version 60 nix --version
 check_fail_zero nix_version_236 "$LOGS/nix_version.log" '^nix \(Nix\) 2\.36\.0$'
+rebuilt_bin=$(readlink -f "$PREFIX/bin/nix" 2>/dev/null || true)
+rebuilt_root=${rebuilt_bin%/bin/nix}
+rebuilt_marker=$(cat "$rebuilt_root/share/nix/termux-build-marker.txt" 2>/dev/null || true)
+if [ -n "$rebuilt_bin" ] && [ -x "$rebuilt_bin" ] \
+        && [ "$rebuilt_marker" = "termux-nix-build m13 revision 5 patch0008-lock-fd" ] \
+        && grep -aq 'TERMUX_NIX_PROFILE_LOCKED_FD' "$rebuilt_bin" \
+        && grep -aq 'TERMUX_NIX_BOOTSTRAP_LOCKED_FD' "$rebuilt_bin" \
+        && [ "$(readlink -f "$PROFILE/bin/nix" 2>/dev/null || true)" = "$rebuilt_bin" ]; then
+    ok "nix_rebuilt_binary_identity"
+    record nix_rebuilt_binary_identity 0 "marker=$rebuilt_marker bin=$rebuilt_bin"
+else
+    bad "nix_rebuilt_binary_identity (bin=$rebuilt_bin marker=$rebuilt_marker)"
+    record nix_rebuilt_binary_identity 1 "bin=$rebuilt_bin marker=$rebuilt_marker"
+fi
 
 # ---------------------------------------------------------------------------
 # 1. Lock contaminado con PID: pkg debe truncarlo con flock y Nix nativo
@@ -159,6 +195,215 @@ fi
 check_lock_empty conc_lock_after_concurrent "$conc.lock"
 
 # ---------------------------------------------------------------------------
+# 2b. Interop sobre el MISMO perfil default activado:
+#     pkg -> nix profile (remove) -> pkg -> nix profile rollback -> pkg.
+#     Verifica desactivación/activación real del hook y que el binario
+#     reconstruido (revisión 5) siga siendo el usado en cada mutación.
+# ---------------------------------------------------------------------------
+profile_target() { readlink -f "$PROFILE" 2>/dev/null || true; }
+profile_gens() { ls "$PROFILE"-*-link 2>/dev/null | sort | tr '\n' ' '; }
+profile_nix_is_rebuilt() {
+    local bin
+    bin=$(readlink -f "$PROFILE/bin/nix" 2>/dev/null || true)
+    [ -n "$bin" ] && [ "$bin" = "$rebuilt_bin" ]
+}
+
+run_cmd native_default_remove_hello 900 \
+    nix profile remove --profile "$PROFILE" hello
+if [ ! -e "$PREFIX/bin/hello" ] && [ ! -L "$PREFIX/bin/hello" ] \
+        && profile_nix_is_rebuilt; then
+    ok "native_default_remove_deactivated"
+    record native_default_remove_deactivated 0 "hello ausente; nix revisión 5"
+else
+    bad "native_default_remove_deactivated"
+    record native_default_remove_deactivated 1 "hello o nix inesperado"
+fi
+check_lock_empty lock_empty_after_native_default_remove "$profile_lock"
+run_cmd pkg_install_hello_after_native 900 pkg install hello
+run_cmd hello_after_pkg_followup 60 "$PREFIX/bin/hello"
+if profile_nix_is_rebuilt; then
+    ok "profile_nix_rebuilt_after_pkg_followup"
+    record profile_nix_rebuilt_after_pkg_followup 0 "$rebuilt_bin"
+else
+    bad "profile_nix_rebuilt_after_pkg_followup"
+    record profile_nix_rebuilt_after_pkg_followup 1 "ver log"
+fi
+check_lock_empty lock_empty_after_pkg_followup "$profile_lock"
+run_cmd native_default_rollback 900 \
+    nix profile rollback --profile "$PROFILE"
+if [ ! -e "$PREFIX/bin/hello" ] && [ ! -L "$PREFIX/bin/hello" ] \
+        && profile_nix_is_rebuilt; then
+    ok "native_default_rollback_deactivated"
+    record native_default_rollback_deactivated 0 "hello ausente; nix revisión 5"
+else
+    bad "native_default_rollback_deactivated"
+    record native_default_rollback_deactivated 1 "hello o nix inesperado"
+fi
+check_lock_empty lock_empty_after_native_default_rollback "$profile_lock"
+run_cmd pkg_install_hello_after_native_rollback 900 pkg install hello
+run_cmd hello_after_native_rollback 60 "$PREFIX/bin/hello"
+
+# ---------------------------------------------------------------------------
+# 2c. Orden real EXT_LOCK -> perfil y posesión heredada verificada.
+# ---------------------------------------------------------------------------
+# Un bucket de EXT_LOCK retenido por otro proceso impide cualquier mutación
+# nativa (perfil y generaciones intactos) hasta liberarlo.
+ext_ready=$HOME/rv4-ext-hold.ready
+ext_release=$HOME/rv4-ext-hold.release
+rm -f "$ext_ready" "$ext_release"
+mkdir -p "$(dirname "$EXT_LOCK")"
+( exec 6>>"$EXT_LOCK"; flock 6; : > "$ext_ready"
+  while [ ! -f "$ext_release" ]; do sleep 0.1 6>&-; done ) &
+ext_holder=$!
+for _i in $(seq 1 100); do [ -f "$ext_ready" ] && break; sleep 0.1; done
+ext_profile_before=$(profile_target)
+ext_gens_before=$(profile_gens)
+ext_rcfile=$HOME/rv4-ext-native.rc
+rm -f "$ext_rcfile"
+install_fixed_tools
+( timeout -k 10 300 nix profile remove --profile "$PROFILE" hello \
+    > "$LOGS/native_blocked_by_ext_lock.log" 2>&1; echo $? > "$ext_rcfile" ) &
+ext_nixpid=$!
+sleep 3
+ext_alive=0
+kill -0 "$ext_nixpid" 2>/dev/null && ext_alive=1
+ext_profile_during=$(profile_target)
+ext_gens_during=$(profile_gens)
+: > "$ext_release"
+wait "$ext_holder" 2>/dev/null || true
+wait "$ext_nixpid" 2>/dev/null || true
+ext_rc=$(cat "$ext_rcfile" 2>/dev/null || echo 99)
+if [ "$ext_alive" = 1 ] \
+        && [ "$ext_profile_during" = "$ext_profile_before" ] \
+        && [ "$ext_gens_during" = "$ext_gens_before" ] \
+        && [ "$ext_rc" = 0 ] \
+        && [ ! -e "$PREFIX/bin/hello" ] \
+        && [ ! -L "$PREFIX/bin/hello" ]; then
+    ok "native_waits_for_external_bootstrap_lock_before_mutation"
+    record native_waits_for_external_bootstrap_lock_before_mutation 0 \
+        "blocked=1 rc=0 profile_unchanged=1"
+else
+    bad "native_waits_for_external_bootstrap_lock_before_mutation (alive=$ext_alive rc=$ext_rc)"
+    record native_waits_for_external_bootstrap_lock_before_mutation 1 \
+        "alive=$ext_alive rc=$ext_rc before=$ext_profile_before during=$ext_profile_during"
+fi
+check_lock_empty lock_empty_after_ext_order "$profile_lock"
+run_cmd pkg_install_hello_after_ext_order 900 pkg install hello
+
+# Reteniendo <profile>.lock, una mutación nativa adquiere primero EXT_LOCK y
+# espera sin tocar el perfil.
+prof_ready=$HOME/rv4-prof-hold.ready
+prof_release=$HOME/rv4-prof-hold.release
+rm -f "$prof_ready" "$prof_release"
+( exec 6>>"$profile_lock"; flock 6; : > "$prof_ready"
+  while [ ! -f "$prof_release" ]; do sleep 0.1 6>&-; done ) &
+prof_holder=$!
+for _i in $(seq 1 100); do [ -f "$prof_ready" ] && break; sleep 0.1; done
+prof_profile_before=$(profile_target)
+prof_gens_before=$(profile_gens)
+prof_rcfile=$HOME/rv4-prof-native.rc
+rm -f "$prof_rcfile"
+install_fixed_tools
+( timeout -k 10 300 nix profile remove --profile "$PROFILE" hello \
+    > "$LOGS/native_blocked_by_profile_lock.log" 2>&1; echo $? > "$prof_rcfile" ) &
+prof_nixpid=$!
+sleep 3
+prof_alive=0
+kill -0 "$prof_nixpid" 2>/dev/null && prof_alive=1
+prof_profile_during=$(profile_target)
+prof_gens_during=$(profile_gens)
+if ! flock -n "$EXT_LOCK" -c true 2>/dev/null; then
+    ext_held_by_native=1
+else
+    ext_held_by_native=0
+fi
+: > "$prof_release"
+wait "$prof_holder" 2>/dev/null || true
+wait "$prof_nixpid" 2>/dev/null || true
+prof_rc=$(cat "$prof_rcfile" 2>/dev/null || echo 99)
+if [ "$prof_alive" = 1 ] \
+        && [ "$ext_held_by_native" = 1 ] \
+        && [ "$prof_profile_during" = "$prof_profile_before" ] \
+        && [ "$prof_gens_during" = "$prof_gens_before" ] \
+        && [ "$prof_rc" = 0 ] \
+        && [ ! -e "$PREFIX/bin/hello" ]; then
+    ok "native_takes_ext_lock_before_profile_lock"
+    record native_takes_ext_lock_before_profile_lock 0 \
+        "blocked=1 ext_held=1 profile_unchanged=1 rc=0"
+else
+    bad "native_takes_ext_lock_before_profile_lock (alive=$prof_alive ext_held=$ext_held_by_native rc=$prof_rc)"
+    record native_takes_ext_lock_before_profile_lock 1 \
+        "alive=$prof_alive ext_held=$ext_held_by_native rc=$prof_rc"
+fi
+check_lock_empty lock_empty_after_profile_order "$profile_lock"
+run_cmd pkg_install_hello_after_profile_order 900 pkg install hello
+
+# Flags/path heredados SIN descriptor válido no autorizan omitir el lock.
+prof2_ready=$HOME/rv4-prof2-hold.ready
+prof2_release=$HOME/rv4-prof2-hold.release
+rm -f "$prof2_ready" "$prof2_release"
+( exec 6>>"$profile_lock"; flock 6; : > "$prof2_ready"
+  while [ ! -f "$prof2_release" ]; do sleep 0.1 6>&-; done ) &
+prof2_holder=$!
+for _i in $(seq 1 100); do [ -f "$prof2_ready" ] && break; sleep 0.1; done
+prof2_before=$(profile_target)
+install_fixed_tools
+timeout -k 10 60 env TERMUX_NIX_PROFILE_LOCKED=1 \
+    TERMUX_NIX_PROFILE_LOCKED_PATH="$PROFILE" \
+    nix profile remove --profile "$PROFILE" hello \
+    > "$LOGS/native_flag_without_fd.log" 2>&1
+nofd_rc=$?
+timeout -k 10 60 env TERMUX_NIX_PROFILE_LOCKED=1 \
+    TERMUX_NIX_PROFILE_LOCKED_PATH="$PROFILE" \
+    TERMUX_NIX_PROFILE_LOCKED_FD=99 \
+    nix profile remove --profile "$PROFILE" hello \
+    > "$LOGS/native_bad_fd.log" 2>&1
+badfd_rc=$?
+prof2_during=$(profile_target)
+: > "$prof2_release"
+wait "$prof2_holder" 2>/dev/null || true
+if [ "$nofd_rc" != 0 ] && [ "$badfd_rc" != 0 ] \
+        && [ "$prof2_during" = "$prof2_before" ] \
+        && grep -q 'TERMUX_NIX_PROFILE_LOCKED_FD' "$LOGS/native_flag_without_fd.log" \
+        && grep -q 'lock del perfil heredado inválido' "$LOGS/native_bad_fd.log" \
+        && [ -e "$PREFIX/bin/hello" ]; then
+    ok "native_rejects_unverified_inherited_flags"
+    record native_rejects_unverified_inherited_flags 0 \
+        "nofd_rc=$nofd_rc badfd_rc=$badfd_rc profile_unchanged=1"
+else
+    bad "native_rejects_unverified_inherited_flags (nofd_rc=$nofd_rc badfd_rc=$badfd_rc)"
+    record native_rejects_unverified_inherited_flags 1 \
+        "nofd_rc=$nofd_rc badfd_rc=$badfd_rc"
+fi
+check_lock_empty lock_empty_after_invalid_inherited "$profile_lock"
+
+# Un descriptor heredado que sí sujeta el flock real sí permite continuar y
+# además atraviesa hook y Nix anidado sin autointerbloqueo.
+inherited_rcfile=$HOME/rv4-inherited-fd.rc
+rm -f "$inherited_rcfile"
+install_fixed_tools
+( exec 8>>"$profile_lock"; flock 8
+  env TERMUX_NIX_PROFILE_LOCKED=1 \
+      TERMUX_NIX_PROFILE_LOCKED_PATH="$PROFILE" \
+      TERMUX_NIX_PROFILE_LOCKED_FD=8 \
+      timeout -k 10 300 nix profile remove --profile "$PROFILE" hello \
+      > "$LOGS/native_inherited_profile_fd.log" 2>&1
+  echo $? > "$inherited_rcfile" )
+inherited_rc=$(cat "$inherited_rcfile" 2>/dev/null || echo 99)
+if [ "$inherited_rc" = 0 ] \
+        && [ ! -e "$PREFIX/bin/hello" ] \
+        && [ ! -L "$PREFIX/bin/hello" ] \
+        && profile_nix_is_rebuilt; then
+    ok "native_accepts_verified_inherited_profile_fd"
+    record native_accepts_verified_inherited_profile_fd 0 "rc=0 hello ausente"
+else
+    bad "native_accepts_verified_inherited_profile_fd (rc=$inherited_rc)"
+    record native_accepts_verified_inherited_profile_fd 1 "rc=$inherited_rc"
+fi
+check_lock_empty lock_empty_after_valid_inherited "$profile_lock"
+run_cmd pkg_install_hello_after_inherited 900 pkg install hello
+
+# ---------------------------------------------------------------------------
 # 3. Python: instalar python-yt-dlp con el motor corregido; módulo, CLI,
 #    extensión nativa, .pth, venv, aislamiento del store y rollback.
 # ---------------------------------------------------------------------------
@@ -169,6 +414,33 @@ run_cmd python_wrapper_cleans_env 120 python3 -c \
     'import os, sys; assert not os.environ.get("PYTHONHOME"), os.environ.get("PYTHONHOME"); assert not any("python-wrappers" in p for p in sys.path), sys.path'
 run_cmd python_isolated_env_clean 120 python3 -I -c \
     'import os, sys; assert "PYTHONHOME" not in os.environ; assert "PYTHONPATH" not in os.environ; assert not any("python-wrappers" in p for p in sys.path); print(sys.prefix)'
+run_cmd python_grouped_BS_isolated 120 python3 -BS -c \
+    'import os, sys; assert "PYTHONHOME" not in os.environ; assert "PYTHONPATH" not in os.environ; assert "/nix/store/" in sys.prefix; assert sys.prefix != "'"$PREFIX"'"; print(sys.prefix)'
+run_cmd python_option_arg_then_I_isolated 120 python3 -W ignore -I -c \
+    'import os; assert "PYTHONHOME" not in os.environ; assert "PYTHONPATH" not in os.environ; print("isolated-ok")'
+run_cmd python_option_arg_then_E_isolated 120 python3 -X dev -E -c \
+    'import os; assert "PYTHONHOME" not in os.environ; assert "PYTHONPATH" not in os.environ; print("isolated-ok")'
+run_cmd python_grouped_Wattach_S_isolated 120 python3 -Wignore -BS -c \
+    'import os; assert "PYTHONHOME" not in os.environ; assert "PYTHONPATH" not in os.environ; print("isolated-ok")'
+run_cmd python_option_arg_then_c_profile_compat 120 python3 -W ignore -c \
+    'import os, sys, yt_dlp; assert "PYTHONHOME" not in os.environ; assert sys.prefix == "/data/data/com.termux/files/usr"; print(yt_dlp.__file__)'
+run_cmd python_subprocess_isolated_no_inherit 180 python3 -c \
+    'import subprocess, sys
+code = "import os, sys; assert \"PYTHONHOME\" not in os.environ; assert \"PYTHONPATH\" not in os.environ; assert \"/nix/store/\" in sys.prefix; print(\"isolated-ok\")"
+for flags in (["-I"], ["-BS"], ["-W", "ignore", "-I"]):
+    r = subprocess.run([sys.executable, *flags, "-c", code], capture_output=True, text=True)
+    assert r.returncode == 0, (flags, r.stderr)
+    assert r.stdout.strip() == "isolated-ok", (flags, r.stdout)
+print("subprocess-isolated-ok")
+'
+run_cmd python_subprocess_shell_env_clean 120 python3 -c \
+    'import subprocess
+r = subprocess.run(["sh", "-c", "env"], capture_output=True, text=True)
+assert r.returncode == 0, r.stderr
+lines = r.stdout.splitlines()
+assert not any(l.startswith(("PYTHONHOME=", "PYTHONPATH=")) for l in lines), lines
+print("subprocess-env-clean")
+'
 run_cmd python_pip_show_ytdlp 120 python3 -m pip show yt-dlp
 
 pyver=$(install_fixed_tools >/dev/null 2>&1; \
@@ -221,6 +493,23 @@ run_cmd profile_has_yt_dlp 60 bash -c \
     'test -e "$1/yt_dlp/__init__.py"' _ "$site_dir"
 run_cmd store_has_yt_dlp 60 bash -c \
     'find "$1/nix/store" -path "*-python-yt-dlp-*/lib/python*/site-packages/yt_dlp/__init__.py" | grep -q .' _ "$PREFIX"
+
+# Distinción explícita: compatibilidad del perfil activo (arriba) frente a
+# ejecución autónoma `nix run`, que usa el intérprete inmutable del store.
+run_cmd nix_run_python_standalone 300 nix run termux#python -- -c \
+    'import os, sys; print(sys.prefix); assert "/nix/store/" in sys.prefix; assert sys.prefix != "/data/data/com.termux/files/usr"; assert "PYTHONHOME" not in os.environ; assert "PYTHONPATH" not in os.environ'
+timeout -k 10 300 nix run termux#python -- -c 'import yt_dlp' \
+    > "$LOGS/nix_run_python_ytdlp.log" 2>&1
+nix_run_ytdlp_rc=$?
+if [ "$nix_run_ytdlp_rc" != 0 ] \
+        && grep -q 'No module named' "$LOGS/nix_run_python_ytdlp.log"; then
+    ok "nix_run_python_isolated_from_profile"
+    record nix_run_python_isolated_from_profile 0 \
+        "rc=$nix_run_ytdlp_rc No module named"
+else
+    bad "nix_run_python_isolated_from_profile (rc=$nix_run_ytdlp_rc)"
+    record nix_run_python_isolated_from_profile 1 "rc=$nix_run_ytdlp_rc"
+fi
 
 # Dos operaciones pkg concurrentes sobre el perfil default con paquetes que
 # no están en el bootstrap: python-ensurepip-wheels (necesario para venv/pip)
@@ -475,6 +764,8 @@ doc = {
     "results": rows,
     "python_info": json.load(open(os.path.join(evid, "logs/python_info.json")))
     if os.path.isfile(os.path.join(evid, "logs/python_info.json")) else {},
+    "nix_identity": json.load(open(os.path.join(evid, "nix-identity.json")))
+    if os.path.isfile(os.path.join(evid, "nix-identity.json")) else {},
     "fixed_tools": sorted(os.listdir(os.path.join(
         os.environ.get("HOME", "/data/data/com.termux/files/home"),
         "rv4-fixed-tools")))
