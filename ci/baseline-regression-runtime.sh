@@ -269,7 +269,10 @@ run_cmd venv_isolated_from_profile 120 bash -c \
 # módulos mutables del perfil (semántica Nix aislada).
 wrapper_real=$(install_fixed_tools >/dev/null 2>&1; \
     readlink -f "$PREFIX/bin/python3" 2>/dev/null || true)
-store_py=$(sed -n 's/^exec "\([^"]*\)" "\$@"$/\1/p' "$wrapper_real" 2>/dev/null | head -1)
+store_py=$(sed -n 's/^exec -a "\$0" "\([^"]*\)" "\$@"$/\1/p' "$wrapper_real" 2>/dev/null | head -1)
+if [ -z "$store_py" ]; then
+    store_py=$(sed -n 's/^exec "\([^"]*\)" "\$@"$/\1/p' "$wrapper_real" 2>/dev/null | head -1)
+fi
 echo "store_py=$store_py"
 if [ -n "$store_py" ] && [ -x "$store_py" ]; then
     timeout -k 10 120 "$store_py" -c \
