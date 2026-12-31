@@ -25,11 +25,24 @@ NIX_ARCH=${RV4_NIX_ARCH:-$(uname -m)}
 die() { printf 'install-test-nix: FAIL: %s\n' "$*" >&2; exit 1; }
 
 [ -f "$PAYLOAD_TAR" ] || die "falta payload $PAYLOAD_TAR"
+canon_prefix=$(readlink -f "$PREFIX" 2>/dev/null || printf '%s\n' "$PREFIX")
 old_bin=$(readlink -f "$PREFIX/bin/nix" 2>/dev/null || true)
 [ -n "$old_bin" ] && [ -x "$old_bin" ] \
     || die "no se encontró el nix del bootstrap en $PREFIX/bin/nix"
-old_store=${old_bin%/bin/nix}
-nix_store_bin="$old_store/bin/nix-store"
+old_store_canon=${old_bin%/bin/nix}
+old_store=''
+raw_old=$(readlink "$PREFIX/bin/nix" 2>/dev/null || true)
+case "$raw_old" in
+    */bin/nix) old_store=${raw_old%/bin/nix} ;;
+esac
+if [ -z "$old_store" ]; then
+    case "$old_store_canon" in
+        "$canon_prefix"/*)
+            old_store="$PREFIX/${old_store_canon#"$canon_prefix"/}" ;;
+        *) old_store=$old_store_canon ;;
+    esac
+fi
+nix_store_bin="$old_store_canon/bin/nix-store"
 [ -x "$nix_store_bin" ] || die "falta $nix_store_bin"
 
 work=$(mktemp -d "$HOME/rv4-nix-install.XXXXXX")
@@ -49,16 +62,29 @@ new_store=$("$nix_store_bin" --add-fixed --recursive sha256 "$payload") \
 [ -x "$new_store/bin/nix" ] || die "store nuevo sin bin/nix: $new_store"
 [ "$new_store" != "$old_store" ] \
     || die "el store path reconstruido coincide con el antiguo: $old_store"
+new_store_canon=$(readlink -f "$new_store/bin/nix" 2>/dev/null || true)
+new_store_canon=${new_store_canon%/bin/nix}
+[ -n "$new_store_canon" ] || new_store_canon=$new_store
 
 # Reapunta symlinks del prefijo, del perfil y de los manifiestos de generación
 # al store path reconstruido. Modifica solo el rootfs efímero de la prueba.
-python3 - "$PREFIX" "$old_store" "$new_store" <<'PY'
+# Se manejan las dos formas del prefijo (lógica /data/data/... y canónica
+# /data/...): Nix emite la lógica pero readlink -f resuelve el symlink.
+python3 - "$PREFIX" "$old_store" "$old_store_canon" \
+    "$new_store" "$new_store_canon" <<'PY'
 import json
 import os
+import re
 import stat
 import sys
 
-prefix, old, new = sys.argv[1:4]
+prefix, old_logical, old_canon, new_logical, new_canon = sys.argv[1:6]
+mapping = {}
+for old, new in ((old_logical, new_logical),
+                  (old_canon, new_canon)):
+    if old and old != "/" and old not in mapping:
+        mapping[old] = new
+pairs = sorted(mapping.items(), key=lambda kv: len(kv[0]), reverse=True)
 store = os.path.join(prefix, "nix", "store")
 roots = [
     os.path.join(prefix, "bin"),
@@ -70,6 +96,12 @@ if os.path.isdir(store):
     for entry in os.listdir(store):
         if entry.endswith("-user-environment"):
             roots.append(os.path.join(store, entry))
+
+def rewrite_target(target):
+    for old, new in pairs:
+        if target == old or target.startswith(old + "/"):
+            return new + target[len(old):]
+    return None
 
 changed_links = 0
 for root in roots:
@@ -84,28 +116,33 @@ for root in roots:
                 target = os.readlink(p)
             except OSError:
                 continue
-            if target == old or target.startswith(old + "/"):
-                new_target = new + target[len(old):]
-                tmp = p + ".rv4tmp." + str(os.getpid())
+            new_target = rewrite_target(target)
+            if new_target is None:
+                continue
+            tmp = p + ".rv4tmp." + str(os.getpid())
+            if os.path.lexists(tmp):
+                os.unlink(tmp)
+            try:
+                os.symlink(new_target, tmp)
+                os.replace(tmp, p)
+            except OSError:
+                try:
+                    os.chmod(dp, os.stat(dp).st_mode | stat.S_IWUSR)
+                except OSError:
+                    pass
                 if os.path.lexists(tmp):
                     os.unlink(tmp)
-                try:
-                    os.symlink(new_target, tmp)
-                    os.replace(tmp, p)
-                except OSError:
-                    try:
-                        os.chmod(dp, os.stat(dp).st_mode | stat.S_IWUSR)
-                    except OSError:
-                        pass
-                    if os.path.lexists(tmp):
-                        os.unlink(tmp)
-                    os.symlink(new_target, tmp)
-                    os.replace(tmp, p)
-                changed_links += 1
+                os.symlink(new_target, tmp)
+                os.replace(tmp, p)
+            changed_links += 1
 
 changed_files = 0
-old_b = old.encode()
-new_b = new.encode()
+old_alts = "|".join(re.escape(old) for old, _new in pairs)
+pattern = re.compile(r"(?:" + old_alts + r")(?=/|[\"'\s]|$)")
+
+def rewrite_text(text):
+    return pattern.sub(lambda m: mapping[m.group(0)], text)
+
 if os.path.isdir(store):
     for entry in os.listdir(store):
         p = os.path.join(store, entry)
@@ -119,22 +156,23 @@ if os.path.isdir(store):
                     candidates.append(q)
         for q in candidates:
             try:
-                data = open(q, "rb").read()
-            except OSError:
+                text = open(q, "r", encoding="utf-8").read()
+            except (OSError, UnicodeDecodeError):
                 continue
-            if old_b not in data:
+            new_text = rewrite_text(text)
+            if new_text == text:
                 continue
             try:
                 os.chmod(q, stat.S_IRUSR | stat.S_IWUSR)
             except OSError:
                 pass
-            with open(q, "wb") as fh:
-                fh.write(data.replace(old_b, new_b))
+            with open(q, "w", encoding="utf-8") as fh:
+                fh.write(new_text)
             changed_files += 1
 
 print(json.dumps({
-    "old_store": old,
-    "new_store": new,
+    "old_store": old_logical,
+    "new_store": new_logical,
     "changed_links": changed_links,
     "changed_profile_manifests": changed_files,
 }, sort_keys=True))
@@ -142,10 +180,10 @@ PY
 
 new_bin=$(readlink -f "$PREFIX/bin/nix")
 case "$new_bin" in
-    "$new_store"/*) ;;
+    "$new_store"/*|"$new_store_canon"/*) ;;
     *) die "PREFIX/bin/nix sigue en $new_bin (esperado bajo $new_store)" ;;
 esac
-marker=$(cat "$new_store/share/nix/termux-build-marker.txt" 2>/dev/null || true)
+marker=$(cat "$new_store_canon/share/nix/termux-build-marker.txt" 2>/dev/null || true)
 [ "$marker" = "$EXPECTED_MARKER" ] \
     || die "marker inesperado: '$marker' (esperado '$EXPECTED_MARKER')"
 grep -aq 'TERMUX_NIX_PROFILE_LOCKED_FD' "$new_bin" \
