@@ -286,8 +286,14 @@ def hidden_toolchain_drvs(toolchain: dict) -> dict:
                     f"drvContent de {name!r} referencia un drv ausente del "
                     f"toolchain: {ref}")
             deps.append(ref)
+        facade_base = comp["facadeDrvPath"].rsplit("/", 1)[-1]
+        # builtins.toFile recibe el nombre de la derivación SIN el prefijo hash
+        # (hash32-drvName.drv -> drvName.drv); su path calculado coincide con
+        # facadeDrvPath.
+        drv_name = facade_base.split("-", 1)[1] if "-" in facade_base \
+            else facade_base
         table[comp["facadeDrvPath"]] = {
-            "name": comp["facadeDrvPath"].rsplit("/", 1)[-1],
+            "name": drv_name,
             "content": comp["drvContent"],
             "deps": deps,
         }
