@@ -381,7 +381,9 @@ def builder_script(pkg: dict, deb_path: str, dep_paths: list[str],
         sha256=str(pkg["sha256"]),
         deps=" ".join(dep_paths),
     )
-    return "\n".join(lines)
+    # Nix indented strings (''\n...\n'') conservan el salto final de línea:
+    # el script Python debe terminar igual para que el ATerm sea idéntico.
+    return "\n".join(lines) + "\n"
 
 
 def derivation_script_v4(pkg: dict, deb_path: str, dep_paths: list[str],
