@@ -222,6 +222,32 @@ run_cmd profile_has_yt_dlp 60 bash -c \
 run_cmd store_has_yt_dlp 60 bash -c \
     'find "$1/nix/store" -path "*-python-yt-dlp-*/lib/python*/site-packages/yt_dlp/__init__.py" | grep -q .' _ "$PREFIX"
 
+# Dos operaciones pkg concurrentes sobre el perfil default con paquetes que
+# no están en el bootstrap: python-ensurepip-wheels (necesario para venv/pip)
+# y python-msgpack (extensión nativa).
+install_fixed_tools
+( timeout -k 10 1200 pkg install python-ensurepip-wheels \
+    > "$LOGS/pkg_conc1.log" 2>&1; echo $? > "$LOGS/pkg_conc1.rc" ) &
+q1=$!
+( timeout -k 10 1200 pkg install python-msgpack \
+    > "$LOGS/pkg_conc2.log" 2>&1; echo $? > "$LOGS/pkg_conc2.rc" ) &
+q2=$!
+wait "$q1" "$q2"
+prc1=$(cat "$LOGS/pkg_conc1.rc" 2>/dev/null || echo 99)
+prc2=$(cat "$LOGS/pkg_conc2.rc" 2>/dev/null || echo 99)
+if [ "$prc1" = 0 ] && [ "$prc2" = 0 ] \
+        && timeout 120 python3 -c 'import msgpack; print(msgpack.__file__)' \
+            > "$LOGS/python_import_msgpack.log" 2>&1 \
+        && ls "$site_dir/ensurepip/_bundled"/*.whl \
+            > "$LOGS/ensurepip_wheels.log" 2>&1; then
+    ok "pkg_concurrent_same_profile"
+    record pkg_concurrent_same_profile 0 "rc1=$prc1 rc2=$prc2"
+else
+    bad "pkg_concurrent_same_profile (rc1=$prc1 rc2=$prc2)"
+    record pkg_concurrent_same_profile 1 "rc1=$prc1 rc2=$prc2"
+fi
+check_lock_empty lock_empty_after_concurrent_pkg "$profile_lock"
+
 # .pth en site-packages del perfil activo
 pth_dir="$site_dir/_rv4_pth_dir"
 mkdir -p "$pth_dir"
@@ -288,28 +314,6 @@ run_cmd native_add_after_python 300 \
 run_cmd pkg_upgrade_noop 600 pkg upgrade
 check_lock_empty lock_empty_after_repeated_ops "$profile_lock"
 
-# Dos operaciones pkg concurrentes sobre el perfil default.
-install_fixed_tools
-( timeout -k 10 900 pkg install bzip2 > "$LOGS/pkg_conc1.log" 2>&1; \
-    echo $? > "$LOGS/pkg_conc1.rc" ) &
-q1=$!
-( timeout -k 10 900 pkg install sed > "$LOGS/pkg_conc2.log" 2>&1; \
-    echo $? > "$LOGS/pkg_conc2.rc" ) &
-q2=$!
-wait "$q1" "$q2"
-prc1=$(cat "$LOGS/pkg_conc1.rc" 2>/dev/null || echo 99)
-prc2=$(cat "$LOGS/pkg_conc2.rc" 2>/dev/null || echo 99)
-if [ "$prc1" = 0 ] && [ "$prc2" = 0 ] \
-        && timeout 60 pkg list-installed 2>/dev/null | grep -Eq 'bzip2' \
-        && timeout 60 pkg list-installed 2>/dev/null | grep -Eq 'sed'; then
-    ok "pkg_concurrent_same_profile"
-    record pkg_concurrent_same_profile 0 "rc1=$prc1 rc2=$prc2"
-else
-    bad "pkg_concurrent_same_profile (rc1=$prc1 rc2=$prc2)"
-    record pkg_concurrent_same_profile 1 "rc1=$prc1 rc2=$prc2"
-fi
-check_lock_empty lock_empty_after_concurrent_pkg "$profile_lock"
-
 # Lock externo del bootstrap ocupado: pkg debe fallar cerrado sin mutar.
 install_fixed_tools
 ext_lock="$(dirname "$PREFIX")/.$(basename "$PREFIX").bootstrap.lock"
@@ -350,8 +354,10 @@ sim_run() { # body
         bash -c "source '$lock_lib'; $1"
 }
 
-# (a) lock vacío, concurrente, se libera al morir por SIGKILL
-sim_run 'lock_acquire; echo READY > "'"$sim_home/ready"'"; sleep 30' \
+# (a) lock vacío, concurrente, se libera al morir por SIGKILL.
+# `sleep` cierra los fds heredados para que solo el bash titular conserve el flock.
+env PREFIX="$sim_prefix" NIX_ROOT="$sim_prefix/nix" HOME="$HOME" \
+    bash -c "source '$lock_lib'; lock_acquire; echo READY > '$sim_home/ready'; sleep 30 7>&- 8>&- 9>&-" \
     > "$LOGS/sim_kill.out" 2> "$LOGS/sim_kill.err" &
 sim_pid=$!
 for _ in $(seq 1 100); do [ -f "$sim_home/ready" ] && break; sleep 0.1; done
