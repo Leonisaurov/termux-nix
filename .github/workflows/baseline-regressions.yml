@@ -243,6 +243,12 @@ jobs:
             --bootstrap "$HOME/.cache/termux-runtime/termux-nix/bootstrap-x86_64.tar.gz" \
             --out "$rootfs" --sha256 "$sha" \
             --termux-nix-repo "$GITHUB_WORKSPACE/termux-nix"
+          # fast Android profile: el launcher hace bind de su getprop sobre
+          # $PREFIX/bin/getprop y exige que el destino exista en el rootfs.
+          mkdir -p "$rootfs/data/com.termux/files/usr/bin"
+          [ -e "$rootfs/data/com.termux/files/usr/bin/getprop" ] \
+            || : > "$rootfs/data/com.termux/files/usr/bin/getprop"
+          chmod 755 "$rootfs/data/com.termux/files/usr/bin/getprop"
           ft="$rootfs/data/com.termux/files/home/rv4-fixed-tools"
           mkdir -p "$ft"
           for f in termux-nix termux-nix-activate termux-nix-profile-hook \
