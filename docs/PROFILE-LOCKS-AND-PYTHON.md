@@ -112,6 +112,35 @@ intercepta los intérpretes Python del perfil (`bin/python`, `bin/python3`,
 - No se usa `pip` para instalar módulos ausentes ni se inyecta un
   `PYTHONPATH` global en builds Nix aislados.
 
+### Evidencia CI (Termux Runtime Fast/PRoot)
+
+- Run `52954122748` (commit `3bd9084`, workflow `baseline-regressions`):
+  `Termux Runtime proot`, `fast` y `fast-selinux-sim` terminaron **success**
+  con **59/59** comprobaciones cada uno (`ok: true`), incluyendo:
+  `pkg_install_hello_contaminated` + `lock_recovered_message`,
+  `native_add_after_pkg`, `native_upgrade_all`, `native_remove`,
+  `native_rollback`, `native_concurrent_same_profile`,
+  `pkg_install_python_ytdlp`, `python_pip_profile`, `python_import_yt_dlp`,
+  `ytdlp_cli`, `python_compiled_extensions`, `python_pth_handling`,
+  `venv_create`, `venv_python_prefix`, `venv_pip`,
+  `venv_isolated_from_profile`, `store_python_isolated_from_profile`,
+  `pkg_remove_python_ytdlp`, `pkg_rollback_restores_python`,
+  `python_pip_after_rollback`, `pkg_concurrent_same_profile`,
+  `external_bootstrap_lock_fails_closed` y todos los `sim_lock_*`.
+- `python_info` idéntico en los tres backends:
+  `executable=/data/data/com.termux/files/usr/bin/python3`,
+  `prefix=/data/data/com.termux/files/usr`,
+  `base_prefix=/data/data/com.termux/files/usr`, con
+  `/data/data/com.termux/files/usr/lib/python3.14/site-packages` en
+  `sys.path`.
+- Reproducción baseline previa (run `52936420291`, bootstrap público
+  v0.4.2-m22): `reproduced: true`, `sys.prefix` en el store,
+  `python-msgpack` presente en output y perfil pero `import msgpack` con
+  `ModuleNotFoundError`; `pkg install python-yt-dlp` falló en el postinst de
+  `python-pip` con `ModuleNotFoundError: No module named 'pip'`.
+- Evidencia de MicroVM final (SELinux enforcing) en
+  `docs/evidence/recipe-v4-2026-12-31.md`.
+
 ### Interacción con el postinst de Python y directorios materializados
 
 - El postinst de `python` de Termux borra
