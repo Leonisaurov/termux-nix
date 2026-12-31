@@ -152,6 +152,9 @@ class RecipeV4ToolchainTests(unittest.TestCase):
         self.assertNotIn(f"{PREFIX}/bin/dpkg-deb", script)
         self.assertIn("for _rv4_tool in ", script)
         self.assertIn("herramienta fuera del store inmutable", script)
+        self.assertIn("_rv4_arch=$(uname -m)", script)
+        self.assertIn("  x86_64) ;;", script)
+        self.assertIn("ABI incompatible", script)
         self.assertIn("mv -t $out", script)
         self.assertIn("normalización determinista de symlinks", script)
         self.assertIn(
@@ -162,6 +165,7 @@ class RecipeV4ToolchainTests(unittest.TestCase):
         """Ejecutado con bash del host (no store) se niega, sin fallback."""
         pkg = {"pname": "alpha", "version": "1.0", "arch": "x86_64",
                "url": "u", "sha256": "aa", "recipe_version": 4,
+               "toolchainId": self.mx["toolchainId"],
                "toolchainDigest": self.mx["toolchainDigest"]}
         script = self.rv4.builder_script(pkg, "/x.deb", [], self.mx)
         with tempfile.TemporaryDirectory() as tmp:
@@ -176,9 +180,18 @@ class RecipeV4ToolchainTests(unittest.TestCase):
     def test_script_falla_si_falta_toolchain_digest_coincidente(self):
         pkg = {"pname": "alpha", "version": "1.0", "arch": "x86_64",
                "url": "u", "sha256": "aa", "recipe_version": 4,
+               "toolchainId": self.mx["toolchainId"],
                "toolchainDigest": "sha256:" + "1" * 64}
         with self.assertRaises(self.rv4.RecipeV4Error):
             self.rv4.builder_script(pkg, "/x.deb", [], self.mx)
+        no_id = dict(pkg)
+        no_id.pop("toolchainId")
+        with self.assertRaises(self.rv4.RecipeV4Error):
+            self.rv4.builder_script(no_id, "/x.deb", [], self.mx)
+        no_digest = dict(pkg)
+        no_digest.pop("toolchainDigest")
+        with self.assertRaises(self.rv4.RecipeV4Error):
+            self.rv4.builder_script(no_digest, "/x.deb", [], self.mx)
 
     def test_manifiesto_nix_declara_builder_inmutable_no_mutable(self):
         nix = self.rv4.default_nix_v4(self.mx)

@@ -50,6 +50,7 @@ if [ "${RECIPE_V4_IN_LOGIN:-0}" != 1 ]; then
     BOOTSTRAP_MANIFEST="${BOOTSTRAP_MANIFEST:-}" \
     BOOTSTRAP_SHA256="${BOOTSTRAP_SHA256:-}" \
     RECIPE_V4_BUNDLE="${RECIPE_V4_BUNDLE:-$HOME/recipe-v4-bundle}" \
+    RECIPE_V4_BUNDLE_TAR="${RECIPE_V4_BUNDLE_TAR:-}" \
     RECIPE_V4_IN_LOGIN=1 \
     "$PREFIX/bin/bash" -l "$SELF"
 fi
@@ -61,8 +62,19 @@ finish() { printf 'RESULTADO: FAILS=%s\n' "$FAIL"; exit "$FAIL"; }
 
 BUNDLE=${RECIPE_V4_BUNDLE:-$HOME/recipe-v4-bundle}
 EVID="$HOME/rv4-evidence"
+export RV4_BACKEND_LABEL="${RV4_BACKEND_LABEL:-android-avd-x86_64}"
 mkdir -p "$EVID"
 echo "== Recipe v4 en Android: uid=$(id -u) arch=$(uname -m) prefix=$PREFIX"
+if [ -n "${RECIPE_V4_BUNDLE_TAR:-}" ] && [ -f "$RECIPE_V4_BUNDLE_TAR" ] \
+    && [ ! -f "$BUNDLE/default.nix" ]; then
+  echo "== extrayendo bundle Recipe v4 desde $RECIPE_V4_BUNDLE_TAR"
+  mkdir -p "$BUNDLE"
+  tar -xzf "$RECIPE_V4_BUNDLE_TAR" -C "$BUNDLE" || {
+    echo "FAIL: no se pudo extraer $RECIPE_V4_BUNDLE_TAR" >&2
+    echo "RESULTADO: FAILS=1"
+    exit 1
+  }
+fi
 
 for f in default.nix packages.json recipe-v4-toolchain.json \
          toolchain-export.nar expected.json parity.json provenance.json; do
@@ -391,12 +403,17 @@ if results["readline"]["attempt1"].get("ok"):
 mutable_dpkg = Path(prefix) / "bin" / "dpkg-deb"
 hidden_dpkg = Path(prefix) / "bin" / ".dpkg-deb.rv4-hidden"
 hidden_moved = False
+hidden_note = "absent"
 try:
     if mutable_dpkg.exists() or mutable_dpkg.is_symlink():
-        if hidden_dpkg.exists() or hidden_dpkg.is_symlink():
-            hidden_dpkg.unlink()
-        os.rename(mutable_dpkg, hidden_dpkg)
-        hidden_moved = True
+        try:
+            if hidden_dpkg.exists() or hidden_dpkg.is_symlink():
+                hidden_dpkg.unlink()
+            os.rename(mutable_dpkg, hidden_dpkg)
+            hidden_moved = True
+            hidden_note = "renamed"
+        except OSError as exc:
+            hidden_note = f"not-hidden:{exc.__class__.__name__}"
     for name in sorted(expected["packages"]):
         out = expected["packages"][name]["outPath"]
         dele = run([nix_store, "--delete", "--ignore-liveness", out])
@@ -430,6 +447,9 @@ try:
 finally:
     if hidden_moved:
         os.rename(hidden_dpkg, mutable_dpkg)
+print(f"PASS: reconstrucción intento 2 (dpkg-deb mutable: {hidden_note})"
+      if all(r.get("reproducible") for r in results.values())
+      else f"FAIL: dpkg-deb mutable: {hidden_note}")
 
 # 4. Fallos cerrados reales.
 negative = {}
@@ -521,6 +541,7 @@ finally:
 evidence = {
     "schema": 1,
     "classification": "private-pilot-android-x86_64",
+    "runtimeBackend": os.environ.get("RV4_BACKEND_LABEL", ""),
     "arch": expected["arch"],
     "system": expected["system"],
     "termux_prefix": prefix,
@@ -568,6 +589,50 @@ if [ -f "$EVID/artifacts-list.txt" ]; then
   else
     bad "no se pudieron empaquetar los artefactos"
   fi
+fi
+
+if [ -f "$EVID/evidence.json" ]; then
+  python3 - "$EVID/evidence.json" "$HOME/rv4-artifacts.tar.gz" <<'PY'
+import hashlib, json, os, sys
+ev = json.load(open(sys.argv[1]))
+art = sys.argv[2]
+pkgs = {}
+for name, rec in sorted(ev.get("packages", {}).items()):
+    a1 = rec.get("attempt1") or {}
+    a2 = rec.get("attempt2") or {}
+    pkgs[name] = {
+        "ok": bool(a1.get("ok")),
+        "reproducible": bool(rec.get("reproducible")),
+        "drvPath": a1.get("drvPath"),
+        "outPath": a1.get("outPath"),
+        "narHash": a1.get("narHash"),
+        "narHash2": a2.get("narHash"),
+        "fileCount": a1.get("fileCount"),
+        "checks": a1.get("checks"),
+        "pilotChecks": a1.get("pilotChecks"),
+        "meta": a1.get("meta"),
+    }
+summary = {
+    "ok": bool(ev.get("ok")),
+    "runtimeBackend": ev.get("runtimeBackend", ""),
+    "arch": ev.get("arch"),
+    "system": ev.get("system"),
+    "toolchainId": ev.get("toolchainId"),
+    "toolchainDigest": ev.get("toolchainDigest"),
+    "toolchainComponents": ev.get("toolchainComponents"),
+    "packages": pkgs,
+    "negative": {
+        k: {"ok": bool(v.get("ok")), "rc": v.get("rc"),
+            "stage": v.get("stage")}
+        for k, v in sorted((ev.get("negative") or {}).items())
+    },
+    "failures": ev.get("failures") or [],
+    "artifactsSha256": hashlib.sha256(open(art, "rb").read()).hexdigest()
+    if os.path.isfile(art) else "",
+}
+print("RECIPE_V4_SUMMARY_JSON=" + json.dumps(
+    summary, sort_keys=True, separators=(",", ":")))
+PY
 fi
 
 finish

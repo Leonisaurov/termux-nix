@@ -355,16 +355,11 @@ def load_recipe_v4_toolchain(path: Path | None, system: str) -> dict:
 def _validate_v4_pkg(pkg: dict, toolchain: dict) -> None:
     if pkg.get("recipe_version") != 4:
         return
-    if pkg.get("toolchainDigest") \
-            and pkg.get("toolchainDigest") != toolchain.get("toolchainDigest"):
-        raise SystemExit(
-            "gen-flake: toolchainDigest del paquete no coincide con el "
-            "manifiesto Recipe v4")
-    if pkg.get("toolchainId") \
-            and pkg.get("toolchainId") != toolchain.get("toolchainId"):
-        raise SystemExit(
-            "gen-flake: toolchainId del paquete no coincide con el "
-            "manifiesto Recipe v4")
+    for key in ("toolchainId", "toolchainDigest"):
+        if pkg.get(key) != toolchain.get(key):
+            raise SystemExit(
+                f"gen-flake: {key} del paquete ausente o distinto del "
+                "manifiesto Recipe v4")
 
 
 def derivation_script_v3(pkg: dict, deb_path: str, dep_paths: list[str]) -> str:

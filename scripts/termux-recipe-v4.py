@@ -47,7 +47,7 @@ REQUIRED_TOOL_BINDINGS = {
 # Binarios/utilitarios que el script resuelve por PATH; se comprueba en
 # tiempo de build que todos vienen del store declarado (nunca $PREFIX/bin).
 REQUIRED_PATH_COMMANDS = (
-    "bash", "dpkg-deb", "mkdir", "mv", "find", "head", "sed",
+    "bash", "dpkg-deb", "uname", "mkdir", "mv", "find", "head", "sed",
     "readlink", "realpath", "sort", "ln", "dirname",
 )
 
@@ -312,6 +312,7 @@ def _script_lines(toolchain: dict, deb: str, pname: str, version: str,
     prefix = store_dir.rsplit("/nix/store", 1)[0]
     if not prefix:
         prefix = PREFIX_DEFAULT
+    manifest_arch = toolchain["arch"]
     p = path_env(toolchain)
     lp = lib_path_env(toolchain)
     lines = [
@@ -322,6 +323,13 @@ def _script_lines(toolchain: dict, deb: str, pname: str, version: str,
         f"  {store_dir}/*) ;;",
         '  *) echo "ERROR: Recipe v4 bash no es del store inmutable: $BASH" >&2; exit 1 ;;',
         "esac",
+        '_rv4_arch=$(uname -m) || { echo "ERROR: Recipe v4 no pudo detectar la arquitectura" >&2; exit 1; }',
+        'case "$_rv4_arch" in',
+        f"  {manifest_arch}) ;;",
+        f'  *) echo "ERROR: Recipe v4 arquitectura $_rv4_arch no coincide con '
+        f'{manifest_arch} (ABI incompatible)" >&2; exit 1 ;;',
+        "esac",
+        "unset _rv4_arch",
     ]
     path_cmds = " ".join(REQUIRED_PATH_COMMANDS)
     lines += [
@@ -373,10 +381,10 @@ def builder_script(pkg: dict, deb_path: str, dep_paths: list[str],
         raise RecipeV4Error(
             f"builder_script v4 recibió recipe_version "
             f"{pkg.get('recipe_version')!r}")
-    if "toolchainDigest" in pkg \
-            and pkg.get("toolchainDigest") != toolchain.get("toolchainDigest"):
-        raise RecipeV4Error(
-            "toolchainDigest del paquete no coincide con el manifiesto")
+    for key in ("toolchainId", "toolchainDigest"):
+        if pkg.get(key) != toolchain.get(key):
+            raise RecipeV4Error(
+                f"{key} del paquete ausente o ajeno al manifiesto")
     lines = _script_lines(
         toolchain,
         deb=deb_path,
@@ -515,6 +523,15 @@ def recipe_contract(toolchain: dict) -> dict:
         "ldLibraryPath": lib_path_env(toolchain),
         "requiredToolBindings": dict(sorted(REQUIRED_TOOL_BINDINGS.items())),
         "requiredPathCommands": list(REQUIRED_PATH_COMMANDS),
+        "platformDependencies": {
+            "androidSystemLoader": "/system/bin/linker64",
+            "bionicLibraries": ["libc.so", "libm.so", "libdl.so", "liblog.so"],
+            "note": (
+                "Dependencias legítimas de la plataforma Android (loader y "
+                "Bionic del sistema); no son herramientas mutables de Termux "
+                "y no se sustituyen por $PREFIX/bin."
+            ),
+        },
         "toolchainId": toolchain["toolchainId"],
         "toolchainDigest": toolchain["toolchainDigest"],
         "arch": toolchain["arch"],
