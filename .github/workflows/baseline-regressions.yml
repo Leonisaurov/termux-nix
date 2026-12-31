@@ -442,6 +442,7 @@ jobs:
           python3 proot-termux/termux-runtime/microvm/build-rootfs-image.py \
             --rootfs "$HOME/.termux-runtime/envs/aarch64/baseline-final/rootfs" \
             --out "$RUNNER_TEMP/nix-rootfs.img" \
+            --size-mb 2048 \
             --init "$RUNNER_TEMP/microvm-image/microvm-init" \
             --contexts proot-termux/termux-runtime/policies/selinux/aosp-android13-plat-vendor-ts28/contexts.bin \
             --resolver proot-termux/termux-runtime/src/termux-context \
