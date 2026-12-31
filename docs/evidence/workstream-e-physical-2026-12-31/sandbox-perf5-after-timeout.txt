@@ -1,0 +1,50 @@
+act=/data/data/com.termux/files/usr/nix/store/apnw12862hipisn01xasiylk3p9b2y5d-profile
+prof=default-7-link
+default-1-link:
+manifest.json
+default-2-link:
+manifest.json
+share
+default-3-link:
+include
+lib
+manifest.json
+share
+default-4-link:
+include
+lib
+manifest.json
+share
+default-5-link:
+include
+lib
+manifest.json
+share
+default-7-link:
+include
+lib
+manifest.json
+share
+---nixcalls
+NIXCALL profile add --profile /data/data/com.termux/files/home/we-qual/sandbox/usr/nix/var/nix/profiles/default /data/data/com.termux/files/usr/nix/store/5iw9b24z7p4lywzz2v27p8fbf7vz9cb7-termux-weperf-app-1.0-aarch64
+NIXCALL profile add --profile /data/data/com.termux/files/home/we-qual/sandbox/usr/nix/var/nix/profiles/default --remove-element /data/data/com.termux/files/usr/nix/store/szqidfh3anvjfw63vd4r9qyqi90b00jm-termux-weperf-dep-1.0-aarch64 -- /data/data/com.termux/files/usr/nix/store/r3bmc5bbdffqc98ifzqxflk2m0f1bn86-termux-weperf-dep-2.0-aarch64
+NIXCALL profile list --profile /data/data/com.termux/files/home/we-qual/sandbox/usr/nix/var/nix/profiles/default --json
+---stats
+{"cache_hit": true, "duration_s": 0.141219, "mode": "incremental-add", "ok": true, "paths_total": 25, "query_invocations": 1, "roots_submitted": 1, "roots_total": 24, "schema": 1}
+---err
+termux-nix-profile-hook: plan S1: reconciliando 1 retiradas y 1 altas en una generación
+removing 'termux-weperf-dep'
+termux-nix-activate: aviso: falta termux-nix-maint-compat.py; sin adaptador nativo de mantenimiento
+timing: plan 1.805
+timing: delta_scan 1.808
+timing: maint_pre 0.012
+timing: unlink 1.767
+timing: link 1.822
+timing: maint_post 0.007
+termux-nix-activate: upgrade registrado en /data/data/com.termux/files/home/we-qual/sandbox/usr/nix/var/lib/termux-nix/activation.tsv (colisiones conservadas: 0)
+timing: compact 1.788
+timing: total 10.917
+---out
+---ps
+13266 /data/data/com.termux/files/usr/bin/bash --noprofile --norc -c echo "act=$(cat "$HOME/we-qual/sandbox/usr/nix/var/lib/termux-nix/activation.current" 2>/dev/null)"; echo "prof=$(readlink "$HOME/we-qual/sandbox/usr/nix/var/nix/profiles/default")"; ls -1 "$HOME/we-qual/sandbox/usr/nix/var/nix/profiles"/default-*-link | xargs -n1 basename; echo ---nixcalls; cat "$HOME/we-qual/logs/sandbox/nix-calls.log"; echo ---stats; cat "$HOME/we-qual/logs/sandbox/perf5-app.json" 2>/dev/null || true; echo ---err; cat "$HOME/we-qual/logs/sandbox/perf5.err" 2>/dev/null | tail -40; echo ---out; cat "$HOME/we-qual/logs/sandbox/perf5.out" 2>/dev/null | tail -20; echo ---ps; ls /proc | grep -E "^[0-9]+$" | while read p; do c=$(cat /proc/$p/cmdline 2>/dev/null | tr "\0" " "); case "$c" in *nix*|*termux*|*postinst*) echo "$p $c";; esac; done
+13316 /data/data/com.termux/files/usr/bin/bash --noprofile --norc -c echo "act=$(cat "$HOME/we-qual/sandbox/usr/nix/var/lib/termux-nix/activation.current" 2>/dev/null)"; echo "prof=$(readlink "$HOME/we-qual/sandbox/usr/nix/var/nix/profiles/default")"; ls -1 "$HOME/we-qual/sandbox/usr/nix/var/nix/profiles"/default-*-link | xargs -n1 basename; echo ---nixcalls; cat "$HOME/we-qual/logs/sandbox/nix-calls.log"; echo ---stats; cat "$HOME/we-qual/logs/sandbox/perf5-app.json" 2>/dev/null || true; echo ---err; cat "$HOME/we-qual/logs/sandbox/perf5.err" 2>/dev/null | tail -40; echo ---out; cat "$HOME/we-qual/logs/sandbox/perf5.out" 2>/dev/null | tail -20; echo ---ps; ls /proc | grep -E "^[0-9]+$" | while read p; do c=$(cat /proc/$p/cmdline 2>/dev/null | tr "\0" " "); case "$c" in *nix*|*termux*|*postinst*) echo "$p $c";; esac; done

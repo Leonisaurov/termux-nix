@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """P0.A: planificador común S1 (resolución de proveedores antes de mutar)."""
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -494,3 +495,224 @@ class ClosurePlanTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ClosureQueryCacheTests(unittest.TestCase):
+    """PERF-001: cierre incremental/cacheado sin aceptar caché incompleta."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.base = Path(self._tmp.name)
+        self.store = self.base / "store"
+        self.store.mkdir()
+        self.conf = self.base / "conf"
+        self.conf.mkdir()
+        self.catalog = self.conf / "catalog.tsv"
+        self.catalog.write_text("hello\t1.0\t/old\n")
+        self.cache = self.base / "cache"
+        self.log = self.base / "queries.log"
+        self.graph = self.base / "graph.json"
+        self.stats = self.base / "stats.json"
+        self.out = self.base / "closure.txt"
+        self.fake = self.base / "nix-store"
+        self.fake.write_text(
+            "#!/usr/bin/env python3\n"
+            "import json, os, sys\n"
+            "from pathlib import Path\n"
+            "paths = [a for a in sys.argv[1:] if a.startswith('/')]\n"
+            "with open(os.environ['FAKE_LOG'], 'a') as fh:\n"
+            "    fh.write(json.dumps(paths) + '\\n')\n"
+            "if os.environ.get('FAKE_FAIL') == '1':\n"
+            "    sys.exit(1)\n"
+            "closure = json.loads(Path(os.environ['FAKE_GRAPH']).read_text())\n"
+            "out = []\n"
+            "seen = set()\n"
+            "def visit(p):\n"
+            "    if p in seen:\n"
+            "        return\n"
+            "    seen.add(p)\n"
+            "    out.append(p)\n"
+            "    for dep in closure.get(p, []):\n"
+            "        visit(dep)\n"
+            "for p in paths:\n"
+            "    visit(p)\n"
+            "print('\\n'.join(out))\n")
+        self.fake.chmod(0o755)
+        self.env = {**os.environ, "FAKE_LOG": str(self.log),
+                     "FAKE_GRAPH": str(self.graph)}
+
+    def pkg(self, name, files=None):
+        path = self.store / name
+        (path / "nix-support").mkdir(parents=True, exist_ok=True)
+        (path / "nix-support" / "termux-meta").write_text(
+            f"pkg={name.split('-', 1)[-1]}\nversion=1.0\narch=x86_64\n")
+        for rel, body in (files or {"bin/tool": name}).items():
+            f = path / rel
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(body)
+        return path
+
+    def write_snapshot(self, path, roots):
+        path.write_text("".join(
+            "%s\t1.0\t%s\t1\n" % (Path(p).name, p) for p in roots))
+
+    def run_closure(self, prev, cur, graph, *, expect_ok=True, env_extra=None):
+        self.graph.write_text(json.dumps(graph))
+        prev_file = self.base / "prev.snap"
+        cur_file = self.base / "cur.snap"
+        self.write_snapshot(prev_file, prev)
+        self.write_snapshot(cur_file, cur)
+        if self.stats.exists():
+            self.stats.unlink()
+        env = {**self.env, **(env_extra or {})}
+        proc = subprocess.run(
+            [sys.executable, str(PLAN), "closure",
+             "--prev-snapshot", str(prev_file),
+             "--cur-snapshot", str(cur_file),
+             "--out", str(self.out),
+             "--cache-dir", str(self.cache),
+             "--nix-store", str(self.fake),
+             "--store", str(self.store),
+             "--catalog", str(self.catalog),
+             "--conf-dir", str(self.conf),
+             "--nix-state-dir", str(self.base / "nix-state"),
+             "--stats-file", str(self.stats)],
+            capture_output=True, text=True, env=env)
+        if expect_ok:
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+        else:
+            self.assertNotEqual(proc.returncode, 0)
+        stats = (json.loads(self.stats.read_text())
+                 if self.stats.exists() else {})
+        paths = (self.out.read_text().splitlines()
+                 if self.out.exists() else [])
+        return proc, stats, paths
+
+    def queries(self):
+        if not self.log.exists():
+            return []
+        return [json.loads(line) for line in self.log.read_text().splitlines()
+                if line.strip()]
+
+    def clear_log(self):
+        if self.log.exists():
+            self.log.unlink()
+
+    def test_cache_full_then_exact_repeat_is_hit_without_query(self):
+        a = self.pkg("a-app-1.0-x86_64")
+        b = self.pkg("b-lib-1.0-x86_64")
+        d = self.pkg("d-dep-1.0-x86_64")
+        e = self.pkg("e-dep-1.0-x86_64")
+        graph = {str(a): [str(d)], str(b): [str(e)], str(d): [], str(e): []}
+        proc, stats, paths = self.run_closure([], [a, b], graph)
+        self.assertEqual(stats["mode"], "full")
+        self.assertEqual(stats["roots_submitted"], 2)
+        self.assertEqual(stats["query_invocations"], 1)
+        self.assertEqual(set(paths),
+                         {str(a), str(b), str(d), str(e)})
+        self.clear_log()
+        proc2, stats2, paths2 = self.run_closure([], [a, b], graph)
+        self.assertEqual(stats2["mode"], "cache")
+        self.assertTrue(stats2["cache_hit"])
+        self.assertEqual(stats2["query_invocations"], 0)
+        self.assertEqual(self.queries(), [])
+        self.assertEqual(paths2, paths)
+
+    def test_incremental_pure_add_queries_only_new_root(self):
+        a = self.pkg("a-app-1.0-x86_64")
+        b = self.pkg("b-lib-1.0-x86_64")
+        c = self.pkg("c-new-1.0-x86_64")
+        cdep = self.pkg("cdep-1.0-x86_64")
+        graph = {str(a): [], str(b): [], str(c): [str(cdep)],
+                 str(cdep): []}
+        self.run_closure([], [a, b], graph)
+        self.clear_log()
+        proc, stats, paths = self.run_closure([a, b], [a, b, c], graph)
+        self.assertEqual(stats["mode"], "incremental-add")
+        self.assertEqual(stats["roots_submitted"], 1)
+        self.assertEqual(stats["query_invocations"], 1)
+        self.assertEqual(self.queries(), [[str(c)]])
+        self.assertEqual(set(paths),
+                         {str(a), str(b), str(c), str(cdep)})
+
+    def test_removal_and_replacement_fall_back_to_full(self):
+        a = self.pkg("a-app-1.0-x86_64")
+        b = self.pkg("b-lib-1.0-x86_64")
+        d = self.pkg("d-olddep-1.0-x86_64")
+        e = self.pkg("e-newdep-1.0-x86_64")
+        graph = {str(a): [str(d)], str(b): [str(e)], str(d): [],
+                 str(e): []}
+        self.run_closure([], [a, b], graph)
+        self.clear_log()
+        proc, stats, paths = self.run_closure([a, b], [a], graph)
+        self.assertEqual(stats["mode"], "full")
+        self.assertEqual(stats["roots_submitted"], 1)
+        self.assertEqual(self.queries(), [[str(a)]])
+        self.assertEqual(set(paths), {str(a), str(d)})
+        self.clear_log()
+        proc2, stats2, paths2 = self.run_closure([a], [e], graph)
+        self.assertEqual(stats2["mode"], "full")
+        self.assertEqual(self.queries(), [[str(e)]])
+        self.assertEqual(set(paths2), {str(e)})
+
+    def test_catalog_change_invalidates_cache(self):
+        a = self.pkg("a-app-1.0-x86_64")
+        graph = {str(a): []}
+        self.run_closure([], [a], graph)
+        self.clear_log()
+        self.catalog.write_text("hello\t2.0\t/old\n")
+        proc, stats, paths = self.run_closure([], [a], graph)
+        self.assertEqual(stats["mode"], "full")
+        self.assertEqual(stats["roots_submitted"], 1)
+        self.assertEqual(self.queries(), [[str(a)]])
+
+    def test_corrupt_or_incomplete_cache_falls_back_to_full(self):
+        a = self.pkg("a-app-1.0-x86_64")
+        d = self.pkg("d-dep-1.0-x86_64")
+        graph = {str(a): [str(d)], str(d): []}
+        self.run_closure([], [a], graph)
+        cache_file = next(self.cache.glob("closure-*.json"))
+        cache_file.write_text("{truncado")
+        self.clear_log()
+        proc, stats, paths = self.run_closure([], [a], graph)
+        self.assertEqual(stats["mode"], "full")
+        self.assertEqual(self.queries(), [[str(a)]])
+        self.assertEqual(set(paths), {str(a), str(d)})
+        # Caché válida pero con una ruta del cierre ya inexistente: se invalida.
+        cache_file = next(self.cache.glob("closure-*.json"))
+        import shutil as _shutil
+        _shutil.rmtree(d)
+        graph2 = {str(a): []}
+        self.clear_log()
+        proc2, stats2, paths2 = self.run_closure([], [a], graph2)
+        self.assertEqual(stats2["mode"], "full")
+        self.assertEqual(self.queries(), [[str(a)]])
+        self.assertEqual(paths2, [str(a)])
+
+    def test_query_failure_is_not_cached_and_propagates(self):
+        a = self.pkg("a-app-1.0-x86_64")
+        graph = {str(a): []}
+        proc, stats, paths = self.run_closure(
+            [], [a], graph, expect_ok=False, env_extra={"FAKE_FAIL": "1"})
+        self.assertFalse(stats.get("ok"))
+        self.assertFalse(list(self.cache.glob("closure-*.json")))
+        self.clear_log()
+        proc2, stats2, paths2 = self.run_closure([], [a], graph)
+        self.assertTrue(stats2["ok"])
+        self.assertEqual(stats2["mode"], "full")
+        self.assertEqual(paths2, [str(a)])
+
+    def test_bounded_command_arguments_chunk_large_root_sets(self):
+        roots = [self.pkg("%04d-pkg-1.0-x86_64" % i) for i in range(520)]
+        graph = {str(p): [] for p in roots}
+        proc, stats, paths = self.run_closure([], roots, graph)
+        self.assertEqual(stats["mode"], "full")
+        self.assertEqual(stats["roots_submitted"], 520)
+        self.assertEqual(len(paths), 520)
+        calls = self.queries()
+        self.assertGreaterEqual(len(calls), 2)
+        for call in calls:
+            self.assertLessEqual(len(call), 512)
+        self.assertEqual([p for call in calls for p in call],
+                         [str(p) for p in roots])

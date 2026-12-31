@@ -1,0 +1,14 @@
+LINKS_BEFORE=default-1-link: default-2-link: default-3-link: default-4-link: default-5-link: include include include lib lib lib manifest.json manifest.json manifest.json manifest.json manifest.json share share share share
+NOOP_RC=0 WALL_NS=20411652024
+LINKS_AFTER=default-1-link: default-2-link: default-3-link: default-4-link: default-5-link: include include include lib lib lib manifest.json manifest.json manifest.json manifest.json manifest.json share share share share
+--- stats
+{"cache_hit": true, "duration_s": 0.007775, "mode": "cache", "ok": true, "paths_total": 23, "query_invocations": 0, "roots_submitted": 0, "roots_total": 23, "schema": 1}
+--- nixcalls
+NIXCALL profile list --profile /data/data/com.termux/files/home/we-qual/sandbox/usr/nix/var/nix/profiles/default --json
+--- stderr
+timing: noop_check 0.960
+timing: total 0.960
+termux-nix-activate: upgrade registrado en /data/data/com.termux/files/home/we-qual/sandbox/usr/nix/var/lib/termux-nix/activation.tsv (colisiones conservadas: 0)
+termux-nix-activate: aviso: falta termux-nix-maint-compat.py; sin adaptador nativo de mantenimiento
+--- activation.current
+/data/data/com.termux/files/usr/nix/store/bqvrv3v1fnsmiy00vwpxck0lj0mpjv3g-profile

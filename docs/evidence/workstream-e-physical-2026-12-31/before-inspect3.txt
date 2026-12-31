@@ -1,0 +1,52 @@
+=== counts
+elements 109
+attr ['/data/data/com.termux/files/usr/nix/store/15zm0rh3y7ilpyhrfhly2s34mm660iwq-termux-attr-2.6.0-aarch64']
+bash ['/data/data/com.termux/files/usr/nix/store/id6r0nxcf23738hl0gyqdqfvgm2dldfm-termux-bash-5.3.20-aarch64']
+bc ['/data/data/com.termux/files/usr/nix/store/yy0l32qb0qbvmmkagdlgzxclw8j76xcp-termux-bc-1.08.2-1-aarch64']
+boost ['/data/data/com.termux/files/usr/nix/store/1jciwdrx87djnpbhd9ibq0iq5nymk1ba-termux-boost-1_1.92.0-aarch64']
+brotli ['/data/data/com.termux/files/usr/nix/store/gm9saq7yq99ad349dlp4jf0bwx9mnzkr-termux-brotli-1.2.1-aarch64']
+bzip2 ['/data/data/com.termux/files/usr/nix/store/506pwj5g1asxdw5jw130y0k5nx83f2n3-termux-bzip2-1.0.8-8-aarch64']
+ca-certificates ['/data/data/com.termux/files/usr/nix/store/6plqc2g73a1cb73dxddljq0qk9gh4ifg-termux-ca-certificates-1_2026.12.03-all']
+command-not-found ['/data/data/com.termux/files/usr/nix/store/4j1nrqjyv1i15bmqp7bqzq3ff7f8fh02-termux-command-not-found-3.5.0-24-aarch64']
+coreutils ['/data/data/com.termux/files/usr/nix/store/g76fvrsic41dampq49md2hfmd40abv10-termux-coreutils-9.12-1-aarch64']
+curl ['/data/data/com.termux/files/usr/nix/store/m846pq3a69ccbxa406p4lipznvm8dis4-termux-curl-8.24.0-1-aarch64']
+...
+util-linux ['/data/data/com.termux/files/usr/nix/store/sb96fa1gfyv4y6v7j211y9kkwcaiilky-termux-util-linux-2.42.4-aarch64']
+xxhash ['/data/data/com.termux/files/usr/nix/store/radnfvdr1jk4vny57alkmlx2j137jxiy-termux-xxhash-0.8.4-aarch64']
+xz-utils ['/data/data/com.termux/files/usr/nix/store/bsp11wrvd759c0yclj1ibi8wvyd4i8k2-termux-xz-utils-5.8.5-aarch64']
+zlib ['/data/data/com.termux/files/usr/nix/store/p9j5zdy43hasnkndhlf8c3wy9s7w6qbn-termux-zlib-1.4-aarch64']
+zstd ['/data/data/com.termux/files/usr/nix/store/1p9pji55sl1bml75vz79237gwvvqcx7q-termux-zstd-1.6.0-aarch64']
+=== prefix links
+ls: cannot access '/data/data/com.termux/files/usr/bin/hello': No such file or directory
+lrwxrwxrwx. 1 u0_a780 u0_a780   114 Dec 29 23:32 /data/data/com.termux/files/usr/bin/bash -> /data/data/com.termux/files/usr/nix/store/id6r0nxcf23738hl0gyqdqfvgm2dldfm-termux-bash-5.3.20-aarch64/bin/bash
+lrwxrwxrwx. 1 u0_a780 u0_a780   102 Dec 29 23:32 /data/data/com.termux/files/usr/bin/nix -> /data/data/com.termux/files/usr/nix/store/n2fr2xq364bch8i36vb26dyv5zlfyhjc-nix-2.36.0-termux/bin/nix
+-rwxr-xr-x. 1 u0_a780 u0_a780   250 Dec 29 23:32 /data/data/com.termux/files/usr/bin/pkg
+-rwxr-xr-x. 1 u0_a780 u0_a780 15752 Dec 29 23:32 /data/data/com.termux/files/usr/bin/update-alternatives
+---
+ls: cannot access '/data/data/com.termux/files/usr/var/lib/termux-nix': No such file or directory
+---
+total 15
+drwxr-xr-x. 3 u0_a780 u0_a780 3488 Dec 30 00:51 .
+drwxr-xr-x. 7 u0_a780 u0_a780 3488 Dec 30 00:33 ..
+lrwxrwxrwx. 1 u0_a780 u0_a780   18 Dec 29 23:32 default -> default-2-link
+lrwxrwxrwx. 1 u0_a780 u0_a780   86 Dec 29 23:32 default-1-link -> /data/data/com.termux/files/usr/nix/store/354msy1a8xymd2k18p3bfzfrngxcx8lb-profile
+lrwxrwxrwx. 1 u0_a780 u0_a780   86 Dec 29 23:32 default-2-link -> /data/data/com.termux/files/usr/nix/store/hqkqci173m2sxkiqb05687k6jkmpd80v-profile
+-rw-------. 1 u0_a780 u0_a780   11 Dec 30 15:06 default.lock
+drwxr-xr-x. 2 u0_a780 u0_a780 3488 Dec 29 23:32 per-user
+=== home candidates
+total 51
+drwx------. 10 u0_a780 u0_a780 3488 Dec 30 15:19 .
+drwxrwx--x.  5 u0_a780 u0_a780 3488 Dec 30 15:19 ..
+-rw-------.  1 u0_a780 u0_a780   10 Dec 30 03:34 .bash_history
+drwxr-xr-x.  3 u0_a780 u0_a780 3488 Dec 30 00:31 .cache
+drwx------.  2 u0_a780 u0_a780 3488 Dec 30 00:51 .config
+drwxr-xr-x.  3 u0_a780 u0_a780 3488 Dec 30 00:30 .local
+lrwxrwxrwx.  1 u0_a780 u0_a780   62 Dec 30 15:06 .nix-profile -> /data/data/com.termux/files/usr/nix/var/nix/profiles/default
+drwx------.  2 u0_a780 u0_a780 3488 Dec 30 00:04 .termux
+-rw-------.  1 u0_a780 u0_a780  737 Dec 30 00:33 .viminfo
+drwx------.  4 u0_a780 u0_a780 3488 Dec 30 00:29 bd-flake
+drwx------.  2 u0_a780 u0_a780 3488 Dec 30 00:54 bd-qual
+-rw-------.  1 u0_a780 u0_a780  811 Dec 30 00:19 tn-bd-install.log
+-rw-------.  1 u0_a780 u0_a780  824 Dec 30 00:18 tn-bd-prepare.log
+drwx------.  9 u0_a780 u0_a780 3488 Dec 30 00:48 tn-bd-src
+drwx------.  2 u0_a780 u0_a780 3488 Dec 30 00:19 tn-bd-stage

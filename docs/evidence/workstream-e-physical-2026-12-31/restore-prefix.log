@@ -1,0 +1,36 @@
+--- restored prefix links
+OK /data/data/com.termux/files/usr/bin/nix -> /data/data/com.termux/files/usr/nix/store/n2fr2xq364bch8i36vb26dyv5zlfyhjc-nix-2.36.0-termux/bin/nix
+OK /data/data/com.termux/files/usr/bin/nix-build -> /data/data/com.termux/files/usr/nix/store/n2fr2xq364bch8i36vb26dyv5zlfyhjc-nix-2.36.0-termux/bin/nix
+OK /data/data/com.termux/files/usr/bin/nix-channel -> /data/data/com.termux/files/usr/nix/store/n2fr2xq364bch8i36vb26dyv5zlfyhjc-nix-2.36.0-termux/bin/nix
+OK /data/data/com.termux/files/usr/bin/nix-collect-garbage -> /data/data/com.termux/files/usr/nix/store/n2fr2xq364bch8i36vb26dyv5zlfyhjc-nix-2.36.0-termux/bin/nix
+OK /data/data/com.termux/files/usr/bin/nix-copy-closure -> /data/data/com.termux/files/usr/nix/store/n2fr2xq364bch8i36vb26dyv5zlfyhjc-nix-2.36.0-termux/bin/nix
+OK /data/data/com.termux/files/usr/bin/nix-daemon -> /data/data/com.termux/files/usr/nix/store/n2fr2xq364bch8i36vb26dyv5zlfyhjc-nix-2.36.0-termux/bin/nix
+OK /data/data/com.termux/files/usr/bin/nix-env -> /data/data/com.termux/files/usr/nix/store/n2fr2xq364bch8i36vb26dyv5zlfyhjc-nix-2.36.0-termux/bin/nix
+OK /data/data/com.termux/files/usr/bin/nix-hash -> /data/data/com.termux/files/usr/nix/store/n2fr2xq364bch8i36vb26dyv5zlfyhjc-nix-2.36.0-termux/bin/nix
+OK /data/data/com.termux/files/usr/bin/nix-instantiate -> /data/data/com.termux/files/usr/nix/store/n2fr2xq364bch8i36vb26dyv5zlfyhjc-nix-2.36.0-termux/bin/nix
+OK /data/data/com.termux/files/usr/bin/nix-prefetch-url -> /data/data/com.termux/files/usr/nix/store/n2fr2xq364bch8i36vb26dyv5zlfyhjc-nix-2.36.0-termux/bin/nix
+OK /data/data/com.termux/files/usr/bin/nix-shell -> /data/data/com.termux/files/usr/nix/store/n2fr2xq364bch8i36vb26dyv5zlfyhjc-nix-2.36.0-termux/bin/nix
+OK /data/data/com.termux/files/usr/bin/nix-store -> /data/data/com.termux/files/usr/nix/store/n2fr2xq364bch8i36vb26dyv5zlfyhjc-nix-2.36.0-termux/bin/nix
+OK /data/data/com.termux/files/usr/lib/libnixcmd.so -> /data/data/com.termux/files/usr/nix/store/n2fr2xq364bch8i36vb26dyv5zlfyhjc-nix-2.36.0-termux/lib/libnixcmd.so
+OK /data/data/com.termux/files/usr/lib/libnixexpr.so -> /data/data/com.termux/files/usr/nix/store/n2fr2xq364bch8i36vb26dyv5zlfyhjc-nix-2.36.0-termux/lib/libnixexpr.so
+OK /data/data/com.termux/files/usr/lib/libnixexprc.so -> /data/data/com.termux/files/usr/nix/store/n2fr2xq364bch8i36vb26dyv5zlfyhjc-nix-2.36.0-termux/lib/libnixexprc.so
+OK /data/data/com.termux/files/usr/lib/libnixfetchers.so -> /data/data/com.termux/files/usr/nix/store/n2fr2xq364bch8i36vb26dyv5zlfyhjc-nix-2.36.0-termux/lib/libnixfetchers.so
+OK /data/data/com.termux/files/usr/lib/libnixfetchersc.so -> /data/data/com.termux/files/usr/nix/store/n2fr2xq364bch8i36vb26dyv5zlfyhjc-nix-2.36.0-termux/lib/libnixfetchersc.so
+OK /data/data/com.termux/files/usr/lib/libnixflake.so -> /data/data/com.termux/files/usr/nix/store/n2fr2xq364bch8i36vb26dyv5zlfyhjc-nix-2.36.0-termux/lib/libnixflake.so
+OK /data/data/com.termux/files/usr/lib/libnixflakec.so -> /data/data/com.termux/files/usr/nix/store/n2fr2xq364bch8i36vb26dyv5zlfyhjc-nix-2.36.0-termux/lib/libnixflakec.so
+OK /data/data/com.termux/files/usr/lib/libnixmain.so -> /data/data/com.termux/files/usr/nix/store/n2fr2xq364bch8i36vb26dyv5zlfyhjc-nix-2.36.0-termux/lib/libnixmain.so
+OK /data/data/com.termux/files/usr/lib/libnixmainc.so -> /data/data/com.termux/files/usr/nix/store/n2fr2xq364bch8i36vb26dyv5zlfyhjc-nix-2.36.0-termux/lib/libnixmainc.so
+OK /data/data/com.termux/files/usr/lib/libnixstore.so -> /data/data/com.termux/files/usr/nix/store/n2fr2xq364bch8i36vb26dyv5zlfyhjc-nix-2.36.0-termux/lib/libnixstore.so
+OK /data/data/com.termux/files/usr/lib/libnixstorec.so -> /data/data/com.termux/files/usr/nix/store/n2fr2xq364bch8i36vb26dyv5zlfyhjc-nix-2.36.0-termux/lib/libnixstorec.so
+OK /data/data/com.termux/files/usr/lib/libnixutil.so -> /data/data/com.termux/files/usr/nix/store/n2fr2xq364bch8i36vb26dyv5zlfyhjc-nix-2.36.0-termux/lib/libnixutil.so
+OK /data/data/com.termux/files/usr/lib/libnixutilc.so -> /data/data/com.termux/files/usr/nix/store/n2fr2xq364bch8i36vb26dyv5zlfyhjc-nix-2.36.0-termux/lib/libnixutilc.so
+--- restored scripts
+6ce3c45ab4cb1da808276c933b0cad41b800155b8a82e49d6fc9d0bc5bfd9c0d  /data/data/com.termux/files/usr/nix/bin/termux-nix
+3321582bf00e4a8344a0e28c319d07bd8fd144e4ccfb899fde20208c59fb3573  /data/data/com.termux/files/usr/nix/bin/termux-nix-activate
+82c2884faa5938172f1b538981d99648a14857f453a68a30426a3c3d95edb543  /data/data/com.termux/files/usr/nix/bin/termux-nix-closure.py
+484a579ddbcb97c26f2197651e50a4fe5a923c02097b8567751d177045bec309  /data/data/com.termux/files/usr/nix/bin/termux-nix-profile-hook
+dbe1664eecfb98e11d9f84d7c0e7d1cf0e38411251c3e7fd5df64a2b44130a21  /data/data/com.termux/files/usr/bin/update-alternatives
+--- runtime
+nix (Nix) 2.36.0
+profile=default-2-link
+act=

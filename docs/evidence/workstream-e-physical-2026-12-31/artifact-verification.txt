@@ -1,0 +1,11 @@
+$ sha256sum .../nix_2.36.0-4_aarch64.deb
+5edd58fc0860460a18edf46978cd6af22e49d815bd660c823ffabdf133617810  /tmp/opencode/nixdebs/aarch64/nix_2.36.0-4_aarch64.deb
+
+$ strings .../usr/bin/nix | grep remove-element
+remove-element
+
+$ strings .../usr/bin/nix | grep "Remove a profile element"
+Remove a profile element (name or store path) before adding, in the same generation.
+
+$ file .../usr/bin/nix
+/tmp/opencode/nixdebs/extract-aarch64/data/data/com.termux/files/usr/bin/nix: ELF 64-bit LSB shared object, ARM aarch64, version 1 (SYSV), dynamically linked, interpreter /system/bin/linker64, for Android 24, built by NDK r30 (16248370), stripped

@@ -2089,6 +2089,197 @@ class MaintenanceTests(ActivationBase):
             "orig-alternatives\n")
 
 
+    def test_update_alternatives_respeta_fichero_usuario_al_retirar(self):
+        # PERF-002/regresión: remove_managed solo retira enlaces gestionados;
+        # un fichero regular del usuario en la ruta pública prevalece.
+        pkg = self.package("pkg1", {"bin/nano": "x"}, {
+            "postinst": ("#!/bin/sh\n"
+                          "update-alternatives --install $PREFIX/bin/editor "
+                          "editor $PREFIX/bin/nano 50\n")})
+        gen = self.generation_of("gen-a", [pkg])
+        self.run_engine(gen)
+        pub = self.prefix / "bin/editor"
+        self.assertTrue(pub.is_symlink())
+        pub.unlink()
+        pub.write_text("contenido-propio-del-usuario\n")
+        env = dict(self.env, PREFIX=str(self.prefix))
+        r = subprocess.run(
+            [str(self.prefix / "bin/update-alternatives"),
+             "--remove", "editor"],
+            env=env, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(pub.read_text(), "contenido-propio-del-usuario\n")
+        self.assertFalse(
+            (self.prefix / "etc/alternatives/editor").is_symlink())
+
+
+    def test_alternatives_registro_grande_indexado_prioridad_y_huerfanos(self):
+        # PERF-002: un registro grande se parsea una vez por invocación y
+        # conserva prioridades, selección manual, esclavos y limpieza de
+        # huérfanos sin escaneos repetidos por cada esclavo.
+        pkg = self.package("pkg1", {"bin/tool": "x"},
+                            {"postinst": "#!/bin/sh\ntrue\n"})
+        gen = self.generation_of("gen-a", [pkg])
+        self.run_engine(gen)
+        pub = self.prefix / "bin/update-alternatives"
+        env = dict(self.env, PREFIX=str(self.prefix))
+        state = self.prefix / "var/lib/termux-nix"
+        state.mkdir(parents=True, exist_ok=True)
+        etc = self.prefix / "etc/alternatives"
+        etc.mkdir(parents=True, exist_ok=True)
+        reg_lines = []
+        masters = 120
+        for i in range(masters):
+            a = self.prefix / ("bin/c%03da" % i)
+            b = self.prefix / ("bin/c%03db" % i)
+            a.write_text("a")
+            b.write_text("b")
+            link = self.prefix / ("bin/m%03d" % i)
+            slink = self.prefix / ("share/man/man1/m%03d.1.gz" % i)
+            sa = self.prefix / ("share/man/man1/a%03d.1.gz" % i)
+            sb = self.prefix / ("share/man/man1/b%03d.1.gz" % i)
+            for f in (slink, sa, sb):
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.write_text("man")
+            reg_lines += [
+                "m%03d\t%s\t%s\t10\n" % (i, link, a),
+                "@slave\tm%03d\t%s\ts%03d.1.gz\t%s\t%s\n"
+                % (i, a, i, slink, sa),
+                "m%03d\t%s\t%s\t20\n" % (i, link, b),
+                "@slave\tm%03d\t%s\ts%03d.1.gz\t%s\t%s\n"
+                % (i, b, i, slink, sb),
+            ]
+        (state / "alternatives.tsv").write_text("".join(reg_lines))
+        (state / "alternatives.current").write_text("")
+        r = subprocess.run([str(pub), "--refresh-all"], env=env,
+                            capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for i in range(masters):
+            self.assertEqual(
+                os.readlink(self.prefix / ("bin/m%03d" % i)),
+                str(etc / ("m%03d" % i)))
+            self.assertEqual(
+                os.readlink(etc / ("m%03d" % i)),
+                str(self.prefix / ("bin/c%03db" % i)))
+            self.assertEqual(
+                os.readlink(etc / ("s%03d.1.gz" % i)),
+                str(self.prefix / ("share/man/man1/b%03d.1.gz" % i)))
+        # Selección manual respetada.
+        r = subprocess.run(
+            [str(pub), "--set", "m000",
+             str(self.prefix / "bin/c000a")],
+            env=env, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(
+            os.readlink(etc / "m000"),
+            str(self.prefix / "bin/c000a"))
+        self.assertEqual(
+            os.readlink(etc / "s000.1.gz"),
+            str(self.prefix / "share/man/man1/a000.1.gz"))
+        # Retirar el candidato activo cae al otro y actualiza el esclavo.
+        r = subprocess.run(
+            [str(pub), "--remove", "m001", str(self.prefix / "bin/c001b")],
+            env=env, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(
+            os.readlink(etc / "m001"),
+            str(self.prefix / "bin/c001a"))
+        self.assertEqual(
+            os.readlink(etc / "s001.1.gz"),
+            str(self.prefix / "share/man/man1/a001.1.gz"))
+        # Retirar todos los candidatos limpia maestro y esclavo huérfano.
+        r = subprocess.run([str(pub), "--remove", "m002"], env=env,
+                            capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for p in (self.prefix / "bin/m002", etc / "m002",
+                  etc / "s002.1.gz"):
+            self.assertFalse(p.is_symlink(), p)
+        self.assertTrue((etc / "m003").is_symlink())
+        reg = (state / "alternatives.tsv").read_text()
+        self.assertNotIn("\tm002\t", reg)
+        self.assertIn("m003\t", reg)
+
+
+    def _run_bounded_maint(self, tag, body, budget=512, extra_env=None):
+        base = self.base / tag
+        prefix = base / "prefix"
+        (prefix / "bin").mkdir(parents=True)
+        store = prefix / "nix" / "store"
+        store.mkdir(parents=True)
+        journal = base / "activation.tsv"
+        pkg = store / ("p" * 32 + "-termux-pkg1-1.0-x86_64")
+        (pkg / "bin").mkdir(parents=True)
+        (pkg / "bin/tool").write_text("x")
+        control = pkg / "nix-support" / "control"
+        control.mkdir(parents=True)
+        (control / "postinst").write_text(body)
+        (pkg / "nix-support" / "termux-meta").write_text(
+            "pkg=pkg1\nversion=1.0\narch=x86_64\n")
+        gen = store / "gen-a"
+        (gen / "bin").mkdir(parents=True)
+        (gen / "bin/tool").symlink_to(pkg / "bin/tool")
+        env = {**os.environ, "PREFIX": str(prefix),
+               "TERMUX_NIX_MAINT_OUTPUT_BUDGET": str(budget)}
+        env.update(extra_env or {})
+        result = subprocess.run(
+            ["bash", str(ENGINE), "--prefix", str(prefix),
+             "--journal", str(journal), "--generation", str(gen)],
+            env=env, capture_output=True, text=True, check=False, timeout=60)
+        leftovers = list(base.rglob("maint-out.*")) + list(
+            base.rglob("maint-status.*"))
+        return result, base, prefix, leftovers
+
+    def test_salida_mantenimiento_acotada_y_error_tardio_detectado(self):
+        # PERF-004: salida enorme + error enmascarado al final. El fichero
+        # temporal y el replay quedan acotados por presupuesto, se reporta el
+        # truncado y el error tardío sigue marcando failed-masked.
+        body = ("#!/bin/sh\n"
+                "i=0\n"
+                "while [ $i -lt 3000 ]; do\n"
+                "  echo \"linea $i salida controlada de mantenimiento\"\n"
+                "  i=$((i + 1))\n"
+                "done\n"
+                "echo 'dpkg: error: fallo tardío fuera de la ventana' >&2\n"
+                "exit 0\n")
+        for tag, extra in (("fast", {"TERMUX_NIX_ACTIVATE_PYTHON": "1"}),
+                            ("slow", {"TERMUX_NIX_ACTIVATE_PYTHON": "0"})):
+            result, base, prefix, leftovers = self._run_bounded_maint(
+                "acotada-" + tag, body, budget=512, extra_env=extra)
+            self.assertNotEqual(result.returncode, 0, result.stderr)
+            self.assertIn("falló postinst", result.stderr)
+            self.assertIn("error enmascarado", result.stderr)
+            self.assertIn("truncada", result.stderr)
+            self.assertIn("presupuesto 512 bytes", result.stderr)
+            # Salida bruta >> presupuesto, pero el replay queda acotado.
+            self.assertLess(len(result.stderr), 3000, result.stderr)
+            log = (base / "maintenance.log.tsv").read_text()
+            self.assertIn("\tfailed-masked\tpkg1\t", log)
+            self.assertEqual(leftovers, [], leftovers)
+
+    def test_salida_mantenimiento_acotada_conserva_fallo_de_script(self):
+        # PERF-004: un script que sale distinto de 0 con salida enorme sigue
+        # siendo failed (no masked) y nunca se convierte en éxito.
+        body = ("#!/bin/sh\n"
+                "i=0\n"
+                "while [ $i -lt 3000 ]; do\n"
+                "  echo \"linea $i salida controlada de mantenimiento\"\n"
+                "  i=$((i + 1))\n"
+                "done\n"
+                "echo 'salida con código de error propio' >&2\n"
+                "exit 7\n")
+        result, base, prefix, leftovers = self._run_bounded_maint(
+            "acotada-rc", body, budget=512,
+            extra_env={"TERMUX_NIX_ACTIVATE_PYTHON": "1"})
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+        self.assertIn("falló postinst", result.stderr)
+        self.assertIn("truncada", result.stderr)
+        self.assertNotIn("error enmascarado", result.stderr)
+        log = (base / "maintenance.log.tsv").read_text()
+        self.assertIn("\tfailed\tpkg1\t", log)
+        self.assertNotIn("failed-masked", log)
+        self.assertEqual(leftovers, [], leftovers)
+
+
 class FastPathTests(unittest.TestCase):
     """Equivalencia fast path (python3) vs fallback bash puro."""
 

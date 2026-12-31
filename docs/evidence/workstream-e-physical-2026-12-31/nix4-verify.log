@@ -1,0 +1,5 @@
+nix (Nix) 2.36.0
+nix-store (Nix) 2.36.0
+/data/data/com.termux/files/usr/nix/store/qyzyf6gqv2l37lvjafl4xir3pgg843b0-nix-2.36.0-termux/bin/nix
+/data/data/com.termux/files/usr/nix/store/qyzyf6gqv2l37lvjafl4xir3pgg843b0-nix-2.36.0-termux/lib/libnixstore.so
+  · --remove-element element

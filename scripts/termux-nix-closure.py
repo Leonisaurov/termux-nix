@@ -26,7 +26,9 @@ import json
 import os
 import re
 import stat
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 DEP = re.compile(
@@ -1580,6 +1582,341 @@ def plan_closure(args):
     return 1 if errors else 0
 
 
+# ---------------------------------------------------------------------------
+# Consulta de cierre del store para el hook del perfil (PERF-001).
+#
+# Un store path de Nix es inmutable: el cierre (`nix-store --query
+# --requisites`) de un conjunto exacto de raíces no cambia mientras esas
+# rutas existan con su misma identidad. Se cachea por conjunto exacto de
+# raíces (no por generación) y se reutiliza la caché previa cuando la nueva
+# mutación es una adición pura: cierre(nuevas) = cierre(previas) ∪
+# cierre(añadidas). Para altas/retiradas mixtas, reemplazos, o cuando la
+# caché falta/está corrupta/contiene rutas inexistentes se cae al cierre
+# completo. Nunca se acepta una caché incompleta como reconciliación válida.
+# ---------------------------------------------------------------------------
+
+CLOSURE_CACHE_SCHEMA = 1
+CLOSURE_CACHE_MAX_ENTRIES = 16
+CLOSURE_QUERY_MAX_ARGS = 512
+CLOSURE_QUERY_MAX_BYTES = 65536
+
+
+def _snapshot_roots(path):
+    roots = []
+    seen = set()
+    if not path or not Path(path).is_file():
+        return roots
+    for line in Path(path).read_text(errors="replace").splitlines():
+        parts = line.split("\t")
+        if len(parts) < 3:
+            continue
+        p = parts[2]
+        if not p or p in seen or is_s2(p):
+            continue
+        seen.add(p)
+        roots.append(p)
+    return roots
+
+
+def _closure_store_key(store):
+    return os.path.realpath(store) if store else ""
+
+
+def _closure_catalog_fingerprint(path):
+    if not path or not os.path.isfile(path):
+        return "absent"
+    h = hashlib.sha256()
+    try:
+        with open(path, "rb") as fh:
+            for chunk in iter(lambda: fh.read(65536), b""):
+                h.update(chunk)
+    except OSError:
+        return "unreadable"
+    return h.hexdigest()
+
+
+def _closure_cache_key(store, roots, catalog_fp):
+    h = hashlib.sha256()
+    h.update(("termux-nix-closure-cache-v%d\0" % CLOSURE_CACHE_SCHEMA).encode())
+    h.update(_closure_store_key(store).encode("utf-8", "surrogateescape"))
+    h.update(b"\0")
+    h.update(catalog_fp.encode("utf-8", "surrogateescape"))
+    for p in sorted(set(roots)):
+        h.update(b"\0")
+        h.update(p.encode("utf-8", "surrogateescape"))
+    return h.hexdigest()
+
+
+def _closure_roots_fingerprint(roots):
+    rows = []
+    for p in sorted(set(roots)):
+        try:
+            st = os.stat(p)
+        except OSError:
+            return None
+        rows.append("%s\t%d\t%d\t%d" % (
+            p, st.st_dev, st.st_ino, st.st_mtime_ns))
+    return hashlib.sha256("\n".join(rows).encode(
+        "utf-8", "surrogateescape")).hexdigest()
+
+
+def _closure_cache_path(cache_dir, key):
+    return os.path.join(cache_dir, "closure-%s.json" % key)
+
+
+def _closure_cache_read(cache_dir, store, roots, catalog_fp):
+    if not cache_dir:
+        return None
+    key = _closure_cache_key(store, roots, catalog_fp)
+    file_path = _closure_cache_path(cache_dir, key)
+    try:
+        if not os.path.isfile(file_path):
+            return None
+        if os.path.getsize(file_path) > 64 * 1024 * 1024:
+            return None
+        with open(file_path, encoding="utf-8") as fh:
+            doc = json.load(fh)
+        if not isinstance(doc, dict):
+            return None
+        payload = doc.get("payload")
+        checksum = doc.get("checksum")
+        if not isinstance(payload, dict) or not isinstance(checksum, str):
+            return None
+        canonical = json.dumps(payload, sort_keys=True,
+                                separators=(",", ":")).encode("utf-8")
+        if hashlib.sha256(canonical).hexdigest() != checksum:
+            return None
+        if payload.get("schema") != CLOSURE_CACHE_SCHEMA:
+            return None
+        if payload.get("store") != _closure_store_key(store):
+            return None
+        if payload.get("roots_sha256") != key:
+            return None
+        if payload.get("catalog_sha256") != catalog_fp:
+            return None
+        fp = _closure_roots_fingerprint(roots)
+        if fp is None or payload.get("roots_fingerprint") != fp:
+            return None
+        paths = payload.get("paths")
+        if not isinstance(paths, list) or not all(
+                isinstance(p, str) and p for p in paths):
+            return None
+        # Un path inmutable del store que ya no existe no puede reutilizarse:
+        # se invalida y se recalcula el cierre completo.
+        if not all(os.path.isdir(p) for p in paths):
+            return None
+        return paths
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def _closure_cache_prune(cache_dir, keep):
+    try:
+        entries = []
+        for name in os.listdir(cache_dir):
+            if not (name.startswith("closure-") and name.endswith(".json")):
+                continue
+            full = os.path.join(cache_dir, name)
+            try:
+                entries.append((os.stat(full).st_mtime_ns, full))
+            except OSError:
+                continue
+        entries.sort(reverse=True)
+        for _mtime, full in entries[CLOSURE_CACHE_MAX_ENTRIES:]:
+            if full != keep:
+                try:
+                    os.unlink(full)
+                except OSError:
+                    pass
+    except OSError:
+        pass
+
+
+def _closure_cache_write(cache_dir, store, roots, paths, catalog_fp):
+    if not cache_dir:
+        return False
+    key = _closure_cache_key(store, roots, catalog_fp)
+    fp = _closure_roots_fingerprint(roots)
+    if fp is None:
+        return False
+    payload = {
+        "schema": CLOSURE_CACHE_SCHEMA,
+        "store": _closure_store_key(store),
+        "roots_sha256": key,
+        "roots_fingerprint": fp,
+        "catalog_sha256": catalog_fp,
+        "paths": list(paths),
+    }
+    canonical = json.dumps(payload, sort_keys=True,
+                            separators=(",", ":")).encode("utf-8")
+    doc = {"payload": payload,
+           "checksum": hashlib.sha256(canonical).hexdigest()}
+    tmp = None
+    try:
+        os.makedirs(cache_dir, exist_ok=True)
+        tmp = os.path.join(cache_dir, ".closure-%s.tmp.%d" % (key, os.getpid()))
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(doc, fh, sort_keys=True, separators=(",", ":"))
+            fh.write("\n")
+        os.replace(tmp, _closure_cache_path(cache_dir, key))
+        _closure_cache_prune(cache_dir, _closure_cache_path(cache_dir, key))
+        return True
+    except OSError:
+        if tmp:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+        return False
+
+
+def _closure_query_chunks(paths):
+    chunk = []
+    size = 0
+    for p in paths:
+        plen = len(p.encode("utf-8", "surrogateescape")) + 1
+        if chunk and (len(chunk) >= CLOSURE_QUERY_MAX_ARGS
+                       or size + plen > CLOSURE_QUERY_MAX_BYTES):
+            yield chunk
+            chunk = []
+            size = 0
+        chunk.append(p)
+        size += plen
+    if chunk:
+        yield chunk
+
+
+def _closure_query_store(nix_store, paths, conf_dir, state_dir, store_dir):
+    env = os.environ.copy()
+    if conf_dir:
+        env["NIX_CONF_DIR"] = conf_dir
+    if state_dir:
+        env["NIX_STATE_DIR"] = state_dir
+    if store_dir:
+        env["NIX_STORE_DIR"] = store_dir
+    out = []
+    seen = set()
+    invocations = 0
+    for chunk in _closure_query_chunks(paths):
+        invocations += 1
+        try:
+            proc = subprocess.run(
+                [nix_store, "--query", "--requisites", *chunk],
+                env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                check=False)
+        except OSError:
+            return None, invocations
+        if proc.returncode != 0:
+            return None, invocations
+        for line in proc.stdout.decode(
+                "utf-8", "surrogateescape").splitlines():
+            p = line.strip()
+            if p and p not in seen:
+                seen.add(p)
+                out.append(p)
+    return out, invocations
+
+
+def closure_query(args):
+    started = time.monotonic()
+    cur_roots = _snapshot_roots(args.cur_snapshot)
+    prev_roots = (_snapshot_roots(args.prev_snapshot)
+                   if args.prev_snapshot else [])
+    store = args.store or ""
+    cache_dir = args.cache_dir or ""
+    catalog_fp = _closure_catalog_fingerprint(args.catalog)
+    stats = {
+        "schema": 1,
+        "ok": False,
+        "mode": "empty",
+        "roots_total": len(cur_roots),
+        "roots_submitted": 0,
+        "query_invocations": 0,
+        "cache_hit": False,
+        "paths_total": 0,
+    }
+    paths = None
+
+    def finish(out_paths, mode, submitted, invocations, cache_hit):
+        stats.update({
+            "ok": True,
+            "mode": mode,
+            "roots_submitted": submitted,
+            "query_invocations": invocations,
+            "cache_hit": cache_hit,
+            "paths_total": len(out_paths),
+            "duration_s": round(time.monotonic() - started, 6),
+        })
+        tmp = args.out + ".tmp.%d" % os.getpid()
+        try:
+            with open(tmp, "w", encoding="utf-8") as fh:
+                for p in out_paths:
+                    fh.write(p + "\n")
+            os.replace(tmp, args.out)
+        except OSError:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            stats["ok"] = False
+            return 1
+        if args.stats_file:
+            tmp = args.stats_file + ".tmp.%d" % os.getpid()
+            try:
+                with open(tmp, "w", encoding="utf-8") as fh:
+                    json.dump(stats, fh, sort_keys=True)
+                    fh.write("\n")
+                os.replace(tmp, args.stats_file)
+            except OSError:
+                pass
+        return 0
+
+    if not cur_roots:
+        return finish([], "empty", 0, 0, False)
+
+    cached_cur = _closure_cache_read(cache_dir, store, cur_roots, catalog_fp)
+    if cached_cur is not None:
+        return finish(cached_cur, "cache", 0, 0, True)
+
+    prev_set = set(prev_roots)
+    cur_set = set(cur_roots)
+    if prev_roots and prev_set < cur_set:
+        cached_prev = _closure_cache_read(cache_dir, store, prev_roots, catalog_fp)
+        if cached_prev is not None:
+            added = [p for p in cur_roots if p not in prev_set]
+            added_paths, invocations = _closure_query_store(
+                args.nix_store, added, args.conf_dir, args.nix_state_dir,
+                args.store)
+            if added_paths is not None:
+                merged = []
+                seen = set()
+                for p in cached_prev + added_paths:
+                    if p not in seen:
+                        seen.add(p)
+                        merged.append(p)
+                _closure_cache_write(cache_dir, store, cur_roots, merged, catalog_fp)
+                return finish(merged, "incremental-add", len(added),
+                              invocations, True)
+
+    queried, invocations = _closure_query_store(
+        args.nix_store, cur_roots, args.conf_dir, args.nix_state_dir, store)
+    if queried is None:
+        stats["mode"] = "failed"
+        stats["query_invocations"] = invocations
+        stats["duration_s"] = round(time.monotonic() - started, 6)
+        if args.stats_file:
+            try:
+                with open(args.stats_file, "w", encoding="utf-8") as fh:
+                    json.dump(stats, fh, sort_keys=True)
+                    fh.write("\n")
+            except OSError:
+                pass
+        return 1
+    _closure_cache_write(cache_dir, store, cur_roots, queried, catalog_fp)
+    return finish(queried, "full", len(cur_roots), invocations, False)
+
+
+
 def fixed_paths(fixed):
     return {e.path for e in fixed.values()}
 
@@ -1611,6 +1948,17 @@ def main(argv=None):
     pp.add_argument("--max-search-states", type=int, default=20000,
                     help="presupuesto determinista de estados para la "
                          "búsqueda acotada de respaldo (default 20000)")
+    pc = sub.add_parser("closure")
+    pc.add_argument("--prev-snapshot", default="")
+    pc.add_argument("--cur-snapshot", required=True)
+    pc.add_argument("--out", required=True)
+    pc.add_argument("--cache-dir", default="")
+    pc.add_argument("--nix-store", required=True)
+    pc.add_argument("--store", default="")
+    pc.add_argument("--conf-dir", default="")
+    pc.add_argument("--catalog", default="")
+    pc.add_argument("--nix-state-dir", default="")
+    pc.add_argument("--stats-file", default="")
     args = ap.parse_args(argv)
     if args.cmd == "verify":
         return verify(args)
@@ -1618,6 +1966,8 @@ def main(argv=None):
         return snapshot_manifest(args)
     if args.cmd == "plan":
         return plan_closure(args)
+    if args.cmd == "closure":
+        return closure_query(args)
     return 2
 
 

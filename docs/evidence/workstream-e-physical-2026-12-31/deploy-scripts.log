@@ -1,0 +1,4 @@
+f78e6252e7899a2dcd89c717bc03a61a336a8f582162ca093c5a06d475ab6e2b  /data/data/com.termux/files/usr/nix/bin/termux-nix
+00758221d4f8b153dcf2490c22d1314407c90d888a9874a893f69744a9a81813  /data/data/com.termux/files/usr/nix/bin/termux-nix-activate
+680fdcb1f1cd925072ee022853eb36d8c067d39b8418aa34130c2de0e61855a9  /data/data/com.termux/files/usr/nix/bin/termux-nix-closure.py
+c269919c18a47c15acb02ff459535e8d8b6ade08fcd3219f1bf9540184deaf21  /data/data/com.termux/files/usr/nix/bin/termux-nix-profile-hook

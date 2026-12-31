@@ -1,0 +1,28 @@
+ping=ok
+nix=nix (Nix) 2.36.0
+profile=default-2-link
+target=/data/data/com.termux/files/usr/nix/store/hqkqci173m2sxkiqb05687k6jkmpd80v-profile
+default-1-link:
+bin
+etc
+include
+lib
+libexec
+manifest.json
+nix
+share
+var
+default-2-link:
+bin
+etc
+include
+lib
+libexec
+manifest.json
+nix
+share
+var
+act=
+closure_cache=absent
+alt_sha=dbe1664eecfb98e11d9f84d7c0e7d1cf0e38411251c3e7fd5df64a2b44130a21
+real_profile_elements 109
