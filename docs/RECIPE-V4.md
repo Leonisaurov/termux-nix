@@ -221,8 +221,11 @@ NAR hash de cada paquete fue idéntico en los tres backends:
 `recipe-v4-runtime-comparison-52954074247`). Las pruebas negativas
 (`mutableBashRejected`, `wrongToolchainDigest`, `missingBuilder`) pasan en
 los tres backends. El MicroVM aarch64 con SELinux enforcing se ejecuta con
-`--pty` (Nix necesita `/dev/ptmx` + devpts para abrir el PTY del builder) y su
-resultado se registra en el run de evidencia final.
+`--pty` (Nix necesita `/dev/ptmx` + devpts para abrir el PTY del builder) y en
+el run `52954074247` terminó **success** (job `163953365340`, TCG funcional,
+`RESULTADO: PASS microVM aarch64 SELinux enforcing Recipe v4; paquetes= 7`),
+con NAR hashes aarch64 idénticos entre intentos y `drvPath`/`outPath`
+coincidentes con el host aarch64.
 
 ### Separación de planos
 

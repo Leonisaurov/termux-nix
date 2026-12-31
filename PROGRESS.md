@@ -5568,3 +5568,74 @@ remoto (`result/bin/hello`) funcionan.
   `2e107550d8b1dc26a54e2115af12a1ccba881f7e` (más el commit documental de
   cierre); Recipe v4 / NPS-006 queda como siguiente workstream autorizado, sin
   iniciarse en esta sesión. No publicar ni promover releases.
+
+### Recipe v4 RV4-1 y correcciones base de locks/Python (sesión 71, 2026-12-31)
+
+- **Objetivo**: implementar el piloto Recipe v4 con toolchain inmutable para
+  NPS-006, adaptar la cualificación a Termux Runtime Fast/PRoot (con SELinux
+  simulado) y reservar MicroVM SELinux enforcing para el cierre, y corregir
+  dos regresiones base (locks de perfil PathLocks y resolución de módulos
+  Python del perfil activo) en la misma rama sin expandir el alcance.
+- **Baseline**: `main` `d6da47d036c7f2aba3d172e36583dd76f9e070ac`;
+  `v0.4.2-m22` permanece en `5088563917c1ede8b7ed6cf00436c108faf3fb50`.
+  Rama `feat/recipe-v4-immutable-builders`.
+- **Recipe v4**:
+  - `scripts/termux-recipe-v4.py` (fuente única de script/ATerm/default.nix),
+    `toolchains/recipe-v4/{x86_64,aarch64}.json` (54 componentes, S1 v1 como
+    bootstrap boundary), `pilot/recipe-v4/Packages-*` congelados y verificados
+    contra el índice APT firmado.
+  - `scripts/termux-apt-to-nix.py --recipe-version 4 --toolchain-manifest`,
+    `scripts/gen-flake.py --recipe-v4-toolchain`,
+    `scripts/build-catalog.sh`, `scripts/catalog-checkpoint.py`;
+    `scripts/recipe-v4-toolchain.py`, `scripts/recipe-v4-toolchain-build.py`,
+    `scripts/verify-recipe-v4-parity.py`.
+  - Paridad real Nix 2.36.0: 7/7 x86_64 y 7/7 aarch64 PASS
+    (`RESULTADO: PASS (paquetes=7, fallos=0)`).
+  - Termux Runtime Fast/PRoot/SELinux simulado: run `52954074247`, los tres
+    backends + comparación success, NAR hashes idénticos entre backends y
+    coincidentes con host; `mutableBashRejected`, `wrongToolchainDigest` y
+    `missingBuilder` PASS en los tres.
+  - MicroVM aarch64 SELinux enforcing (job `163953365340`, run `52954074247`):
+    **success**; `RESULTADO: PASS microVM aarch64 SELinux enforcing Recipe v4;
+    paquetes= 7`; `selinux_enforcing_verified=true`, `context=u:r:untrusted_app_27:s0:c1,c256,c512,c768`,
+    `enforce=1`, `pty=true`, `accel=tcg`.
+- **Locks de perfil**:
+  - Causa raíz confirmada contra Nix 2.36.0 `PathLocks`: el lock válido debe
+    tener size 0; los cuatro helpers escribían el PID, y el parche 0008 fijaba
+    `TERMUX_NIX_PROFILE_LOCKED=1` antes de `termuxLockProfile` en rollback.
+  - Corregidos `scripts/termux-nix`, `scripts/termux-nix-profile-hook`,
+    `scripts/nix-bootstrap-init`, `scripts/termux-nix-bootstrap` y
+    `packages/nix/0008-termux-profile-hook.patch`; flags ligados a
+    `TERMUX_NIX_PROFILE_LOCKED_PATH=<profile>` y verificación de inodo; tests
+    `tests/test_profile_lock_contract.py`, `test_m13_profile.py`,
+    `test_bootstrap_prefix.py`, `test_bootstrap_switch.py`.
+- **Python del perfil**:
+  - Reproducción baseline run `52936420291`: `reproduced: true`;
+    `sys.prefix` en el store `lcq2fzhb…-termux-python-3.14.11-x86_64`,
+    `python-msgpack` presente en output y perfil pero `import msgpack` falla
+    `ModuleNotFoundError`; `pkg install python-yt-dlp` rc=1 por `python-pip`
+    (`No module named 'pip'`).
+  - Corrección en `scripts/termux-nix-activate`: wrapper gestionado
+    `PYTHONHOME=$PREFIX` + `exec -a "$0"` + `sitecustomize.py` que limpia
+    entorno y fija `sys._base_executable`; reparación post-mantenimiento de
+    `lib/python*/site-packages/*` ausentes y manejo de directorios
+    `materialized` ausentes; tests `PythonProfileWrapperTests` y
+    mantenimiento en `tests/test_activation.py`.
+  - Cualificación runtime final ligera: run `52954122748`, proot/fast/fast-selinux-sim
+    **59/59 PASS** cada uno (pip/yt-dlp/módulos/extensiones/.pth/venv/rollback/
+    concurrencia/locks).
+  - MicroVM aarch64 SELinux enforcing (job `163954829322`): {MICROVM_BASE}.
+- **Verificación local**: tests focalizados `tests.test_recipe_v4`,
+  `tests.test_activation` (incl. wrapper y mantenimiento),
+  `tests.test_profile_lock_contract`, `tests.test_m13_profile`,
+  `tests.test_bootstrap_prefix/switch`: OK; suite completa local 1523 tests
+  con un fallo ajeno de entorno (`neovim-functional-gate: Lua/LPeg no
+  disponible`); lint CI `52956406049` **success** con **1523 tests OK
+  (skipped=15)** y ShellCheck OK.
+- **Límites**: NPS-006 sigue STAGED; migración de catálogo/caché/bootstrap es
+  RV4-2 (`docs/RECIPE-V4.md` §8); MicroVM aarch64 se cualifica en los jobs
+  finales; la brecha 16 KiB Android sigue abierta; no se tocó el teléfono
+  físico ni la distribución pública.
+- **Evidencia**: `docs/RECIPE-V4.md`, `docs/PROFILE-LOCKS-AND-PYTHON.md`,
+  `docs/evidence/recipe-v4-2026-12-31.md`,
+  `docs/adr/0013-recipe-v4-immutable-builder-toolchain.md`.

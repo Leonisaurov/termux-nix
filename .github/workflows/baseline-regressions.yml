@@ -438,7 +438,7 @@ jobs:
                    termux-nix-bootstrap nix-bootstrap-init; do
             extra_args+=(--extra "termux-nix/scripts/$f:/data/data/com.termux/files/usr/share/rv4-fixed-tools/$f")
           done
-          extra_args+=(--extra "termux-nix/ci/baseline-regression-runtime.sh:/data/data/com.termux/files/usr/bin/rv4-baseline-runtime.sh")
+          extra_args+=(--extra "termux-nix/ci/baseline-microvm-final.sh:/data/data/com.termux/files/usr/bin/rv4-baseline-runtime.sh")
           python3 proot-termux/termux-runtime/microvm/build-rootfs-image.py \
             --rootfs "$HOME/.termux-runtime/envs/aarch64/baseline-final/rootfs" \
             --out "$RUNNER_TEMP/nix-rootfs.img" \

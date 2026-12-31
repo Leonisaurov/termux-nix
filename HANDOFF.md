@@ -4,6 +4,84 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
+## Recipe v4 RV4-1 y correcciones base de locks/Python (2026-12-31, sesión 71)
+
+- **Estado Git**: rama `feat/recipe-v4-immutable-builders` sobre `main`
+  `d6da47d036c7f2aba3d172e36583dd76f9e070ac` (merge G
+  `2e107550d8b1dc26a54e2115af12a1ccba881f7e` preservado); sin merge a
+  `main` y sin cambios en la distribución pública (`v0.4.2-m22` sigue en
+  `5088563917c1ede8b7ed6cf00436c108faf3fb50`). PR draft: {PR_URL}.
+- **Recipe v4 / NPS-006 (sigue STAGED)**:
+  - Implementación compartida en `scripts/termux-recipe-v4.py`, integrada en
+    `scripts/termux-apt-to-nix.py` (`--recipe-version 4
+    --toolchain-manifest`), `scripts/gen-flake.py` (`--recipe-v4-toolchain`),
+    `scripts/build-catalog.sh` y `scripts/catalog-checkpoint.py`. Recetas
+    v1/v2/v3 intactas.
+  - Toolchain inmutable de 54 componentes (bash 5.3.20, dpkg 1.22.6-5,
+    coreutils 9.13, findutils 4.11.0, sed 4.10 + cierre `Depends`), construido
+    con la receta S1 v1 (bootstrap boundary sin ciclo). Manifiestos:
+    `toolchains/recipe-v4/{x86_64,aarch64}.json`; ids/digests
+    `termux-recipe-v4-x86_64-819b0a64f585ce60`
+    (`sha256:819b0a64f585ce603525271ffb360c1ffc17526a8fdf497d3b350cea70ded416`)
+    y `termux-recipe-v4-aarch64-03cf65b9d0e641d5`
+    (`sha256:03cf65b9d0e641d592496b9aee983225cd6b4238431a4b67f917eb1b95fbdc55`).
+  - Metadata congelada del piloto en `pilot/recipe-v4/Packages-{x86_64,aarch64}`
+    (7 paquetes: hello, libiconv, readline, ncurses, libandroid-support,
+    bzip2, libbz2) verificada contra el índice APT firmado.
+  - **Paridad real con Nix 2.36.0** en x86_64 y aarch64: 7/7 paquetes PASS
+    (`RESULTADO: PASS (paquetes=7, fallos=0)`), comparando builder, args,
+    env, inputDrvs, inputSrcs, ATerm del .drv, hash, drvPath, outPath y
+    referencias registradas.
+  - **Termux Runtime Fast/PRoot/SELinux simulado** (run `52954074247`):
+    `Termux Runtime proot`, `fast` y `fast-selinux-sim` success; comparación
+    cross-backend success con NAR hashes idénticos y coincidentes con host.
+    Pruebas negativas `mutableBashRejected`, `wrongToolchainDigest` y
+    `missingBuilder` PASS en los tres backends.
+  - **MicroVM aarch64 SELinux enforcing** (`job 163953365340`, run
+    `52954074247`): **success**; `RESULTADO: PASS microVM aarch64 SELinux
+    enforcing Recipe v4; paquetes= 7`, `selinux_enforcing_verified=true`,
+    `context=u:r:untrusted_app_27:s0:c1,c256,c512,c768`, `enforce=1`. Los 7
+    NAR hashes aarch64 coinciden entre los dos builds independientes.
+  - No se regeneró el catálogo público ni se publicó nada. El contrato de
+    migración RV4-2 está en `docs/RECIPE-V4.md` §8. NPS-006 no se declara
+    resuelto para el ecosistema completo.
+- **Correcciones base (independientes de Recipe v4)**:
+  - **Locks**: `scripts/termux-nix`, `scripts/termux-nix-profile-hook`,
+    `scripts/nix-bootstrap-init` y `scripts/termux-nix-bootstrap` dejaron de
+    escribir PIDs en `<profile>.lock` (PathLocks de Nix 2.36 exige size 0),
+    verifican inodo tras `flock`, recuperan locks contaminados truncando solo
+    con el flock exclusivo, y el parche 0008 adquiere el lock antes de fijar
+    `TERMUX_NIX_PROFILE_LOCKED=1` + `TERMUX_NIX_PROFILE_LOCKED_PATH=<profile>`.
+  - **Python**: `scripts/termux-nix-activate` enlaza `bin/python*` a un wrapper
+    gestionado con `PYTHONHOME=$PREFIX` y `exec -a "$0"`; un `sitecustomize.py`
+    privado limpia el entorno y fija `sys._base_executable` al intérprete del
+    prefijo. El postinst real de Python que borra `site-packages/pip` se
+    compensa re-enlazando solo `lib/python*/site-packages/*` ausentes de la
+    generación activa; directorios `materialized` ausentes se recrean.
+  - **Reproducción baseline** (run `52936420291`, bootstrap público
+    v0.4.2-m22): `reproduced: true`; `sys.prefix` apuntaba al store
+    (`lcq2fzhb…-termux-python-3.14.11-x86_64`), `python-msgpack` existía en
+    output y perfil pero `import msgpack` fallaba; `pkg install python-yt-dlp`
+    fallaba en postinst de `python-pip` (`ModuleNotFoundError: No module named
+    'pip'`).
+  - **Cualificación runtime** (run `52954122748`, commit `3bd9084`):
+    Termux Runtime proot/fast/fast-selinux-sim **3 × 59 PASS / 0 FAIL** con
+    Nix 2.36.0 real; cubre locks, recuperación de lock contaminado, interop
+    pkg/native Nix/rollback, Python (pip, yt-dlp, módulos puros, extensiones
+    nativas, `.pth`, venv, aislamiento del store, remove/rollback) y concurrencia.
+    Lint final en `52956406049` success
+    (**1523 tests OK, skipped=15**).
+  - **MicroVM aarch64 SELinux enforcing** (`job 163954829322`):
+    {MICROVM_BASE}.
+- **Límites**: no se ejecutó teléfono físico; el binario Nix de los bootstraps
+  públicos v0.4.2-m22 conserva el compilado previo del parche 0008 (la fuente
+  corregida se cualifica al reconstruirlo); la brecha 16 KiB Android sigue
+  abierta; no se publicó ni promovió ninguna release.
+- **Evidencia**: `docs/RECIPE-V4.md`,
+  `docs/PROFILE-LOCKS-AND-PYTHON.md`,
+  `docs/evidence/recipe-v4-2026-12-31.md`; ADR
+  `docs/adr/0013-recipe-v4-immutable-builder-toolchain.md`.
+
 ## Integración final Workstream G y cierre consolidado A–G (2026-12-31, sesión 70)
 
 - **Estado Git**: PR #13 (`fix/audit-general-robustness`,
