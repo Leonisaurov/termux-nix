@@ -233,7 +233,7 @@ def main() -> int:
     args = ap.parse_args()
     try:
         return args.func(args)
-    except rfl.FlakeError as exc:
+    except (rfl.FlakeError, OSError, UnicodeDecodeError, ValueError) as exc:
         print(f"gen-remote-flake: {exc}", file=sys.stderr)
         return 1
 

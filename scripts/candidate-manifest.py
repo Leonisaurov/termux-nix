@@ -130,9 +130,26 @@ def expected_snapshot(rs, src: dict, sid: str, arch: str,
     return rs.snapshot_id(meta)
 
 
+def _strict_json_loads(text: str, what: str):
+    def no_dups(pairs):
+        doc = {}
+        for key, value in pairs:
+            if key in doc:
+                raise ValueError(f"clave duplicada: {key}")
+            doc[key] = value
+        return doc
+
+    def no_const(value):
+        raise ValueError(f"constante JSON no permitida: {value}")
+
+    return json.loads(text, object_pairs_hook=no_dups,
+                      parse_constant=no_const)
+
+
 def _load_json(path: Path, what: str) -> dict:
     try:
-        doc = json.loads(path.read_text(encoding="utf-8"))
+        doc = _strict_json_loads(
+            path.read_text(encoding="utf-8"), what)
     except Exception as exc:
         raise ManifestError(f"{what} ilegible ({path.name}): {exc}") from exc
     if not isinstance(doc, dict):
@@ -473,7 +490,8 @@ def verify_manifest(doc: dict, config: Path, repo: str,
                     sig_path: Path | None = None) -> None:
     if pubkey is not None and manifest_path is not None and sig_path is not None:
         verify_signature(manifest_path, sig_path, pubkey)
-    if not isinstance(doc, dict) or doc.get("schema") not in (1, 2):
+    if not isinstance(doc, dict) or type(doc.get("schema")) is not int \
+            or doc.get("schema") not in (1, 2):
         raise ManifestError("manifiesto con schema no soportado")
     if doc.get("schema") == 2:
         # CI-012: manifiestos nuevos ligan el commit fuente completo.
@@ -625,7 +643,8 @@ def verify_manifest(doc: dict, config: Path, repo: str,
 
 def cmd_verify(args: argparse.Namespace) -> int:
     try:
-        doc = json.loads(args.manifest.read_text(encoding="utf-8"))
+        doc = _strict_json_loads(
+            args.manifest.read_text(encoding="utf-8"), "manifiesto")
     except Exception as exc:
         raise ManifestError(f"manifiesto ilegible: {exc}") from exc
     sig = args.sig or Path(str(args.manifest) + ".sig")

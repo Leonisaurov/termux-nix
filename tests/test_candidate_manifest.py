@@ -321,5 +321,24 @@ class CandidateManifestTests(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
 
 
+    def test_verify_rechaza_manifest_malformado_o_duplicado(self):
+        tmp = self.tmp / "bad-manifests"
+        tmp.mkdir()
+        for label, body in (
+                ("syntax", "{truncado"),
+                ("top-level", "[]"),
+                ("duplicate", '{"schema": 1, "schema": 1}'),
+                ("nan", '{"schema": 1, "x": NaN}')):
+            with self.subTest(label=label):
+                path = tmp / f"{label}.json"
+                path.write_text(body, encoding="utf-8")
+                r = self._run(
+                    "verify", "--manifest", str(path),
+                    "--config", str(self.config), "--pubkey", str(self.pub))
+                self.assertNotEqual(r.returncode, 0)
+                self.assertNotIn("Traceback", r.stderr)
+                self.assertIn("candidate-manifest: FAIL", r.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

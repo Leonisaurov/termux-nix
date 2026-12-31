@@ -102,6 +102,22 @@ class RepoSyncTests(unittest.TestCase):
         args += list(extra)
         return subprocess.run(args, capture_output=True, text=True)
 
+    def test_config_json_malformado_o_utf8_invalido_falla_controlado(self):
+        bad = self.root / "bad-repos.json"
+        for label, raw in (
+                ("syntax", b"{truncado"),
+                ("top-level", b"[]"),
+                ("utf8", b'{"schema": 1, "sources": {"x": "\xff"}}')):
+            with self.subTest(label=label):
+                bad.write_bytes(raw)
+                r = subprocess.run(
+                    [sys.executable, str(SCRIPT), "--config", str(bad),
+                     "--pilots", str(PILOTS), "sources"],
+                    capture_output=True, text=True)
+                self.assertNotEqual(r.returncode, 0)
+                self.assertNotIn("Traceback", r.stderr)
+                self.assertIn("repo-sync:", r.stderr)
+
     def test_sources_excluye_main_y_pacman_y_ordena_por_prioridad(self):
         res = subprocess.run(
             [sys.executable, str(SCRIPT), "--config", str(CONFIG),

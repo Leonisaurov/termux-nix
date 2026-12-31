@@ -210,5 +210,46 @@ class PagesCacheValidationTests(unittest.TestCase):
         self.assertIn("00000000000000000000000000000000.nar.zst", names)
 
 
+    def test_assets_file_json_invalido_o_ilegible_falla_controlado(self):
+        url = ("https://github.com/Leonisaurov/termux-nix/releases/download/"
+               "nar-pilot-x11-x86_64-0/a.nar.xz")
+        self.write_narinfo(self.h1, "termux-alpha-1.0-x86_64", url)
+        (self.dest / "nar/a.nar.xz").unlink()
+        for label, body in (
+                ("syntax", "{truncado"),
+                ("top-level", "[]"),
+                ("tag-list", '{"nar-pilot-x11-x86_64-0": "no-lista"}'),
+                ("tag-items", '{"nar-pilot-x11-x86_64-0": [123]}')):
+            with self.subTest(label=label):
+                self.assets.write_text(body, encoding="utf-8")
+                with self.assertRaises(vpc.ValidationError):
+                    self.run_validate()
+        if __import__("os").geteuid() != 0:
+            self.assets.write_text(
+                '{"nar-pilot-x11-x86_64-0": ["a.nar.xz"]}',
+                encoding="utf-8")
+            self.assets.chmod(0)
+            try:
+                with self.assertRaises(vpc.ValidationError) as ctx:
+                    self.run_validate()
+            finally:
+                self.assets.chmod(0o644)
+            self.assertIn("assets-file ilegible", str(ctx.exception))
+
+    def test_directorio_de_cache_ilegible_falla_controlado(self):
+        if __import__("os").geteuid() == 0:
+            self.skipTest("chmod 0 no bloquea lecturas de root")
+        sub = self.dest / "privado"
+        sub.mkdir()
+        (sub / "x").write_text("x")
+        sub.chmod(0)
+        try:
+            with self.assertRaises(vpc.ValidationError) as ctx:
+                self.run_validate()
+        finally:
+            sub.chmod(0o755)
+        self.assertIn("no se pudo recorrer", str(ctx.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

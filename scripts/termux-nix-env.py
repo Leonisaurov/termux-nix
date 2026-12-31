@@ -114,13 +114,45 @@ def tx_path(name: str) -> Path:
     return profile_state(name) / "tx.json"
 
 
+def _strict_json_loads(text: str, what: str, code: int = 1):
+    def no_dups(pairs):
+        doc = {}
+        for key, value in pairs:
+            if key in doc:
+                raise EnvError(f"{what}: clave duplicada: {key}", code)
+            doc[key] = value
+        return doc
+
+    def no_const(value):
+        raise EnvError(f"{what}: constante JSON no permitida: {value}", code)
+
+    try:
+        return json.loads(text, object_pairs_hook=no_dups,
+                          parse_constant=no_const)
+    except EnvError:
+        raise
+    except (json.JSONDecodeError, ValueError) as exc:
+        raise EnvError(f"{what}: JSON inválido: {exc}", code) from exc
+
+
+def _load_json_file(path: Path, what: str, code: int = 1):
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise EnvError(f"no se pudo leer {what} ({path}): {exc}", code) from exc
+    except UnicodeDecodeError as exc:
+        raise EnvError(
+            f"{what} no es UTF-8 válido ({path}): {exc}", code) from exc
+    return _strict_json_loads(text, what, code)
+
+
 def validate_spec(raw) -> dict:
     if not isinstance(raw, dict):
         raise EnvError("spec debe ser un objeto JSON", 2)
     unknown = sorted(set(raw) - SPEC_KEYS)
     if unknown:
         raise EnvError(f"spec con claves desconocidas: {unknown}", 2)
-    if raw.get("schema") != 1:
+    if type(raw.get("schema")) is not int or raw.get("schema") != 1:
         raise EnvError("spec.schema debe ser 1", 2)
     flake = raw.get("flake")
     if not isinstance(flake, str) or not flake.strip():
@@ -165,18 +197,18 @@ def validate_spec(raw) -> dict:
 
 def load_spec_file(path: Path) -> dict:
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except OSError as exc:
-        raise EnvError(f"no se pudo leer spec {path}: {exc}", 2) from exc
-    except json.JSONDecodeError as exc:
-        raise EnvError(f"spec JSON inválido ({path}): {exc}", 2) from exc
+        raw = _load_json_file(path, "spec", 2)
+    except EnvError as exc:
+        raise EnvError(str(exc), 2) from exc
     return validate_spec(raw)
 
 
 def load_saved_spec(name: str) -> dict:
     path = spec_path_default(name)
-    if not path.is_file():
+    if not os.path.lexists(path):
         raise EnvError(f"perfil {name!r} sin spec declarativo guardado ({path})")
+    if not path.is_file():
+        raise EnvError(f"spec declarativo no es un fichero legible: {path}")
     return load_spec_file(path)
 
 
@@ -298,17 +330,41 @@ def format_plan(plan: dict) -> str:
     return "\n".join(lines)
 
 
+def _validate_history(doc, path) -> list[dict]:
+    if not isinstance(doc, list):
+        raise EnvError(f"historial declarativo inválido ({path}): se esperaba una lista")
+    for idx, entry in enumerate(doc):
+        if not isinstance(entry, dict):
+            raise EnvError(
+                f"historial declarativo inválido ({path}): entrada {idx} no es objeto")
+        link = entry.get("link")
+        if link is not None and not isinstance(link, str):
+            raise EnvError(
+                f"historial declarativo inválido ({path}): link de entrada {idx}")
+        paths = entry.get("paths")
+        if paths is not None and (
+                not isinstance(paths, list)
+                or any(not isinstance(p, str) for p in paths)):
+            raise EnvError(
+                f"historial declarativo inválido ({path}): paths de entrada {idx}")
+        if entry.get("spec") is not None:
+            try:
+                validate_spec(entry["spec"])
+            except EnvError as exc:
+                raise EnvError(
+                    f"historial declarativo inválido ({path}): "
+                    f"spec de entrada {idx}: {exc}", 1) from exc
+    return doc
+
+
 def read_history(name: str) -> list[dict]:
     path = history_path(name)
-    if not path.is_file():
+    if not os.path.lexists(path):
         return []
-    try:
-        doc = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise EnvError(f"historial declarativo inválido ({path}): {exc}") from exc
-    if not isinstance(doc, list) or any(not isinstance(e, dict) for e in doc):
-        raise EnvError(f"historial declarativo inválido ({path})")
-    return doc
+    if not path.is_file():
+        raise EnvError(f"historial declarativo no es un fichero legible ({path})")
+    doc = _load_json_file(path, "historial declarativo")
+    return _validate_history(doc, path)
 
 
 def write_json_atomic(path: Path, value) -> None:
@@ -384,8 +440,9 @@ def _generation_links(name: str) -> list[str]:
                         and entry.name.endswith("-link")
                         and entry.is_symlink()):
                     out.append(str(entry))
-    except OSError:
-        pass
+    except OSError as exc:
+        raise EnvError(
+            f"no se pudieron inspeccionar las generaciones de {name!r}: {exc}") from exc
     return out
 
 
@@ -410,13 +467,12 @@ def _restore_profile_link(name: str, target: str | None) -> bool:
         return False
 
 
-def _read_json_snapshot(path: Path):
+def _read_json_snapshot(path: Path, what: str, code: int = 1):
+    if not os.path.lexists(path):
+        return None
     if not path.is_file():
-        return None
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return None
+        raise EnvError(f"{what} no es un fichero legible: {path}", code)
+    return _load_json_file(path, what, code)
 
 
 def _cleanup_new_links(name: str, before_links: list[str],
@@ -425,6 +481,7 @@ def _cleanup_new_links(name: str, before_links: list[str],
     keep = {os.path.normpath(p) for p in before_links
             if isinstance(p, str)}
     keep_base = os.path.basename(keep_target) if keep_target else None
+    failed = []
     for link in _generation_links(name):
         if os.path.normpath(link) in keep:
             continue
@@ -438,18 +495,32 @@ def _cleanup_new_links(name: str, before_links: list[str],
                 pass
         try:
             os.unlink(link)
-        except OSError:
-            pass
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            failed.append(f"{link}: {exc}")
+    if failed:
+        raise EnvError(
+            "no se pudieron retirar enlaces de generación nuevos: "
+            + "; ".join(failed))
 
 
 def _transaction_snapshot(name: str, op: str) -> dict:
+    spec_path = spec_path_default(name)
+    before_spec = _read_json_snapshot(spec_path, "spec guardado", 2)
+    if before_spec is not None:
+        before_spec = validate_spec(before_spec)
+    hist_path = history_path(name)
+    before_history = _read_json_snapshot(hist_path, "historial guardado")
+    if before_history is not None:
+        before_history = _validate_history(before_history, hist_path)
     return {
         "schema": 1,
         "op": op,
         "before_link": _profile_link(name),
         "before_links": _generation_links(name),
-        "before_spec": _read_json_snapshot(spec_path_default(name)),
-        "before_history": _read_json_snapshot(history_path(name)),
+        "before_spec": before_spec,
+        "before_history": before_history,
     }
 
 
@@ -460,8 +531,10 @@ def _write_transaction(name: str, tx: dict) -> None:
 def _clear_transaction(name: str) -> None:
     try:
         os.unlink(tx_path(name))
-    except OSError:
+    except FileNotFoundError:
         pass
+    except OSError as exc:
+        raise EnvError(f"no se pudo retirar {tx_path(name)}: {exc}") from exc
 
 
 def _recover_transaction(name: str) -> bool:
@@ -469,44 +542,65 @@ def _recover_transaction(name: str) -> bool:
 
     Restaura el enlace del perfil (o lo elimina si before_link era None),
     retira enlaces de generación nuevos conservando before_links, restaura
-    spec/history e elimina tx.json.
+    spec/history e elimina tx.json. Un tx.json ilegible o una restauración
+    fallida conservan el fichero como evidencia y fallan de forma controlada.
     """
     txp = tx_path(name)
+    if not os.path.lexists(txp):
+        return False
     if not txp.is_file():
-        return False
+        raise EnvError(f"transacción pendiente no legible: {txp}")
     try:
-        tx = json.loads(txp.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        tx = None
+        tx = _load_json_file(txp, "transacción pendiente")
+    except EnvError as exc:
+        raise EnvError(
+            f"transacción pendiente ilegible ({txp}); se conserva: {exc}") from exc
     if not isinstance(tx, dict):
-        _clear_transaction(name)
-        return False
+        raise EnvError(
+            f"transacción pendiente inválida ({txp}); se conserva")
     before_link = tx.get("before_link")
-    if not isinstance(before_link, str) or not before_link:
+    if before_link is not None and not isinstance(before_link, str):
+        raise EnvError(
+            f"transacción pendiente inválida ({txp}): before_link")
+    if not before_link:
         before_link = None
     raw_links = tx.get("before_links")
-    before_links = ([p for p in raw_links if isinstance(p, str)]
-                    if isinstance(raw_links, list) else [])
-    _cleanup_new_links(name, before_links, before_link)
-    _restore_profile_link(name, before_link)
-    spec_file = spec_path_default(name)
+    if raw_links is not None and (
+            not isinstance(raw_links, list)
+            or any(not isinstance(p, str) for p in raw_links)):
+        raise EnvError(
+            f"transacción pendiente inválida ({txp}): before_links")
+    before_links = raw_links or []
     before_spec = tx.get("before_spec")
+    if before_spec is not None:
+        before_spec = validate_spec(before_spec)
+    before_history = tx.get("before_history")
+    if before_history is not None:
+        before_history = _validate_history(
+            before_history, f"{txp}:before_history")
+    _cleanup_new_links(name, before_links, before_link)
+    if not _restore_profile_link(name, before_link):
+        raise EnvError(
+            f"no se pudo restaurar el perfil {name!r} desde {txp}; "
+            "se conserva la transacción pendiente")
+    spec_file = spec_path_default(name)
     if before_spec is None:
         try:
             if os.path.lexists(spec_file):
                 os.unlink(spec_file)
-        except OSError:
-            pass
+        except OSError as exc:
+            raise EnvError(
+                f"no se pudo retirar {spec_file}: {exc}") from exc
     else:
         write_json_atomic(spec_file, before_spec)
     hist_file = history_path(name)
-    before_history = tx.get("before_history")
     if before_history is None:
         try:
             if os.path.lexists(hist_file):
                 os.unlink(hist_file)
-        except OSError:
-            pass
+        except OSError as exc:
+            raise EnvError(
+                f"no se pudo retirar {hist_file}: {exc}") from exc
     else:
         write_json_atomic(hist_file, before_history)
     _clear_transaction(name)
@@ -577,20 +671,17 @@ def cmd_apply(args) -> int:
         if plan["noop"]:
             # Actualiza la declaración aunque no cambie el perfil (p.ej. vars).
             old_spec = None
-            if spec_path_default(name).is_file():
-                try:
-                    old_spec = load_saved_spec(name)
-                except EnvError:
-                    old_spec = None
+            if os.path.lexists(spec_path_default(name)):
+                old_spec = load_saved_spec(name)
             if old_spec == spec:
                 write_json_atomic(spec_path_default(name), spec)
             else:
                 # La spec declarada cambia sin tocar el perfil: registra la
                 # entrada para que rollback no se salte este estado declarado.
+                history = read_history(name)
                 tx = _transaction_snapshot(name, "apply-noop")
                 _write_transaction(name, tx)
                 try:
-                    history = read_history(name)
                     entry = {
                         "appliedAt": datetime.datetime.now(
                             datetime.timezone.utc)
@@ -615,11 +706,11 @@ def cmd_apply(args) -> int:
         tx = _transaction_snapshot(name, "apply")
         before_link = tx["before_link"]
         before_links = tx["before_links"]
+        # Leer el estado previo antes de abrir la transacción: un fallo aquí
+        # no debe convertirse en una lista vacía que confunda el rollback.
+        before_paths = active_paths(name)
+        history = read_history(name)
         _write_transaction(name, tx)
-        try:
-            before_paths = active_paths(name)
-        except EnvError:
-            before_paths = []
         ok = True
         try:
             profile.parent.mkdir(parents=True, exist_ok=True)
@@ -652,7 +743,9 @@ def cmd_apply(args) -> int:
                 # retira el perfil y los enlaces de generación creados y
                 # re-propaga el error original.
                 _cleanup_new_links(name, before_links)
-                _restore_profile_link(name, None)
+                if not _restore_profile_link(name, None):
+                    raise EnvError(
+                        "apply falló y no se pudo retirar el perfil creado")
                 _recover_transaction(name)
                 raise
             restored = _rollback_until(name, before_link, before_paths)
@@ -664,7 +757,6 @@ def cmd_apply(args) -> int:
             raise
         if not ok:
             return 1
-        history = read_history(name)
         entry = {
             "appliedAt": datetime.datetime.now(datetime.timezone.utc)
             .strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -707,7 +799,10 @@ def cmd_rollback(args) -> int:
         before_link = tx["before_link"]
         _write_transaction(name, tx)
         if not _rollback_to_link(name, target_link):
-            _restore_profile_link(name, before_link)
+            if not _restore_profile_link(name, before_link):
+                raise EnvError(
+                    f"no se pudo volver a la generación {target_link} ni "
+                    f"restaurar {before_link}; se conserva la transacción")
             _clear_transaction(name)
             raise EnvError(
                 f"no se pudo volver a la generación {target_link} con nix profile rollback")
@@ -715,7 +810,10 @@ def cmd_rollback(args) -> int:
         if now_paths != target_paths:
             # Restaura el enlace pre-rollback antes de fallar para no dejar
             # el perfil en una generación incoherente con el historial.
-            _restore_profile_link(name, before_link)
+            if not _restore_profile_link(name, before_link):
+                raise EnvError(
+                    "la generación tras rollback no coincide y no se pudo "
+                    f"restaurar {before_link}; se conserva la transacción")
             _clear_transaction(name)
             raise EnvError(
                 "la generación tras rollback no coincide con el estado declarado anterior")
@@ -746,11 +844,9 @@ def cmd_show(args) -> int:
     paths = active_paths(name)
     spec_file = spec_path_default(name)
     spec = None
-    if spec_file.is_file():
-        try:
-            spec = load_spec_file(spec_file)
-        except EnvError:
-            spec = None
+    if os.path.lexists(spec_file):
+        # Un spec guardado inválido es un error visible, no «sin spec».
+        spec = load_spec_file(spec_file)
     history = read_history(name)
     result = {
         "schema": 1,
@@ -811,10 +907,7 @@ def cmd_list(args) -> int:
                 names.add(entry.name)
     out = []
     for name in sorted(names):
-        try:
-            paths = active_paths(name)
-        except EnvError:
-            paths = []
+        paths = active_paths(name)
         out.append({"name": name, "profile": str(profile_path(name)),
                     "exists": os.path.lexists(profile_path(name)),
                     "paths": paths})
@@ -882,6 +975,10 @@ def main(argv: list[str] | None = None) -> int:
     except EnvError as exc:
         print(f"termux-nix env: {exc}", file=sys.stderr)
         return exc.code
+    except OSError as exc:
+        print(f"termux-nix env: error de sistema de archivos: {exc}",
+              file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

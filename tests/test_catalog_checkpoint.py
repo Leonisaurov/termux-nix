@@ -426,5 +426,41 @@ class CheckpointTests(unittest.TestCase):
                           f"beta\t2.0\t{store('beta', '2.0')}"])
 
 
+    def test_state_o_packages_json_corruptos_fallan_controlado(self):
+        cases = (
+            ("state-syntax", lambda: self.state.write_text("{truncado"),
+             ("select",)),
+            ("state-list", lambda: self.state.write_text("[]"),
+             ("select",)),
+            ("state-duplicate", lambda: self.state.write_text(
+                '{"store_dir": "/a", "store_dir": "/b"}'), ("select",)),
+            ("packages-syntax", lambda: self.spec.write_text("{truncado"),
+             ("select",)),
+            ("packages-list", lambda: self.spec.write_text("[]"),
+             ("select",)),
+            ("packages-element", lambda: self.spec.write_text(
+                '{"alpha": "no-dict"}'), ("select",)),
+        )
+        for label, corrupt, (_cmd,) in cases:
+            with self.subTest(label=label):
+                self.setUp()
+                corrupt()
+                cmd = ["python3", str(SCRIPT), "select",
+                       "--packages-json", str(self.spec),
+                       "--done-file", str(self.done), "--arch", "x86_64",
+                       "--state-file", str(self.state),
+                       "--converter-rev", "rev1",
+                       "--store-dir", "/data/data/com.termux/files/usr/nix/store",
+                       "--max-packages", "10",
+                       "--pending-out", str(self.pending),
+                       "--batch-out", str(self.batch)]
+                proc = subprocess.run(cmd, capture_output=True, text=True)
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertNotIn("Traceback", proc.stderr)
+                self.assertIn("catalog-checkpoint:", proc.stderr)
+                self.assertFalse(self.pending.exists())
+                self.assertFalse(self.batch.exists())
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -339,6 +339,7 @@ _PROFILE_PATHS_CACHE=''
 _PROFILE_KEY=''
 _PROFILE_PATHS=()
 _PROFILE_ENTRIES=()
+_PROFILE_LOAD_INVALID=''
 PROFILE_SEP=$'\x1f'
 
 profile_paths_invalidate() {
@@ -346,6 +347,7 @@ profile_paths_invalidate() {
     _PROFILE_KEY=''
     _PROFILE_PATHS=()
     _PROFILE_ENTRIES=()
+    _PROFILE_LOAD_INVALID=''
 }
 
 # Identidad de la generación activa del perfil: si el enlace cambia (otra
@@ -386,6 +388,7 @@ profile_load() {
     fi
     local line elem attr orig path nix_bin trimmed
     local -a entries=() paths=()
+    _PROFILE_LOAD_INVALID=''
     if profile_modern; then
         nix_tool_path_set nix
         nix_bin=$NIX_TOOL_CAND
@@ -393,31 +396,76 @@ profile_load() {
         nix_bin=''
     fi
     if [ -n "$nix_bin" ]; then
-        local json=''
+        local json='' parsed=''
         if ! json=$(NIX_CONF_DIR="$CONF_DIR" "$nix_bin" profile list \
                 --profile "$PROFILE" --json 2>/dev/null); then
+            if [ -e "$PROFILE" ] || [ -L "$PROFILE" ]; then
+                note "no se pudo consultar el perfil $PROFILE con nix profile list"
+            fi
+            return 1
+        fi
+        # TN-002/TN-004: no convertir una respuesta JSON inválida o con
+        # estructura inesperada en un perfil vacío (la sustitución de proceso
+        # antigua ignoraba el rc del parser). El parseo valida el contrato y
+        # el fallo se propaga antes de mutar el perfil.
+        if ! parsed=$(python3 -c '
+import json, sys
+
+def no_dups(pairs):
+    doc = {}
+    for key, value in pairs:
+        if key in doc:
+            raise ValueError(f"clave duplicada: {key}")
+        doc[key] = value
+    return doc
+
+def no_const(value):
+    raise ValueError(f"constante JSON no permitida: {value}")
+
+try:
+    data = json.load(sys.stdin, object_pairs_hook=no_dups,
+                     parse_constant=no_const)
+except Exception as exc:
+    sys.stderr.write(f"JSON inválido: {exc}\n")
+    raise SystemExit(1)
+if not isinstance(data, dict):
+    sys.stderr.write("la respuesta de nix profile list no es un objeto JSON\n")
+    raise SystemExit(1)
+els = data.get("elements")
+if not isinstance(els, dict):
+    sys.stderr.write("la respuesta no contiene elements como objeto\n")
+    raise SystemExit(1)
+for name, el in els.items():
+    if not isinstance(name, str) or not name:
+        sys.stderr.write("elemento con nombre inválido\n")
+        raise SystemExit(1)
+    if not isinstance(el, dict):
+        sys.stderr.write(f"elemento inválido: {name}\n")
+        raise SystemExit(1)
+    if not isinstance(el.get("active", True), bool):
+        sys.stderr.write(f"active inválido en {name}\n")
+        raise SystemExit(1)
+    store_paths = el.get("storePaths")
+    if not isinstance(store_paths, list):
+        sys.stderr.write(f"storePaths inválido en {name}\n")
+        raise SystemExit(1)
+    attr = str(el.get("attrPath", "") or "")
+    orig = str(el.get("originalUrl", "") or "")
+    for path in store_paths:
+        if not isinstance(path, str) or not path.startswith("/"):
+            sys.stderr.write(f"storePath inválido en {name}: {path!r}\n")
+            raise SystemExit(1)
+        sys.stdout.write(f"{name}\x1f{attr}\x1f{orig}\x1f{path}\n")
+' <<< "$json"); then
+            _PROFILE_LOAD_INVALID=1
+            note "respuesta inválida de nix profile list --json para $PROFILE"
             return 1
         fi
         while IFS="$PROFILE_SEP" read -r elem attr orig path; do
             [ -n "$path" ] || continue
             entries+=("${elem}${PROFILE_SEP}${attr}${PROFILE_SEP}${orig}${PROFILE_SEP}${path}")
             paths+=("$path")
-        done < <(printf '%s' "$json" | python3 -c '
-import json, sys
-try:
-    data = json.load(sys.stdin)
-except Exception:
-    data = {}
-els = data.get("elements", {})
-items = els.items() if isinstance(els, dict) else []
-for name, el in items:
-    if not isinstance(el, dict) or not el.get("active", True):
-        continue
-    attr = str(el.get("attrPath", "") or "")
-    orig = str(el.get("originalUrl", "") or "")
-    for path in el.get("storePaths", []) or []:
-        print(f"{name}\x1f{attr}\x1f{orig}\x1f{path}")
-')
+        done <<< "$parsed"
         _PROFILE_ENTRIES=("${entries[@]}")
         _PROFILE_PATHS=("${paths[@]}")
         _PROFILE_KEY=$(profile_current_path 2>/dev/null || true)
@@ -426,7 +474,12 @@ for name, el in items:
     fi
     # Legado nix-env
     local out=''
-    out=$(NIX_CONF_DIR="$CONF_DIR" nix_tool nix-env -p "$PROFILE" -q --out-path 2>/dev/null || true)
+    if ! out=$(NIX_CONF_DIR="$CONF_DIR" nix_tool nix-env -p "$PROFILE" -q --out-path 2>/dev/null); then
+        if [ -e "$PROFILE" ] || [ -L "$PROFILE" ]; then
+            note "no se pudo consultar el perfil $PROFILE con nix-env"
+        fi
+        return 1
+    fi
     while IFS= read -r line; do
         trimmed=${line#"${line%%[![:space:]]*}"}
         [ -n "$trimmed" ] || continue
@@ -439,6 +492,25 @@ for name, el in items:
     _PROFILE_KEY=$(profile_current_path 2>/dev/null || true)
     _PROFILE_PATHS_CACHE=1
     return 0
+}
+
+# Igual que profile_load, salvo que un perfil existente ilegible es un error
+# controlado (perfil ausente = perfil vacío). Evita que un JSON inválido se
+# trate como cero paquetes en operaciones de consulta o mutación.
+profile_load_or_empty() {
+    if profile_load; then
+        return 0
+    fi
+    if [ "$_PROFILE_LOAD_INVALID" = 1 ] \
+            || [ -e "$PROFILE" ] || [ -L "$PROFILE" ]; then
+        note "no se pudo leer el perfil $PROFILE"
+        return 1
+    fi
+    return 0
+}
+
+profile_load_or_die() {
+    profile_load_or_empty || die "no se pudo leer el perfil $PROFILE"
 }
 
 profile_entries() { # elemento<US>attr<US>origen<US>path
@@ -1247,10 +1319,12 @@ cmd_switch() {
 }
 
 profile_current_path() {
-    local link=${1:-$PROFILE} target
+    local link=${1:-$PROFILE} target hops=0
     [ -L "$link" ] || return 1
     while [ -L "$link" ]; do
-        target=$(readlink "$link")
+        hops=$((hops + 1))
+        [ "$hops" -le 40 ] || return 1
+        target=$(readlink "$link") || return 1
         case "$target" in
             /*) link=$target ;;
             *) link=$(dirname "$link")/$target ;;
@@ -1913,10 +1987,19 @@ try:
 except Exception as exc:
     sys.stderr.write("termux-nix: plan S1 ilegible: %s\n" % exc)
     raise SystemExit(1)
+if not isinstance(data, dict):
+    sys.stderr.write("termux-nix: plan S1 no es un objeto JSON\n")
+    raise SystemExit(1)
+for key in ("add", "remove"):
+    values = data.get(key, [])
+    if not isinstance(values, list) or any(
+            not isinstance(p, str) or not p for p in values):
+        sys.stderr.write("termux-nix: plan S1 con %s inválido\n" % key)
+        raise SystemExit(1)
 with open(sys.argv[2], "w", encoding="utf-8") as fh:
-    fh.write("".join(str(p) + "\n" for p in data.get("add", [])))
+    fh.write("".join(p + "\n" for p in data.get("add", [])))
 with open(sys.argv[3], "w", encoding="utf-8") as fh:
-    fh.write("".join(str(p) + "\n" for p in data.get("remove", [])))
+    fh.write("".join(p + "\n" for p in data.get("remove", [])))
 PY
 }
 
@@ -2071,7 +2154,10 @@ install_missing_closure() { # prev-snapshot [spec...]
     local base=$1; shift
     local p
     profile_paths_invalidate
-    profile_load || true
+    profile_load_or_empty || {
+        note "no se pudo leer el perfil tras instalar; no se completa el cierre"
+        return 1
+    }
     local -a closure_active=("${_PROFILE_PATHS[@]}")
     if ! s1_plan_for_active "$base" "${closure_active[@]}"; then
         note "plan S1 rechazado (conflictos/dependencias)"
@@ -2119,7 +2205,7 @@ pkg_install_legacy() {
     prev=$(profile_current_path || true)
     local prev_snap=$STATE_DIR/.prev-installed.$$
     local -a _prev_paths=()
-    profile_load || true
+    profile_load_or_die
     _prev_paths=("${_PROFILE_PATHS[@]}")
     installed_snapshot "$prev_snap" "${_prev_paths[@]}"
     if ! nix_tool_diag "nix-env install" nix-env -p "$PROFILE" "${opts[@]}" -i "${specs[@]}"; then
@@ -2141,7 +2227,13 @@ pkg_install_legacy() {
     # Breaks de lo nuevo contra el universo final) ya con todo realizado
     # y antes de activar nada.
     local -a new_paths=()
-    profile_load || true
+    if ! profile_load_or_empty; then
+        note "no se pudo leer el perfil tras instalar; se revierte el perfil"
+        tx_revert_failed "$prev" "" "instalación"
+        rm -f "$prev_snap"
+        lock_release
+        die "instalación rechazada: perfil ilegible tras la mutación"
+    fi
     new_paths=("${_PROFILE_PATHS[@]}")
     if ! verify_transaction "$prev_snap" "${new_paths[@]}"; then
         note "instalación rechazada (Conflicts/dependencias, ver arriba); se revierte el perfil"
@@ -2183,23 +2275,22 @@ pkg_remove_legacy() {
     # 'bas?' no debe colar un essential. Lista en $CONF_DIR/essential.txt.
     if [ "$force" -ne 1 ] && [ -f "$CONF_DIR/essential.txt" ]; then
         local ipath iname hit n2
-        if profile_load; then
-            for ipath in "${_PROFILE_PATHS[@]}"; do
-                resolve_package_name "$ipath" || continue
-                iname=$PACKAGE_NAME
-                [ -n "$iname" ] || continue
-                # ¿Está entre los resueltos a quitar? (por nombre de perfil)
-                hit=0
-                for n2 in "${names[@]}"; do
-                    case "$n2" in
-                        "$iname"|"$iname"-*) hit=1 ;;
-                    esac
-                done
-                if [ "$hit" -eq 1 ] && grep -qxF "$iname" "$CONF_DIR/essential.txt"; then
-                    die "paquete Essential, no se elimina: $iname (usa --force si sabes lo que haces)"
-                fi
+        profile_load_or_die
+        for ipath in "${_PROFILE_PATHS[@]}"; do
+            resolve_package_name "$ipath" || continue
+            iname=$PACKAGE_NAME
+            [ -n "$iname" ] || continue
+            # ¿Está entre los resueltos a quitar? (por nombre de perfil)
+            hit=0
+            for n2 in "${names[@]}"; do
+                case "$n2" in
+                    "$iname"|"$iname"-*) hit=1 ;;
+                esac
             done
-        fi
+            if [ "$hit" -eq 1 ] && grep -qxF "$iname" "$CONF_DIR/essential.txt"; then
+                die "paquete Essential, no se elimina: $iname (usa --force si sabes lo que haces)"
+            fi
+        done
     fi
     timing_start
     if [ "$TIMING" -eq 1 ]; then t_total=$_TIMING_T0; fi
@@ -2430,7 +2521,11 @@ PY
         rm -f "$tmp"
         return "$rc"
     fi
-    mv -f "$tmp" "$dst"
+    if ! mv -f "$tmp" "$dst"; then
+        rm -f "$tmp" 2>/dev/null || true
+        note "no se pudo publicar el registro de flakes en $dst"
+        return 1
+    fi
 }
 
 write_flake_registry() { # dir [dst]
@@ -2940,7 +3035,7 @@ pkg_upgrade_legacy() {
     timing_mark lock
     tx_capture_tools
     prev=$(profile_current_path || true)
-    profile_load || true
+    profile_load_or_die
     installed=("${_PROFILE_PATHS[@]}")
     if [ ${#installed[@]} -eq 0 ]; then
         note "no hay paquetes instalados en el perfil"
@@ -3004,7 +3099,13 @@ pkg_upgrade_legacy() {
     local prev_snap=$STATE_DIR/.prev-installed.$$
     installed_snapshot "$prev_snap" "${installed[@]}"
     local -a new_paths=()
-    profile_load || true
+    if ! profile_load_or_empty; then
+        note "no se pudo leer el perfil tras upgrade; se revierte el perfil"
+        tx_revert_failed "$prev" "" "upgrade"
+        rm -f "$prev_snap"
+        lock_release
+        die "upgrade rechazado: perfil ilegible tras la mutación"
+    fi
     new_paths=("${_PROFILE_PATHS[@]}")
     if ! verify_transaction "$prev_snap" "${new_paths[@]}"; then
         note "upgrade rechazado (Conflicts/dependencias, ver arriba); se revierte el perfil"
@@ -3032,7 +3133,7 @@ pkg_reinstall_legacy() {
     timing_mark lock
     tx_capture_tools
     prev=$(profile_current_path || true)
-    profile_load || true
+    profile_load_or_die
     installed=("${_PROFILE_PATHS[@]}")
     for name in "$@"; do
         catalog_lookup_set "$name" || die "no está en el catálogo: $name (pkg update)"
@@ -3050,7 +3151,13 @@ pkg_reinstall_legacy() {
         set_profile_paths "${desired[@]}"
         timing_mark set_profile
         local -a new_paths=()
-        profile_load || true
+        if ! profile_load_or_empty; then
+            note "no se pudo leer el perfil tras reinstall; se revierte el perfil"
+            tx_revert_failed "$prev" "" "reinstall"
+            rm -f "$prev_snap"
+            lock_release
+            die "reinstall rechazado: perfil ilegible tras la mutación"
+        fi
         new_paths=("${_PROFILE_PATHS[@]}")
         if ! verify_transaction "$prev_snap" "${new_paths[@]}"; then
             note "reinstall rechazado (Conflicts/dependencias, ver arriba); se revierte el perfil"
@@ -3212,7 +3319,7 @@ pkg_install_modern() {
     prev=$(profile_current_path || true)
     local prev_snap=$STATE_DIR/.prev-installed.$$
     local -a _prev_paths=()
-    profile_load || true
+    profile_load_or_die
     _prev_paths=("${_PROFILE_PATHS[@]}")
     installed_snapshot "$prev_snap" "${_prev_paths[@]}"
     local -a dl_opts=("${NIX_PROFILE_DL_OPTS[@]}")
@@ -3355,7 +3462,12 @@ pkg_install_modern() {
     timing_mark install
 
     local -a new_paths=()
-    profile_load || true
+    if ! profile_load_or_empty; then
+        note "no se pudo leer el perfil tras instalar; se revierte el perfil"
+        tx_revert_failed "$prev" "$links_before" "instalación"
+        rm -f "$prev_snap" "$links_before"
+        die "instalación rechazada: perfil ilegible tras la mutación"
+    fi
     new_paths=("${_PROFILE_PATHS[@]}")
     if ! verify_transaction "$prev_snap" "${new_paths[@]}"; then
         note "instalación rechazada (Conflicts/dependencias, ver arriba); se revierte el perfil"
@@ -3387,7 +3499,7 @@ pkg_remove_modern() {
     require_python3
     local -A matched=() seen=()
     local _entry target
-    profile_load || true
+    profile_load_or_die
     for _entry in "${_PROFILE_ENTRIES[@]}"; do
         split_profile_entry "$_entry"
         elem=$_PE_ELEM
@@ -3484,7 +3596,7 @@ pkg_upgrade_modern() {
     lock_acquire
     timing_mark lock
     prev=$(profile_current_path || true)
-    profile_load || true
+    profile_load_or_die
     old_paths=("${_PROFILE_PATHS[@]}")
     catalog_load_once || true
     local -A removed=()
@@ -3625,7 +3737,13 @@ pkg_upgrade_modern() {
     # Cierre de los elementos activos con el planificador común S1.
     local -a up_active=()
     profile_paths_invalidate
-    profile_load || true
+    if ! profile_load_or_empty; then
+        note "no se pudo leer el perfil tras la mutación; se revierte el perfil"
+        tx_revert_failed "$prev" "$links_before" "upgrade"
+        profile_links_restore "$links_snap"
+        rm -f "$prev_snap" "$links_before" "$links_snap"
+        die "upgrade rechazado: perfil ilegible tras la mutación"
+    fi
     up_active=("${_PROFILE_PATHS[@]}")
     if ! s1_plan_for_active "$prev_snap" "${up_active[@]}"; then
         note "upgrade rechazado (plan S1/Conflictos/dependencias); se revierte el perfil"
@@ -3668,7 +3786,13 @@ pkg_upgrade_modern() {
     tx_cleanup_intermediate "$links_before"
     profile_links_restore "$links_snap"
     timing_mark install
-    profile_load || true
+    if ! profile_load_or_empty; then
+        note "no se pudo leer el perfil tras la mutación; se revierte el perfil"
+        tx_revert_failed "$prev" "$links_before" "upgrade"
+        profile_links_restore "$links_snap"
+        rm -f "$prev_snap" "$links_before" "$links_snap"
+        die "upgrade rechazado: perfil ilegible tras la mutación"
+    fi
     new_paths=("${_PROFILE_PATHS[@]}")
     if ! verify_transaction "$prev_snap" "${new_paths[@]}"; then
         note "upgrade rechazado (Conflicts/dependencias, ver arriba); se revierte el perfil"
@@ -3696,7 +3820,7 @@ pkg_reinstall_modern() {
     timing_mark lock
     prev=$(profile_current_path || true)
     local prev_orig=$prev
-    profile_load || true
+    profile_load_or_die
     old_paths=("${_PROFILE_PATHS[@]}")
     local prev_snap=$STATE_DIR/.prev-installed.$$
     installed_snapshot "$prev_snap" "${old_paths[@]}"
@@ -3786,7 +3910,13 @@ pkg_reinstall_modern() {
         fi
         # cierre de lo activo con el planificador común S1
         profile_paths_invalidate
-        profile_load || true
+        if ! profile_load_or_empty; then
+            note "no se pudo leer el perfil tras la mutación; se revierte el perfil"
+            tx_revert_failed "$prev_orig" "$links_before" "reinstall"
+            profile_links_restore "$links_snap"
+            rm -f "$prev_snap" "$links_before" "$links_snap"
+            die "reinstall rechazado: perfil ilegible tras la mutación"
+        fi
         re_active=("${_PROFILE_PATHS[@]}")
         if ! s1_plan_for_active "$prev_snap" "${re_active[@]}"; then
             note "reinstall rechazado (plan S1/Conflictos/dependencias); se revierte el perfil"
@@ -3830,7 +3960,13 @@ pkg_reinstall_modern() {
     tx_cleanup_intermediate "$links_before"
     profile_paths_invalidate
     timing_mark install
-    profile_load || true
+    if ! profile_load_or_empty; then
+        note "no se pudo leer el perfil tras la mutación; se revierte el perfil"
+        tx_revert_failed "$prev_orig" "$links_before" "reinstall"
+        profile_links_restore "$links_snap"
+        rm -f "$prev_snap" "$links_before" "$links_snap"
+        die "reinstall rechazado: perfil ilegible tras la mutación"
+    fi
     new_paths=("${_PROFILE_PATHS[@]}")
     if ! verify_transaction "$prev_snap" "${new_paths[@]}"; then
         note "reinstall rechazado (Conflicts/dependencias, ver arriba); se revierte el perfil"
@@ -3876,7 +4012,7 @@ pkg_rollback_modern() {
 pkg_list_installed_modern() {
     local path name _entry
     local -A seen=()
-    profile_load || true
+    profile_load_or_die
     for _entry in "${_PROFILE_ENTRIES[@]}"; do
         split_profile_entry "$_entry"
         path=$_PE_PATH
@@ -4856,7 +4992,7 @@ pkg_info() {
             return
         fi
     fi
-    profile_load || true
+    profile_load_or_die
     for _entry in "${_PROFILE_ENTRIES[@]}"; do
         split_profile_entry "$_entry"
         p=$_PE_PATH
@@ -4894,7 +5030,7 @@ pkg_files() {
         path=$REPO_SEL_PATH
         sel_id=$REPO_SEL_ID
     fi
-    profile_load || true
+    profile_load_or_die
     # Con selector, solo la entrada de esa fuente (homónimos en varias
     # fuentes no se confunden). Sin selector: primera coincidencia histórica.
     for _entry in "${_PROFILE_ENTRIES[@]}"; do

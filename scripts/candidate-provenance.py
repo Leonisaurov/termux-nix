@@ -69,6 +69,29 @@ class ProvenanceError(Exception):
     pass
 
 
+def _strict_json_loads(text: str, what: str):
+    def no_dups(pairs):
+        doc = {}
+        for key, value in pairs:
+            if key in doc:
+                raise ProvenanceError(
+                    f"{what}: clave duplicada: {key}")
+            doc[key] = value
+        return doc
+
+    def no_const(value):
+        raise ProvenanceError(
+            f"{what}: constante JSON no permitida: {value}")
+
+    try:
+        return json.loads(text, object_pairs_hook=no_dups,
+                          parse_constant=no_const)
+    except ProvenanceError:
+        raise
+    except (json.JSONDecodeError, ValueError) as exc:
+        raise ProvenanceError(f"{what}: JSON inválido: {exc}") from exc
+
+
 def _load_gen_flake(repo_root: Path):
     path = repo_root / "scripts" / "gen-flake.py"
     if not path.is_file():
@@ -120,8 +143,9 @@ def catalog_provenance(flake_dir: Path) -> tuple[dict, dict]:
     if not path.is_file():
         raise ProvenanceError(f"falta {path}")
     try:
-        catalog = json.loads(path.read_text(encoding="utf-8"))
-    except Exception as exc:
+        catalog = _strict_json_loads(
+            path.read_text(encoding="utf-8"), "catalog.json")
+    except (OSError, UnicodeDecodeError) as exc:
         raise ProvenanceError(f"catalog.json ilegible: {exc}") from exc
     if not isinstance(catalog, dict):
         raise ProvenanceError("catalog.json no es un objeto")
@@ -205,7 +229,8 @@ def validate_info(doc) -> dict:
         extra = sorted(set(doc) - REQUIRED_KEYS)
         raise ProvenanceError(
             f"candidate-info claves inesperadas (faltan={missing}, sobran={extra})")
-    if doc.get("schema") != SCHEMA or doc.get("kind") != KIND:
+    if type(doc.get("schema")) is not int or doc.get("schema") != SCHEMA \
+            or doc.get("kind") != KIND:
         raise ProvenanceError("candidate-info schema/kind inesperado")
     # Un candidato privado nunca puede presentarse como publicado/estable.
     if doc.get("private_only") is not True or doc.get("published") is not False:
@@ -270,7 +295,7 @@ def validate_info(doc) -> dict:
         if not isinstance(meta.get("sha256"), str) \
                 or not HEX64.match(meta["sha256"]):
             raise ProvenanceError(f"componente {name} sha256 inválido")
-        if not isinstance(meta.get("size"), int) or meta["size"] < 0:
+        if type(meta.get("size")) is not int or meta["size"] < 0:
             raise ProvenanceError(f"componente {name} size inválido")
     return doc
 
@@ -280,10 +305,14 @@ def verify_signature(pubkey: Path, data: Path, sig: Path) -> None:
         raise ProvenanceError(f"falta clave pública: {pubkey}")
     if not data.is_file() or not sig.is_file():
         raise ProvenanceError(f"falta {data.name} o su firma")
-    proc = subprocess.run(
-        ["openssl", "pkeyutl", "-verify", "-pubin", "-inkey", str(pubkey),
-         "-rawin", "-in", str(data), "-sigfile", str(sig)],
-        capture_output=True, text=True)
+    try:
+        proc = subprocess.run(
+            ["openssl", "pkeyutl", "-verify", "-pubin", "-inkey", str(pubkey),
+             "-rawin", "-in", str(data), "-sigfile", str(sig)],
+            capture_output=True, text=True)
+    except OSError as exc:
+        raise ProvenanceError(
+            f"no se pudo ejecutar openssl para {data.name}: {exc}") from exc
     if proc.returncode != 0:
         raise ProvenanceError(
             f"firma inválida para {data.name}: {proc.stderr.strip()}")
@@ -309,7 +338,14 @@ def verify_info(doc: dict, *, fixture_dir: Path | None = None,
         snapshot_path = fixture_dir / "snapshot.json"
         if not snapshot_path.is_file():
             raise ProvenanceError(f"falta {snapshot_path}")
-        snapshot = json.loads(snapshot_path.read_text(encoding="utf-8"))
+        try:
+            snapshot = _strict_json_loads(
+                snapshot_path.read_text(encoding="utf-8"), "snapshot.json")
+        except (OSError, UnicodeDecodeError) as exc:
+            raise ProvenanceError(
+                f"snapshot.json ilegible ({snapshot_path}): {exc}") from exc
+        if not isinstance(snapshot, dict):
+            raise ProvenanceError("snapshot.json no es un objeto JSON")
         if snapshot.get("snapshot") != doc["snapshot"]:
             raise ProvenanceError(
                 "snapshot.json no coincide con candidate-info.snapshot")
@@ -365,8 +401,9 @@ def verify_candidate(*, candidate_info: Path, sig: Path | None = None,
                      repo_root: Path | None = None,
                      expected_commit: str | None = None) -> dict:
     try:
-        doc = json.loads(candidate_info.read_text(encoding="utf-8"))
-    except Exception as exc:
+        doc = _strict_json_loads(
+            candidate_info.read_text(encoding="utf-8"), "candidate-info")
+    except (OSError, UnicodeDecodeError) as exc:
         raise ProvenanceError(
             f"candidate-info ilegible ({candidate_info}): {exc}") from exc
     if pubkey is not None:

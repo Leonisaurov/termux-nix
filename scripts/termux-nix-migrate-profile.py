@@ -41,6 +41,34 @@ def sha256_file(path: str) -> str:
     return h.hexdigest()
 
 
+def load_json_checked(path, what: str):
+    """Lee un JSON de metadatos rechazando duplicados/constantes no JSON."""
+    p = Path(path)
+    try:
+        text = p.read_text(encoding="utf-8")
+    except OSError as exc:
+        die(f"no se pudo leer {what} ({p}): {exc}")
+    except UnicodeDecodeError as exc:
+        die(f"{what} no es UTF-8 válido ({p}): {exc}")
+
+    def no_dups(pairs):
+        doc = {}
+        for key, value in pairs:
+            if key in doc:
+                raise ValueError(f"clave duplicada: {key}")
+            doc[key] = value
+        return doc
+
+    def no_const(value):
+        raise ValueError(f"constante JSON no permitida: {value}")
+
+    try:
+        return json.loads(text, object_pairs_hook=no_dups,
+                          parse_constant=no_const)
+    except (json.JSONDecodeError, ValueError) as exc:
+        die(f"{what}: JSON inválido ({p}): {exc}")
+
+
 def read_meta(path: str) -> dict[str, str]:
     meta: dict[str, str] = {}
     meta_path = os.path.join(path, "nix-support", "termux-meta")
@@ -59,7 +87,11 @@ def load_catalog_tsv(path: Path) -> dict[str, dict[str, str]]:
     rows: dict[str, dict[str, str]] = {}
     if not path.is_file():
         die(f"falta catálogo: {path}")
-    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        die(f"no se pudo leer catálogo ({path}): {exc}")
+    for line in text.splitlines():
         parts = line.split("\t")
         if len(parts) >= 3 and parts[0]:
             rows[parts[0]] = {"version": parts[1], "out_path": parts[2]}
@@ -71,17 +103,20 @@ def load_flake(flake_dir: Path) -> tuple[dict[str, dict], dict[str, dict]]:
     tsv = flake_dir / "packages.tsv"
     if not tsv.is_file():
         die(f"falta packages.tsv del flake: {tsv}")
-    for line in tsv.read_text(encoding="utf-8", errors="replace").splitlines():
+    try:
+        tsv_text = tsv.read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        die(f"no se pudo leer packages.tsv del flake ({tsv}): {exc}")
+    for line in tsv_text.splitlines():
         parts = line.split("\t")
         if len(parts) >= 3 and parts[0] and parts[1] and parts[2]:
             pkg_tsv[parts[0]] = {"attr": parts[1], "out_path": parts[2]}
     cj = flake_dir / "catalog.json"
     if not cj.is_file():
         die(f"falta catalog.json del flake: {cj}")
-    try:
-        data = json.loads(cj.read_text(encoding="utf-8"))
-    except Exception as exc:  # noqa: BLE001
-        die(f"catalog.json ilegible: {exc}")
+    data = load_json_checked(cj, "catalog.json")
+    if not isinstance(data, dict):
+        die("catalog.json debe ser un objeto JSON")
     packages = data.get("packages")
     if not isinstance(packages, dict) or not packages:
         die("catalog.json sin packages")
@@ -115,10 +150,9 @@ class ProfilePlan:
         self.flake_dir = flake_dir
         self.catalog_tsv = catalog_tsv
         self.store_dir = store_dir
-        try:
-            self.manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        except Exception as exc:  # noqa: BLE001
-            die(f"manifest.json ilegible: {exc}")
+        self.manifest = load_json_checked(manifest_path, "manifest.json")
+        if not isinstance(self.manifest, dict):
+            die("manifest.json debe ser un objeto JSON")
         if self.manifest.get("version") != 3 \
                 or not isinstance(self.manifest.get("elements"), dict):
             die("se requiere manifest.json v3 (perfil nix profile)")
@@ -157,6 +191,8 @@ class ProfilePlan:
         self.actions["remove_reasons"].setdefault(name, reason)
 
     def canonical_flake(self, el: dict) -> tuple[str, str] | None:
+        if not isinstance(el, dict):
+            return None
         attr_path = str(el.get("attrPath", "") or "")
         orig = str(el.get("originalUrl", "") or "")
         if not attr_path:
@@ -201,7 +237,14 @@ class ProfilePlan:
             if not isinstance(el, dict):
                 self.error(f"elemento inválido: {name}")
                 continue
-            paths = [p for p in (el.get("storePaths") or []) if isinstance(p, str)]
+            raw_paths = el.get("storePaths")
+            if raw_paths is None:
+                raw_paths = []
+            if not isinstance(raw_paths, list) \
+                    or any(not isinstance(p, str) for p in raw_paths):
+                self.error(f"elemento inválido: {name}: storePaths debe ser lista de textos")
+                continue
+            paths = list(raw_paths)
             if not el.get("active", True):
                 self.actions["unchanged"].append(name)
                 continue
@@ -336,6 +379,8 @@ class ProfilePlan:
 
         # Conservar el resto tal cual (salvo canónicos que se añaden arriba).
         for name, el in elements.items():
+            if not isinstance(el, dict):
+                continue
             if name in self.actions["remove_elements"]:
                 continue
             if name in self.expected["preserved"]:
@@ -383,6 +428,8 @@ class ProfilePlan:
         providers: dict[str, list[str]] = {}
         removed = set(self.actions["remove_elements"])
         for name, el in self.elements.items():
+            if not isinstance(el, dict):
+                continue
             if name in removed or name in self.expected["own"]:
                 continue
             if not el.get("active", True):
@@ -438,10 +485,9 @@ class ProfilePlan:
                 self.error(f"proveedores de bin/{binary} duplicados: {', '.join(uniq)}")
 
     def verify(self) -> dict:
-        try:
-            data = json.loads(self.manifest_path.read_text(encoding="utf-8"))
-        except Exception as exc:  # noqa: BLE001
-            die(f"manifest.json ilegible: {exc}")
+        data = load_json_checked(self.manifest_path, "manifest.json")
+        if not isinstance(data, dict):
+            die("manifest.json resultante debe ser un objeto JSON")
         if data.get("version") != 3 or not isinstance(data.get("elements"), dict):
             die("manifest.json resultante no es v3")
         elements = data["elements"]
@@ -572,38 +618,48 @@ def main(argv: list[str] | None = None) -> int:
     v.add_argument("--system")
 
     args = ap.parse_args(argv)
-    if args.cmd == "plan":
-        helper = ProfilePlan(args.manifest, args.flake_dir, args.catalog_tsv,
-                             args.store_dir, args.system)
-        plan = helper.build()
-        args.out.parent.mkdir(parents=True, exist_ok=True)
-        args.out.write_text(
-            json.dumps(plan, indent=2, sort_keys=True) + "\n",
-            encoding="utf-8")
-        if args.actions_dir:
-            write_actions(args.actions_dir, plan)
-        if not plan["ok"]:
-            print("migrate-profile: plan rechazado: "
-                  + "; ".join(plan["errors"]), file=sys.stderr)
-            return 1
-        return 0
-    if args.cmd == "verify":
-        try:
-            plan = json.loads(args.plan.read_text(encoding="utf-8"))
-        except Exception as exc:  # noqa: BLE001
-            die(f"plan ilegible: {exc}")
-        helper = ProfilePlan(args.manifest, args.flake_dir, args.catalog_tsv,
-                             args.store_dir, args.system)
-        helper.actions = plan.get("actions", helper.actions)
-        helper.expected = plan.get("expected", helper.expected)
-        result = helper.verify()
-        if not result["ok"]:
-            for err in result["errors"]:
-                print(f"migrate-profile: verificación: {err}", file=sys.stderr)
-            return 1
-        print("migrate-profile: verificado", file=sys.stderr)
-        return 0
-    return 2
+    try:
+        if args.cmd == "plan":
+            helper = ProfilePlan(args.manifest, args.flake_dir,
+                                   args.catalog_tsv, args.store_dir,
+                                   args.system)
+            plan = helper.build()
+            args.out.parent.mkdir(parents=True, exist_ok=True)
+            args.out.write_text(
+                json.dumps(plan, indent=2, sort_keys=True) + "\n",
+                encoding="utf-8")
+            if args.actions_dir:
+                write_actions(args.actions_dir, plan)
+            if not plan["ok"]:
+                print("migrate-profile: plan rechazado: "
+                      + "; ".join(plan["errors"]), file=sys.stderr)
+                return 1
+            return 0
+        if args.cmd == "verify":
+            plan = load_json_checked(args.plan, "plan")
+            if not isinstance(plan, dict):
+                die("plan debe ser un objeto JSON")
+            if not isinstance(plan.get("actions"), dict) \
+                    or not isinstance(plan.get("expected"), dict):
+                die("plan sin acciones/expected válidos")
+            helper = ProfilePlan(args.manifest, args.flake_dir,
+                                   args.catalog_tsv, args.store_dir,
+                                   args.system)
+            helper.actions = plan["actions"]
+            helper.expected = plan["expected"]
+            result = helper.verify()
+            if not result["ok"]:
+                for err in result["errors"]:
+                    print(f"migrate-profile: verificación: {err}",
+                          file=sys.stderr)
+                return 1
+            print("migrate-profile: verificado", file=sys.stderr)
+            return 0
+        return 2
+    except OSError as exc:
+        print(f"migrate-profile: error de sistema de archivos: {exc}",
+              file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

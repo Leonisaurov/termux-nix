@@ -460,6 +460,27 @@ class ReleasePolicyTests(unittest.TestCase):
              "error": "HTTP 401: Bad credentials"})
         self.assertEqual(err["state"], "error")
 
+    def test_json_malformado_o_duplicado_falla_controlado(self):
+        tmp = Path(tempfile.mkdtemp(prefix="rp-json-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        cases = {
+            "syntax": "{truncado",
+            "top-level": "[]",
+            "duplicate": '{"ok": true, "ok": false}',
+            "nan": '{"ok": true, "x": NaN}',
+        }
+        for label, body in cases.items():
+            with self.subTest(label=label):
+                path = tmp / f"{label}.json"
+                path.write_text(body, encoding="utf-8")
+                proc = subprocess.run(
+                    [sys.executable, str(POLICY), "lookup-state",
+                     "--result-json", str(path)],
+                    capture_output=True, text=True, check=False)
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertNotIn("Traceback", proc.stderr)
+                self.assertIn("release-policy:", proc.stderr)
+
     def test_gh_release_state_cli_fail_closed(self):
         fake = self.tmp / "fakegh"
         fake.write_text("")

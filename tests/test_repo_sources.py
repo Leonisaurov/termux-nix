@@ -388,3 +388,72 @@ x
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MetadataRobustnessTests(unittest.TestCase):
+    """TN-002: configuración/metadatos malformados fallan controladamente."""
+
+    def test_config_json_invalido_y_tipos_inesperados(self):
+        cases = {
+            "syntax": "{truncado",
+            "top-level": "[]",
+            "duplicate": '{"schema": 1, "schema": 1, "sources": {}}',
+            "schema-bool": '{"schema": true, "sources": {}}',
+            "sources-list": '{"schema": 1, "sources": []}',
+            "nan": '{"schema": 1, "sources": {}, "x": NaN}',
+        }
+        for label, body in cases.items():
+            with self.subTest(label=label):
+                with tempfile.TemporaryDirectory() as tmp:
+                    cfg = Path(tmp) / "repos.json"
+                    cfg.write_text(body, encoding="utf-8")
+                    with self.assertRaises(rs.SourceError):
+                        rs.load_config(cfg)
+                    proc = subprocess.run(
+                        [sys.executable, str(SCRIPT), "--config", str(cfg),
+                         "list"],
+                        capture_output=True, text=True, check=False)
+                    self.assertNotEqual(proc.returncode, 0)
+                    self.assertNotIn("Traceback", proc.stderr)
+                    self.assertIn("repo-sources:", proc.stderr)
+
+    def test_config_utf8_invalido_y_metapaquetes_tipo(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / "repos.json"
+            cfg.write_bytes(b'{"schema": 1, "sources": {"x": "\xff"}}')
+            with self.assertRaises(rs.SourceError):
+                rs.load_config(cfg)
+        doc = rs.load_config(CONFIG)
+        for change in (
+                lambda d: d.__setitem__("repo_metapackages", []),
+                lambda d: d.__setitem__("repo_metapackages", {"x": 1}),
+                lambda d: d.__setitem__("system_virtual_dependencies", "sh"),
+                lambda d: d.__setitem__("system_virtual_dependencies", [1])):
+            bad = copy.deepcopy(doc)
+            change(bad)
+            with self.assertRaises(rs.SourceError):
+                rs.validate_config(bad, CONFIG)
+
+    def test_cli_snapshot_id_y_inventory_rechazan_metadata_malformada(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            bad = base / "meta.json"
+            bad.write_text("{truncado", encoding="utf-8")
+            r = subprocess.run(
+                [sys.executable, str(SCRIPT), "snapshot-id",
+                 "--meta", str(bad)],
+                capture_output=True, text=True, check=False)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertNotIn("Traceback", r.stderr)
+            self.assertIn("repo-sources:", r.stderr)
+
+            meta_dir = base / "metas" / "termux-main" / "x86_64"
+            meta_dir.mkdir(parents=True)
+            (meta_dir / "meta.json").write_text("[]", encoding="utf-8")
+            r2 = subprocess.run(
+                [sys.executable, str(SCRIPT), "inventory",
+                 "--meta-dir", str(base / "metas")],
+                capture_output=True, text=True, check=False)
+            self.assertNotEqual(r2.returncode, 0)
+            self.assertNotIn("Traceback", r2.stderr)
+            self.assertIn("repo-sources:", r2.stderr)

@@ -35,8 +35,10 @@ note() { printf 'termux-nix-profile-hook: %s\n' "$*" >&2; }
 die() { note "$*"; exit 1; }
 
 resolve_link() { # ruta -> destino final tras cadena de symlinks
-    local link=$1 target
+    local link=$1 target hops=0
     while [ -L "$link" ]; do
+        hops=$((hops + 1))
+        [ "$hops" -le 40 ] || return 1
         target=$(readlink "$link") || return 1
         case "$target" in
             /*) link=$target ;;
@@ -206,18 +208,48 @@ list_profile_paths() { # profile -> una ruta de store por línea
     fi
     "$py" - "$out" <<'PY' || rc=$?
 import json, sys
+
+def no_dups(pairs):
+    doc = {}
+    for key, value in pairs:
+        if key in doc:
+            raise ValueError(f"clave duplicada: {key}")
+        doc[key] = value
+    return doc
+
+def no_const(value):
+    raise ValueError(f"constante JSON no permitida: {value}")
+
 try:
     with open(sys.argv[1], encoding="utf-8") as fh:
-        data = json.load(fh)
-except Exception:
+        data = json.load(fh, object_pairs_hook=no_dups,
+                         parse_constant=no_const)
+except Exception as exc:
+    sys.stderr.write(
+        f"termux-nix-profile-hook: respuesta JSON inválida de nix profile list: {exc}\n")
     raise SystemExit(1)
 if not isinstance(data, dict) or not isinstance(data.get("elements"), dict):
+    sys.stderr.write(
+        "termux-nix-profile-hook: respuesta sin 'elements' como objeto\n")
     raise SystemExit(1)
 seen = set()
-for element in data["elements"].values():
-    if not isinstance(element, dict) or not element.get("active", True):
+for name, element in data["elements"].items():
+    if not isinstance(element, dict):
+        sys.stderr.write(
+            f"termux-nix-profile-hook: elemento inválido: {name}\n")
+        raise SystemExit(1)
+    if not element.get("active", True):
         continue
-    for path in element.get("storePaths", []) or []:
+    store_paths = element.get("storePaths")
+    if not isinstance(store_paths, list):
+        sys.stderr.write(
+            f"termux-nix-profile-hook: storePaths inválido en {name}\n")
+        raise SystemExit(1)
+    for path in store_paths:
+        if not isinstance(path, str) or not path.startswith("/"):
+            sys.stderr.write(
+                f"termux-nix-profile-hook: storePath inválido en {name}: {path!r}\n")
+            raise SystemExit(1)
         if path not in seen:
             seen.add(path)
             print(path)
@@ -229,7 +261,7 @@ PY
 # Retira enlaces de generación creados por ESTA transacción (incluidos los de
 # llamadas Nix anidadas del hook) y conserva los previos y el destino restaurado.
 cleanup_new_links() { # dir base restored_target
-    local dir=$1 base=$2 restored=${3:-} f bn target
+    local dir=$1 base=$2 restored=${3:-} f bn target rc=0
     [ -n "$dir" ] || return 0
     for f in "$dir/$base"-*-link; do
         [ -L "$f" ] || continue
@@ -237,8 +269,12 @@ cleanup_new_links() { # dir base restored_target
         [ -n "${before_links[$bn]:-}" ] && continue
         target=$(resolve_link "$f" 2>/dev/null || true)
         [ -n "$restored" ] && [ "$target" = "$restored" ] && continue
-        rm -f "$f"
+        if ! rm -f "$f" 2>/dev/null; then
+            note "no se pudo retirar el enlace de generación intermedio: $f"
+            rc=1
+        fi
     done
+    return "$rc"
 }
 
 remove_intermediate_link() { # final_or_restored_target
@@ -251,8 +287,12 @@ remove_intermediate_link() { # final_or_restored_target
     [ -L "$old_path" ] || return 0
     target=$(resolve_link "$old_path" 2>/dev/null || true)
     if [ -n "$target" ] && [ "$target" != "$keep" ] && [ "$target" != "$prev" ]; then
-        rm -f "$old_path"
+        if ! rm -f "$old_path" 2>/dev/null; then
+            note "no se pudo retirar el enlace de generación intermedio: $old_path"
+            return 1
+        fi
     fi
+    return 0
 }
 
 restore_on_failure() {
@@ -269,8 +309,12 @@ restore_on_failure() {
         restored=$(resolve_link "$profile_arg" 2>/dev/null || true)
         failed=1
     fi
-    cleanup_new_links "$before_dir" "$before_base" "$restored"
-    remove_intermediate_link "$restored"
+    if ! cleanup_new_links "$before_dir" "$before_base" "$restored"; then
+        failed=1
+    fi
+    if ! remove_intermediate_link "$restored"; then
+        failed=1
+    fi
     return "$failed"
 }
 
@@ -360,8 +404,21 @@ run_closure_plan() { # helper py profile
     fi
     if ! "$py" - "$plan_file" "$add_file" "$rem_file" <<'PY'
 import json, sys
-with open(sys.argv[1], encoding="utf-8") as fh:
-    data = json.load(fh)
+try:
+    with open(sys.argv[1], encoding="utf-8") as fh:
+        data = json.load(fh)
+except Exception as exc:
+    sys.stderr.write(f"termux-nix-profile-hook: plan S1 ilegible: {exc}\n")
+    raise SystemExit(1)
+if not isinstance(data, dict):
+    sys.stderr.write("termux-nix-profile-hook: plan S1 no es un objeto JSON\n")
+    raise SystemExit(1)
+for key in ("add", "remove"):
+    values = data.get(key, [])
+    if not isinstance(values, list) or any(
+            not isinstance(p, str) or not p for p in values):
+        sys.stderr.write(f"termux-nix-profile-hook: plan S1 con {key} inválido\n")
+        raise SystemExit(1)
 with open(sys.argv[2], "w", encoding="utf-8") as fh:
     fh.write("".join(p + "\n" for p in data.get("add", [])))
 with open(sys.argv[3], "w", encoding="utf-8") as fh:
@@ -484,8 +541,16 @@ complete_closure() {
     # esta transacción (los del padre y los hijos anidados del plan).
     local final_abs
     final_abs=$(resolve_link "$profile" 2>/dev/null || true)
-    cleanup_new_links "$before_dir" "$before_base" "$final_abs"
-    remove_intermediate_link "$final_abs"
+    if ! cleanup_new_links "$before_dir" "$before_base" "$final_abs"; then
+        note "no se pudieron retirar las generaciones intermedias; se revierte el perfil"
+        restore_on_failure_or_fail
+        return 1
+    fi
+    if ! remove_intermediate_link "$final_abs"; then
+        note "no se pudo retirar la generación intermedia; se revierte el perfil"
+        restore_on_failure_or_fail
+        return 1
+    fi
     return 0
 }
 

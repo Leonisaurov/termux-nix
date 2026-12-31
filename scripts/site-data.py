@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import os
 import re
 import sys
 import tarfile
@@ -73,28 +74,53 @@ def http_get(url: str, timeout: int = 30):
     raise RuntimeError(f"no se pudo descargar {url}: {last_err}")
 
 
+def _strict_json_loads(text: str, what: str):
+    def no_dups(pairs):
+        doc = {}
+        for key, value in pairs:
+            if key in doc:
+                raise RuntimeError(
+                    f"JSON inválido en {what}: clave duplicada: {key}")
+            doc[key] = value
+        return doc
+
+    def no_const(value):
+        raise RuntimeError(
+            f"JSON inválido en {what}: constante no permitida: {value}")
+
+    try:
+        return json.loads(text, object_pairs_hook=no_dups,
+                          parse_constant=no_const)
+    except RuntimeError:
+        raise
+    except (json.JSONDecodeError, ValueError) as exc:
+        raise RuntimeError(f"JSON inválido en {what}: {exc}") from exc
+
+
 def load_json_bytes(raw: bytes, what: str):
     try:
-        return json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
         raise RuntimeError(f"JSON inválido en {what}: {exc}") from exc
+    return _strict_json_loads(text, what)
 
 
 def latest_pins(repo_root: Path):
     pins = []
     for path in sorted((repo_root / "pins").glob("*.json")):
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            continue
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            raise RuntimeError(f"pin ilegible ({path}): {exc}") from exc
+        data = _strict_json_loads(text, str(path))
         if not isinstance(data, dict):
-            continue
+            raise RuntimeError(f"pin no es un objeto JSON: {path}")
         pin = data.get("pin")
-        if not isinstance(pin, str):
-            continue
+        if not isinstance(pin, str) or not pin:
+            raise RuntimeError(f"pin sin campo 'pin' válido: {path}")
         match = re.search(r"(v\d+(?:\.\d+)*(?:-[A-Za-z0-9._-]+)?)", pin)
         if not match:
-            continue
+            raise RuntimeError(f"pin sin tag de release reconocible: {path}")
         entry = dict(data)
         entry["_release_tag"] = match.group(1)
         pins.append(entry)
@@ -507,18 +533,27 @@ def main(argv=None):
     args = ap.parse_args(argv)
     try:
         data = build_data(args)
+        text = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+        if args.out == "-":
+            sys.stdout.write(text)
+        else:
+            out = Path(args.out)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            tmp = out.with_name(out.name + f".tmp.{os.getpid()}")
+            try:
+                tmp.write_text(text, encoding="utf-8")
+                os.replace(tmp, out)
+            except OSError:
+                try:
+                    tmp.unlink()
+                except OSError:
+                    pass
+                raise
+            log(f"escrito {out} (release {data['release']['tag']}, "
+                f"plantillas {len(data['templates'])})")
     except Exception as exc:  # mensaje claro, rc=1
         print(f"site-data: error: {exc}", file=sys.stderr)
         return 1
-    text = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
-    if args.out == "-":
-        sys.stdout.write(text)
-    else:
-        out = Path(args.out)
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(text, encoding="utf-8")
-        log(f"escrito {out} (release {data['release']['tag']}, "
-            f"plantillas {len(data['templates'])})")
     return 0
 
 

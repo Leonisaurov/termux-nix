@@ -51,6 +51,52 @@ import sys
 from pathlib import Path
 
 
+class CheckpointError(Exception):
+    """JSON de entrada malformado o ilegible."""
+
+
+def load_json_checked(path: Path, what: str):
+    p = Path(path)
+    try:
+        text = p.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise CheckpointError(f"no se pudo leer {what} ({p}): {exc}") from exc
+    except UnicodeDecodeError as exc:
+        raise CheckpointError(
+            f"{what} no es UTF-8 válido ({p}): {exc}") from exc
+
+    def no_dups(pairs):
+        doc = {}
+        for key, value in pairs:
+            if key in doc:
+                raise CheckpointError(f"{what}: clave duplicada: {key}")
+            doc[key] = value
+        return doc
+
+    def no_const(value):
+        raise CheckpointError(
+            f"{what}: constante JSON no permitida: {value}")
+
+    try:
+        return json.loads(text, object_pairs_hook=no_dups,
+                          parse_constant=no_const)
+    except CheckpointError:
+        raise
+    except (json.JSONDecodeError, ValueError) as exc:
+        raise CheckpointError(f"{what}: JSON inválido ({p}): {exc}") from exc
+
+
+def load_spec(path) -> dict:
+    doc = load_json_checked(Path(path), "packages.json")
+    if not isinstance(doc, dict):
+        raise CheckpointError("packages.json debe ser un objeto JSON")
+    for name, pkg in doc.items():
+        if not isinstance(name, str) or not isinstance(pkg, dict):
+            raise CheckpointError(
+                f"packages.json: entrada inválida para {name!r}")
+    return doc
+
+
 def safe_version(version: str) -> str:
     """La versión que aparece en el nombre del store path (converter)."""
     return version.replace(":", "_").replace("~", "_")
@@ -183,16 +229,18 @@ def mismatched_outputs(spec: dict, entries: dict, arch: str) -> set[str]:
 
 
 def load_state(path: Path) -> dict:
-    if not path.exists():
+    if not os.path.lexists(path):
         return {}
-    try:
-        return json.loads(path.read_text())
-    except (OSError, ValueError):
-        return {}
+    if not path.is_file():
+        raise CheckpointError(f"state no es un fichero legible: {path}")
+    doc = load_json_checked(path, "state del checkpoint")
+    if not isinstance(doc, dict):
+        raise CheckpointError("state del checkpoint debe ser un objeto JSON")
+    return doc
 
 
 def cmd_select(args: argparse.Namespace) -> int:
-    spec = json.loads(Path(args.packages_json).read_text())
+    spec = load_spec(args.packages_json)
     allowed: set[str] | None = None
     if getattr(args, "only_names_file", None):
         raw_allowed = Path(args.only_names_file).read_text().splitlines()
@@ -440,7 +488,7 @@ def cmd_select(args: argparse.Namespace) -> int:
 
 
 def cmd_record(args: argparse.Namespace) -> int:
-    spec = json.loads(Path(args.packages_json).read_text())
+    spec = load_spec(args.packages_json)
     done_path = Path(args.done_file)
     entries = parse_done(done_path)
     # Outputs nuevos del lote (un output por paquete).
@@ -498,7 +546,7 @@ def cmd_record(args: argparse.Namespace) -> int:
 
 def cmd_catalog(args: argparse.Namespace) -> int:
     """catalog.tsv para pkg: nombre, versión, store path."""
-    spec = json.loads(Path(args.packages_json).read_text())
+    spec = load_spec(args.packages_json)
     entries = parse_done(Path(args.done_file))
     rows = []
     for (name, _arch), e in sorted(entries.items()):
@@ -565,7 +613,11 @@ def main(argv: list[str] | None = None) -> int:
     cat.set_defaults(func=cmd_catalog)
 
     args = ap.parse_args(argv)
-    return args.func(args)
+    try:
+        return args.func(args)
+    except (CheckpointError, OSError, UnicodeDecodeError, ValueError) as exc:
+        print(f"catalog-checkpoint: {exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

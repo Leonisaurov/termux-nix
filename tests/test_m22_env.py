@@ -397,5 +397,131 @@ class DeclarativeEnvTests(unittest.TestCase):
         self.run_cli("show", "--profile", "../x", expect=2)
 
 
+    def test_spec_json_malformado_o_invalido_no_muta(self):
+        cases = {
+            "syntax": "{truncado",
+            "top-level": "[]",
+            "duplicate-key": (
+                '{"schema": 1, "schema": 1, "flake": "x", "packages": ["pkgA"]}'),
+            "schema-bool": (
+                '{"schema": true, "flake": "x", "packages": ["pkgA"]}'),
+            "nan": '{"schema": 1, "flake": NaN, "packages": ["pkgA"]}',
+        }
+        for label, body in cases.items():
+            with self.subTest(label=label):
+                bad = self.root / f"bad-{label}.json"
+                bad.write_text(body, encoding="utf-8")
+                proc = self.run_cli(
+                    "apply", "--profile", "dev", "--spec", bad,
+                    "--yes", expect=2)
+                self.assertNotIn("Traceback", proc.stderr)
+                self.assertIn("termux-nix env:", proc.stderr)
+                self.assertIsNone(self.profile_link("dev"))
+                self.assertFalse(
+                    (self.nix_root / "var/lib/termux-nix/envs/dev/tx.json"
+                     ).exists())
+
+    def test_spec_invalid_utf8_o_ilegible_controlado(self):
+        bad = self.root / "bad-utf8.json"
+        bad.write_bytes(b'{"schema":1,"flake":"\xff","packages":["pkgA"]}')
+        proc = self.run_cli(
+            "apply", "--profile", "dev", "--spec", bad, "--yes", expect=2)
+        self.assertNotIn("Traceback", proc.stderr)
+        self.assertIn("UTF-8", proc.stderr)
+
+        if os.geteuid() != 0:
+            unreadable = self.root / "unreadable.json"
+            unreadable.write_text(
+                json.dumps({"schema": 1, "flake": "x",
+                             "packages": ["pkgA"]}))
+            unreadable.chmod(0)
+            try:
+                proc2 = self.run_cli(
+                    "apply", "--profile", "dev", "--spec", unreadable,
+                    "--yes", expect=2)
+            finally:
+                unreadable.chmod(0o644)
+            self.assertNotIn("Traceback", proc2.stderr)
+            self.assertIn("no se pudo leer", proc2.stderr)
+
+    def test_show_y_apply_detectan_spec_guardada_corrupta(self):
+        v1 = self.spec("v1.json", ["pkgA"], {"FOO": "one"})
+        self.run_cli("apply", "--profile", "dev", "--spec", v1, "--yes")
+        link1 = self.profile_link("dev")
+        state = self.nix_root / "var/lib/termux-nix/envs/dev"
+        (state / "spec.json").write_text("{corrupto", encoding="utf-8")
+        proc = self.run_cli("show", "--profile", "dev", expect=2)
+        self.assertNotIn("Traceback", proc.stderr)
+        self.assertIn("JSON inválido", proc.stderr)
+        self.assertEqual(self.profile_link("dev"), link1)
+
+        # Aplicar una spec externa válida no puede sobrescribir en silencio
+        # la spec guardada corrupta ni mutar el perfil.
+        v2 = self.spec("v2.json", ["pkgB"], {"FOO": "two"})
+        proc2 = self.run_cli(
+            "apply", "--profile", "dev", "--spec", v2, "--yes", expect=2)
+        self.assertNotIn("Traceback", proc2.stderr)
+        self.assertEqual(self.profile_link("dev"), link1)
+        self.assertEqual((state / "spec.json").read_text(), "{corrupto")
+
+    def test_historial_corrupto_o_tipo_incorrecto_falla_controlado(self):
+        v1 = self.spec("v1.json", ["pkgA"], {"FOO": "one"})
+        self.run_cli("apply", "--profile", "dev", "--spec", v1, "--yes")
+        state = self.nix_root / "var/lib/termux-nix/envs/dev"
+        hist = state / "history.json"
+        original = hist.read_text()
+        for label, body in (
+                ("syntax", "{truncado"),
+                ("top-level", "{}"),
+                ("entry", '[{"link": 5, "paths": [], "spec": null}]'),
+                ("nested", '[{"link": "x", "paths": "no-lista", "spec": null}]'),
+                ("spec", '[{"link": "x", "paths": [], "spec": {"schema": 9}}]')):
+            with self.subTest(label=label):
+                hist.write_text(body, encoding="utf-8")
+                proc = self.run_cli("show", "--profile", "dev", expect=1)
+                self.assertNotIn("Traceback", proc.stderr)
+                proc2 = self.run_cli("list", "--json", expect=0)
+                self.assertNotIn("Traceback", proc2.stderr)
+        hist.write_text(original, encoding="utf-8")
+
+    def test_tx_corrupto_se_conserva_como_evidencia_y_no_muta(self):
+        v1 = self.spec("v1.json", ["pkgA"], {"FOO": "one"})
+        self.run_cli("apply", "--profile", "dev", "--spec", v1, "--yes")
+        link1 = self.profile_link("dev")
+        state = self.nix_root / "var/lib/termux-nix/envs/dev"
+        tx = state / "tx.json"
+        tx.write_text("{truncado", encoding="utf-8")
+        proc = self.run_cli(
+            "apply", "--profile", "dev", "--spec", v1, "--yes", expect=1)
+        self.assertNotIn("Traceback", proc.stderr)
+        self.assertIn("transacción pendiente", proc.stderr)
+        self.assertEqual(tx.read_text(), "{truncado")
+        self.assertEqual(self.profile_link("dev"), link1)
+
+    def test_profile_list_json_invalido_falla_sin_mutar(self):
+        v1 = self.spec("v1.json", ["pkgA"], {"FOO": "one"})
+        self.run_cli("apply", "--profile", "dev", "--spec", v1, "--yes")
+        link1 = self.profile_link("dev")
+        real = self.nix.with_name("nix.real")
+        os.replace(self.nix, real)
+        self.nix.write_text(
+            "#!/bin/sh\n"
+            "if [ \"$1 $2\" = \"profile list\" ]; then\n"
+            "  printf '{malformado'\n"
+            "  exit 0\n"
+            "fi\n"
+            f"exec {sys.executable} {real} \"$@\"\n",
+            encoding="utf-8")
+        self.nix.chmod(0o755)
+        for args in (("show", "--profile", "dev"),
+                      ("list", "--json"),
+                      ("apply", "--profile", "dev", "--spec", v1, "--yes")):
+            proc = self.run_cli(*args, expect=1)
+            self.assertNotIn("Traceback", proc.stderr)
+            self.assertIn("nix profile list", proc.stderr)
+        self.assertEqual(self.profile_link("dev"), link1)
+        self.assertFalse((self.nix_root / "var/lib/termux-nix/envs/dev/tx.json").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

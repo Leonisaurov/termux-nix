@@ -58,8 +58,9 @@ def atomic_write(path, data, backup=True):
         if not os.path.exists(bak):
             try:
                 shutil.copy2(path, bak)
-            except OSError:
-                pass
+            except OSError as exc:
+                raise OSError(
+                    f"no se pudo respaldar {path} en {bak}: {exc}") from exc
     fd, tmp = tempfile.mkstemp(prefix=".reconcile.", dir=directory)
     try:
         with os.fdopen(fd, "wb") as fh:
@@ -137,8 +138,13 @@ def verify_snapshot_dir(root):
             return False, f"no se pudo leer {name}: {exc}"
         if h != meta["sha256"]:
             return False, f"sha256 no coincide para {name}"
-        if "size" in meta and os.path.getsize(path) != meta["size"]:
-            return False, f"tamaño no coincide para {name}"
+        if "size" in meta:
+            try:
+                actual_size = os.path.getsize(path)
+            except OSError as exc:
+                return False, f"no se pudo leer el tamaño de {name}: {exc}"
+            if actual_size != meta["size"]:
+                return False, f"tamaño no coincide para {name}"
     canonical = {
         "arch": snap["arch"],
         "components": {
@@ -157,7 +163,10 @@ def profile_generation():
     link = profile
     values = 0
     while os.path.islink(link) and values < 20:
-        target = os.readlink(link)
+        try:
+            target = os.readlink(link)
+        except OSError:
+            return None
         link = target if os.path.isabs(target) else os.path.join(os.path.dirname(link), target)
         values += 1
     return os.path.realpath(link) if os.path.isdir(link) else None
@@ -168,20 +177,40 @@ def profile_store_paths(gen):
     if not gen:
         return paths
     mf = os.path.join(gen, "manifest.json")
-    if os.path.isfile(mf):
+    if os.path.lexists(mf):
         try:
-            data = json.load(open(mf, encoding="utf-8"))
-            for el in (data.get("elements") or {}).values():
-                if not isinstance(el, dict) or not el.get("active", True):
-                    continue
-                for p in el.get("storePaths") or []:
-                    if isinstance(p, str):
-                        paths.add(p)
-        except Exception:
-            pass
+            with open(mf, encoding="utf-8") as fh:
+                data = json.load(fh)
+        except (OSError, ValueError, UnicodeDecodeError) as exc:
+            add("error", "manifest-invalido",
+                f"{mf} ilegible o JSON inválido: {exc}")
+            data = None
+        if data is not None:
+            if not isinstance(data, dict) \
+                    or not isinstance(data.get("elements"), dict):
+                add("error", "manifest-invalido",
+                    f"{mf}: sin 'elements' como objeto")
+            else:
+                for el in data["elements"].values():
+                    if not isinstance(el, dict) or not el.get("active", True):
+                        continue
+                    sps = el.get("storePaths")
+                    if not isinstance(sps, list):
+                        add("error", "manifest-invalido",
+                            f"{mf}: storePaths inválido en un elemento")
+                        continue
+                    for p in sps:
+                        if isinstance(p, str):
+                            paths.add(p)
     # Fallback: enlaces de la generación a paquetes del store.
     store_real = os.path.realpath(store)
-    for root, dirs, files in os.walk(gen, followlinks=False):
+
+    def walk_error(exc):
+        add("error", "generation-walk",
+            f"no se pudo recorrer la generación {gen}: {exc}")
+
+    for root, dirs, files in os.walk(gen, followlinks=False,
+                                       onerror=walk_error):
         dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(root, d))]
         for name in files:
             p = os.path.join(root, name)
@@ -240,14 +269,24 @@ else:
 if not current_valid:
     candidates = []
     if os.path.isdir(snap_root):
-        for name in os.listdir(snap_root):
+        try:
+            snap_names = os.listdir(snap_root)
+        except OSError as exc:
+            add("error", "snapshot-listado",
+                f"no se pudo listar {snap_root}: {exc}")
+            snap_names = []
+        for name in snap_names:
             d = os.path.join(snap_root, name)
             if not os.path.isdir(d) or os.path.islink(d):
                 continue
             if os.path.isfile(os.path.join(d, "snapshot.json")):
                 ok, info = verify_snapshot_dir(d)
                 if ok:
-                    candidates.append((os.path.getmtime(d), name, d, info))
+                    try:
+                        mtime = os.path.getmtime(d)
+                    except OSError:
+                        continue
+                    candidates.append((mtime, name, d, info))
     candidates.sort(reverse=True)
     if candidates:
         _mt, name, d, info = candidates[0]
@@ -457,12 +496,14 @@ conf_paths = [os.path.join(conf_dir, "nix.conf"),
               os.path.join(prefix, "etc", "nix", "nix.conf")]
 conf_texts = {}
 for conf in conf_paths:
-    if not os.path.isfile(conf):
+    if not os.path.lexists(conf):
         continue
     try:
         with open(conf, encoding="utf-8", errors="replace") as fh:
             conf_texts[conf] = fh.read()
-    except OSError:
+    except OSError as exc:
+        add("error", "nix-conf-ilegible",
+            f"no se pudo leer {conf}: {exc}")
         continue
 
 
@@ -678,11 +719,13 @@ alts_cur = os.path.join(alts_dir, "alternatives.current")
 def read_alts():
     masters = []
     slaves = []
-    if not os.path.isfile(alts_reg):
+    if not os.path.lexists(alts_reg):
         return masters, slaves
     try:
         lines = open(alts_reg, encoding="utf-8", errors="replace").read().splitlines()
-    except OSError:
+    except OSError as exc:
+        add("error", "alternatives-registro-ilegible",
+            f"no se pudo leer {alts_reg}: {exc}")
         return masters, slaves
     for line in lines:
         parts = line.split("\t")
@@ -695,14 +738,15 @@ def read_alts():
 
 def manual_map():
     out = {}
-    if os.path.isfile(alts_cur):
+    if os.path.lexists(alts_cur):
         try:
             for line in open(alts_cur, encoding="utf-8", errors="replace").read().splitlines():
                 parts = line.split("\t")
                 if len(parts) >= 2:
                     out[parts[0]] = parts[1]
-        except OSError:
-            pass
+        except OSError as exc:
+            add("error", "alternatives-current-ilegible",
+                f"no se pudo leer {alts_cur}: {exc}")
     return out
 
 
@@ -874,8 +918,14 @@ for pkg_name, link, name, path in expected_links:
 # Enlaces de activación faltantes de la generación activa.
 if gen:
     missing_links = []
+
+    def missing_walk_error(exc):
+        add("error", "activacion-walk",
+            f"no se pudo recorrer la generación {gen}: {exc}")
+
     try:
-        for root, dirs, files in os.walk(gen, followlinks=False):
+        for root, dirs, files in os.walk(
+                gen, followlinks=False, onerror=missing_walk_error):
             dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(root, d))]
             for name in files:
                 source = os.path.join(root, name)
@@ -885,8 +935,8 @@ if gen:
                 target = os.path.join(prefix, rel)
                 if not (os.path.islink(target) or os.path.lexists(target)):
                     missing_links.append(rel)
-    except OSError:
-        pass
+    except OSError as exc:
+        add("error", "activacion-walk", str(exc))
     if missing_links:
         add("issue", "activacion-enlaces",
             f"{len(missing_links)} enlaces faltantes (p.ej. {missing_links[0]})")
@@ -926,12 +976,17 @@ if gen:
                     else:
                         try:
                             os.makedirs(state_dir, exist_ok=True)
-                            open(os.path.join(state_dir, "activation.current"),
-                                 "w", encoding="utf-8").write(gen + "\n")
-                        except OSError:
-                            pass
-                        add("fixed", "activacion-enlaces",
-                            f"enlaces reparados para {os.path.basename(gen)}")
+                            marker = os.path.join(state_dir, "activation.current")
+                            tmp_marker = marker + ".tmp.%d" % os.getpid()
+                            with open(tmp_marker, "w", encoding="utf-8") as fh:
+                                fh.write(gen + "\n")
+                            os.replace(tmp_marker, marker)
+                        except OSError as exc:
+                            add("error", "activacion-current",
+                                f"no se pudo publicar activation.current: {exc}")
+                        else:
+                            add("fixed", "activacion-enlaces",
+                                f"enlaces reparados para {os.path.basename(gen)}")
             else:
                 add("error", "motor-ausente", f"falta {engine}")
 

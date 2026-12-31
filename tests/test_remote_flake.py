@@ -690,6 +690,46 @@ class PinAndPruneTests(unittest.TestCase):
         self.assertEqual(idx.read_bytes(), before)
 
 
+    def test_prune_rechaza_metadata_malformada_con_error_controlado(self):
+        snap = self.base / "snap.json"
+        snap.write_text(json.dumps({
+            "schema": 1, "arch": "x86_64", "snapshot": "a" * 64,
+            "generated": "2026-12-31T00:00:00Z", "components": {}}))
+        idx = self.base / "snapshots-x86_64.json"
+        rem = self.base / "rem.txt"
+        cases = [
+            ("index-syntax", "{truncado", None, []),
+            ("index-top-level", "[]", None, []),
+            ("index-entry", '{"schema": 1, "snapshots": ["no-dict"]}',
+             None, []),
+            ("snapshot-top-level", '{"schema": 1, "snapshots": []}',
+             "[]", []),
+            ("assets-missing", None, None,
+             ["--verify-nars", "--narinfo-index-dir", str(self.base),
+              "--assets-file", str(self.base / "no-existe.txt")]),
+        ]
+        for label, idx_content, snap_content, extra in cases:
+            with self.subTest(label=label):
+                if idx_content is not None:
+                    idx.write_text(idx_content, encoding="utf-8")
+                if snap_content is not None:
+                    snap.write_text(snap_content, encoding="utf-8")
+                else:
+                    snap.write_text(json.dumps({
+                        "schema": 1, "arch": "x86_64",
+                        "snapshot": "a" * 64,
+                        "generated": "2026-12-31T00:00:00Z",
+                        "components": {}}))
+                r = subprocess.run([
+                    sys.executable, str(PRUNE), "--index", str(idx),
+                    "--arch", "x86_64", "--snapshot-json", str(snap),
+                    "--sid", "b" * 64, "--removed-out", str(rem), *extra,
+                ], capture_output=True, text=True)
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertNotIn("Traceback", r.stderr)
+                self.assertIn("prune-snapshots:", r.stderr)
+
+
 class StaticIntegrationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

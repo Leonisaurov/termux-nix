@@ -1562,6 +1562,29 @@ class HookTests(ModernBase):
         self.assertNotIn(str(old_dep), paths)
 
 
+    def test_hook_rechaza_json_invalido_de_profile_list_y_revierte(self):
+        (self.flake_dir / "packages.tsv").write_text(
+            f"hello\thello\t{self.hello}\n")
+        self.set_closure({str(self.hello): [], str(self.dep): []})
+        real = self.nix.with_name("nix.real")
+        shutil.copy2(self.nix, real)
+        self.nix.write_text(
+            "#!/bin/sh\n"
+            "if [ \"$1 $2\" = \"profile list\" ]; then\n"
+            "  printf '{malformado'\n"
+            "  exit 0\n"
+            "fi\n"
+            f"exec {sys.executable} {real} \"$@\"\n",
+            encoding="utf-8")
+        self.nix.chmod(0o755)
+        r = self.run_hook("add", check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertIn("respuesta JSON inválida", r.stderr)
+        self.assertEqual(os.readlink(self.profile), "default-1-link")
+        self.assertFalse(self.engine_log.exists())
+
+
 class BootstrapWiringTests(unittest.TestCase):
     def test_bootstrap_instala_hook_y_enlaza_perfil_por_defecto(self):
         bb = (ROOT / "scripts" / "build-bootstrap.sh").read_text()
@@ -2289,3 +2312,79 @@ class PatchedRollbackLockContractTests(ModernBase):
             (self.state / "activation.current").read_text().strip(),
             str(self.gen2))
         self.assertTrue(self._lock_free(self.profile_lock))
+
+
+class ProfileJsonRobustnessTests(ModernBase):
+    """TN-002: JSON inválido de `nix profile list` no equivale a perfil vacío."""
+
+    def corrupt_profile_list_json(self):
+        real = self.nix.with_name("nix.real")
+        if not real.exists():
+            os.replace(self.nix, real)
+        self.nix.write_text(
+            "#!/bin/sh\n"
+            "if [ \"$1 $2\" = \"profile list\" ]; then\n"
+            "  printf '%s' \"$FAKE_PROFILE_JSON\"\n"
+            "  exit 0\n"
+            "fi\n"
+            f"exec {sys.executable} {real} \"$@\"\n",
+            encoding="utf-8")
+        self.nix.chmod(0o755)
+
+    def test_resolucion_de_enlaces_del_perfil_es_acotada(self):
+        d = self.base / "ciclo"
+        d.mkdir()
+        (d / "a").symlink_to("b")
+        (d / "b").symlink_to("a")
+        src = SCRIPT.read_text().rsplit("\nmain ", 1)[0]
+        body = (src + f"\nprofile_current_path {d / 'a'}\n")
+        r = subprocess.run(["bash", "-s"], input=body,
+                           capture_output=True, text=True, timeout=10)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(r.stdout, "")
+
+    def test_json_invalido_falla_aunque_no_exista_el_perfil(self):
+        hello, dep = self.install_base_hello()
+        self.corrupt_profile_list_json()
+        self.profile.unlink()
+        self.env["FAKE_PROFILE_JSON"] = "{malformado"
+        r = self.run_pkg("list-installed", check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertIn("respuesta inválida de nix profile list", r.stderr)
+
+    def test_list_install_y_show_fallan_con_json_invalido_sin_mutar(self):
+        hello, dep = self.install_base_hello()
+        self.corrupt_profile_list_json()
+        cases = {
+            "syntax": "{malformado",
+            "top-level": "[]",
+            "elements": '{"elements": []}',
+            "element": '{"elements": {"x": "no-dict"}}',
+            "storePaths": '{"elements": {"x": {"storePaths": "no-lista"}}}',
+            "path-type": '{"elements": {"x": {"storePaths": [123]}}}',
+            "duplicate": '{"elements": {}, "elements": {}}',
+        }
+        for label, body in cases.items():
+            with self.subTest(label=label):
+                env_backup = self.env.get("FAKE_PROFILE_JSON")
+                self.env["FAKE_PROFILE_JSON"] = body
+                try:
+                    for args in (("list-installed",),
+                                  ("show", "hello"),
+                                  ("install", "hello")):
+                        self.clear_log()
+                        r = self.run_pkg(*args, check=False)
+                        self.assertNotEqual(r.returncode, 0, args)
+                        self.assertNotIn("Traceback", r.stderr)
+                        self.assertIn("no se pudo leer el perfil", r.stderr)
+                        if args[0] == "install":
+                            self.assertFalse(
+                                [e for e in self.log_entries()
+                                 if e.get("cmd") == "profile add"],
+                                self.log_entries())
+                finally:
+                    if env_backup is None:
+                        self.env.pop("FAKE_PROFILE_JSON", None)
+                    else:
+                        self.env["FAKE_PROFILE_JSON"] = env_backup
