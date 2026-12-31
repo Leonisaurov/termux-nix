@@ -240,14 +240,19 @@ def build_and_inspect(name, attempt, ambient_env=None):
     else:
         der_map = show_data
     entry = der_map.get(drv) or next(iter(der_map.values()))
+    def full_path(p):
+        if not isinstance(p, str) or not p:
+            return p
+        return p if p.startswith("/") else store_dir.rstrip("/") + "/" + p
     if isinstance(entry.get("inputs"), dict):
         drvs_raw = entry["inputs"].get("drvs") or {}
     else:
         drvs_raw = entry.get("inputDrvs") or {}
     nix_input_drvs = {}
     for p, val in drvs_raw.items():
-        nix_input_drvs[p] = (list(val.get("outputs") or [])
-                              if isinstance(val, dict) else list(val))
+        key = full_path(p)
+        nix_input_drvs[key] = (list(val.get("outputs") or [])
+                               if isinstance(val, dict) else list(val))
     parity_pkg = parity["packages"][name]
     expected_input_drvs = parity_pkg["inputDrvs"]
     path_parts = str(entry.get("env", {}).get("PATH", "")).split(":")

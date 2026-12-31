@@ -93,6 +93,11 @@ def main() -> int:
     def nix_inst(path: Path, name: str) -> subprocess.CompletedProcess:
         return run(["nix-instantiate", str(path), "-A", name])
 
+    def full_path(p: str) -> str:
+        if not isinstance(p, str) or not p:
+            return p
+        return p if p.startswith("/") else args.store_dir.rstrip("/") + "/" + p
+
     report = {
         "schema": 1,
         "arch": args.arch,
@@ -144,22 +149,25 @@ def main() -> int:
         py_nix = parse_aterm(actual_content)
         if isinstance(nix_entry.get("inputs"), dict):
             drvs_raw = nix_entry["inputs"].get("drvs") or {}
-            nix_input_srcs = list(nix_entry["inputs"].get("srcs") or [])
+            nix_input_srcs = [full_path(x) for x in
+                               (nix_entry["inputs"].get("srcs") or [])]
         else:
             drvs_raw = nix_entry.get("inputDrvs") or {}
-            nix_input_srcs = list(nix_entry.get("inputSrcs") or [])
+            nix_input_srcs = [full_path(x) for x in
+                               (nix_entry.get("inputSrcs") or [])]
         nix_input_drvs = {}
         for path, val in drvs_raw.items():
+            key = full_path(path)
             if isinstance(val, dict):
-                nix_input_drvs[path] = list(val.get("outputs") or [])
+                nix_input_drvs[key] = list(val.get("outputs") or [])
             else:
-                nix_input_drvs[path] = list(val)
+                nix_input_drvs[key] = list(val)
         nix_outputs = nix_entry.get("outputs") or {}
         raw_out = nix_outputs.get("out")
         if isinstance(raw_out, dict):
-            nix_out = raw_out.get("path", "")
+            nix_out = full_path(raw_out.get("path", ""))
         elif isinstance(raw_out, str):
-            nix_out = raw_out
+            nix_out = full_path(raw_out)
         else:
             nix_out = ""
         refs_proc = run(["nix-store", "--query", "--references",
@@ -169,7 +177,7 @@ def main() -> int:
                 f"nix-store --query --references falló para {name}: "
                 f"{refs_proc.stderr}")
         actual_refs = sorted(
-            line.strip() for line in refs_proc.stdout.splitlines()
+            full_path(line.strip()) for line in refs_proc.stdout.splitlines()
             if line.strip())
         expected_refs = info["published_drv_refs"]
         checks = {
