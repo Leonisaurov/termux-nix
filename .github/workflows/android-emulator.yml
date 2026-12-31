@@ -1092,11 +1092,20 @@ jobs:
 
       - name: Run Recipe v4 pilot inside Termux
         if: inputs.mode == 'recipev4'
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          RELEASE_REPO: ${{ github.repository }}
+          BOOTSTRAP_URL: ${{ inputs.bootstrap_url }}
+          BOOTSTRAP_SHA256: ${{ inputs.bootstrap_sha256 }}
         run: |
           set -euo pipefail
           timeout 7200 adb shell run-as com.termux files/usr/bin/env \
             HOME=/data/data/com.termux/files/home \
             PREFIX=/data/data/com.termux/files/usr \
+            "RELEASE_TAG=${RELEASE_TAG}" \
+            "RELEASE_REPO=${RELEASE_REPO}" \
+            "BOOTSTRAP_URL=${BOOTSTRAP_URL}" \
+            "BOOTSTRAP_SHA256=${BOOTSTRAP_SHA256}" \
             RECIPE_V4_BUNDLE=/data/data/com.termux/files/home/recipe-v4-bundle \
             files/usr/bin/bash files/home/android-recipe-v4.sh \
             | tee "$RUNNER_TEMP/recipev4.log"

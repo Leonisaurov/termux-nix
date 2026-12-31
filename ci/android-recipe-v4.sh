@@ -45,6 +45,10 @@ if [ "${RECIPE_V4_IN_LOGIN:-0}" != 1 ]; then
   exec env -i HOME="$HOME" PREFIX="$PREFIX" TERM="${TERM:-xterm-256color}" \
     TMPDIR="$PREFIX/tmp" LANG="${LANG:-C.UTF-8}" \
     PATH="$PREFIX/bin:/system/bin:/system/xbin" \
+    RELEASE_TAG="${RELEASE_TAG:-}" RELEASE_REPO="${RELEASE_REPO:-}" \
+    BOOTSTRAP_URL="${BOOTSTRAP_URL:-}" \
+    BOOTSTRAP_MANIFEST="${BOOTSTRAP_MANIFEST:-}" \
+    BOOTSTRAP_SHA256="${BOOTSTRAP_SHA256:-}" \
     RECIPE_V4_BUNDLE="${RECIPE_V4_BUNDLE:-$HOME/recipe-v4-bundle}" \
     RECIPE_V4_IN_LOGIN=1 \
     "$PREFIX/bin/bash" -l "$SELF"
