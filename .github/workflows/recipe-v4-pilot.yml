@@ -41,9 +41,6 @@ concurrency:
   group: recipe-v4-pilot-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: false
 
-env:
-  PREFIX: /data/data/com.termux/files/usr
-
 jobs:
   host:
     runs-on: ubuntu-24.04

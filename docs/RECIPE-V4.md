@@ -1,4 +1,4 @@
-# Recipe v4 — S1 builder inmutable del store (piloto privado NV4-1 / NPS-006)
+# Recipe v4 — S1 builder inmutable del store (piloto privado RV4-1 / NPS-006)
 
 Recipe v4 es una receta **opt-in y versionada** para las derivaciones S1 de
 Termux-Nix. Sustituye el builder mutable
@@ -35,6 +35,15 @@ Cada manifiesto (`schema: 1`, `recipeVersion: 4`) fija:
 - `toolchainDigest`: `sha256:<hex>` del JSON canónico del cuerpo del
   manifiesto (todos los componentes incluidos);
 - `toolchainId`: `termux-recipe-v4-<arch>-<16 hex del digest>`.
+
+La metadata de origen del piloto se congela en
+`pilot/recipe-v4/Packages-<arch>` con `provenance-<arch>.json` (SHA256 del
+índice APT original y por paquete). El workflow descarga y verifica el índice
+APT vivo con `scripts/verify-termux-index.sh` (InRelease firmado) y comprueba
+que las entradas congeladas coinciden en versión y SHA256 con el índice vivo
+(`scripts/recipe-v4-toolchain.py verify-pilot-index`); así la conversión del
+piloto es reproducible y a la vez consume metadata autenticada, sin romper
+cuando cambian paquetes ajenos del índice rodante.
 
 Componentes actuales (índice APT de Termux del 2026-12-31):
 
@@ -78,10 +87,11 @@ El script de v4:
 
 1. exporta `PATH` y `LD_LIBRARY_PATH` **solo** con directorios `/bin` y `/lib`
    de los 54 componentes del store declarados;
-2. verifica que el `bash` en ejecución (`$BASH`) y todas las herramientas
-   requeridas (`bash`, `dpkg-deb`, `mkdir`, `mv`, `find`, `head`, `sed`,
-   `readlink`, `realpath`, `sort`, `ln`, `dirname`) se resuelven dentro de
-   `storeDir`; si falta cualquiera sale con error (nunca vuelve a `$PREFIX/bin`);
+2. verifica que el `bash` en ejecución (`$BASH`), la arquitectura (`uname -m`
+   igual a la del manifiesto) y todas las herramientas requeridas (`bash`,
+   `dpkg-deb`, `uname`, `mkdir`, `mv`, `find`, `head`, `sed`, `readlink`,
+   `realpath`, `sort`, `ln`, `dirname`) se resuelven dentro de `storeDir`; si
+   falta cualquiera sale con error (nunca vuelve a `$PREFIX/bin`);
 3. ejecuta `dpkg-deb -x`/`-e` con el `dpkg-deb` resuelto en ese PATH inmutable;
 4. preserva la extracción v2 (`mv` en vez de `cp -a`), la normalización
    determinista de symlinks de v3 (reglas A–D, bloque importado de
