@@ -167,6 +167,9 @@ check_lock_empty lock_empty_after_python_install "$profile_lock"
 run_cmd python_pip_profile 120 python3 -m pip --version
 run_cmd python_wrapper_cleans_env 120 python3 -c \
     'import os, sys; assert not os.environ.get("PYTHONHOME"), os.environ.get("PYTHONHOME"); assert not any("python-wrappers" in p for p in sys.path), sys.path'
+run_cmd python_isolated_ignores_profile 120 bash -c \
+    'if python3 -I -c "import yt_dlp" >/dev/null 2>&1; then echo "python3 -I vio el perfil" >&2; exit 1; fi'
+run_cmd python_pip_show_ytdlp 120 python3 -m pip show yt-dlp
 
 pyver=$(install_fixed_tools >/dev/null 2>&1; \
     python3 -c 'import sys; print("python%d.%d" % sys.version_info[:2])' \
@@ -273,6 +276,7 @@ run_cmd pkg_rollback_restores_python 1200 pkg rollback
 run_cmd ytdlp_after_rollback 120 yt-dlp --version
 run_cmd python_import_after_rollback 120 python3 -c \
     'import yt_dlp; print(yt_dlp.__file__)'
+run_cmd python_pip_after_rollback 120 python3 -m pip --version
 check_lock_empty lock_empty_after_python_rollback "$profile_lock"
 
 # ---------------------------------------------------------------------------
@@ -326,6 +330,119 @@ else
     record external_bootstrap_lock_fails_closed 1 "rc=$ext_rc"
 fi
 check_lock_empty lock_empty_after_ext_lock "$profile_lock"
+
+# ---------------------------------------------------------------------------
+# Contrato de locks con el código real de termux-nix en un prefijo aislado:
+# fichero vacío, inodo vigente, concurrencia, herencia a subprocesos y
+# liberación automática tras SIGKILL.
+# ---------------------------------------------------------------------------
+sim_home="$HOME/rv4-lock-sim"
+sim_prefix="$sim_home/usr"
+rm -rf "$sim_home"
+mkdir -p "$sim_prefix/bin"
+lock_lib="$sim_home/termux-nix-lib.sh"
+sed '/^main() {/,$d' "$FIXED_TOOLS/termux-nix" > "$lock_lib"
+sim_lock="$sim_prefix/nix/var/nix/profiles/default.lock"
+sim_marker="$sim_home/order.tsv"
+
+sim_run() { # body
+    env PREFIX="$sim_prefix" NIX_ROOT="$sim_prefix/nix" HOME="$HOME" \
+        bash -c "source '$lock_lib'; $1"
+}
+
+# (a) lock vacío, concurrente, se libera al morir por SIGKILL
+sim_run 'lock_acquire; echo READY > "'"$sim_home/ready"'"; sleep 30' \
+    > "$LOGS/sim_kill.out" 2> "$LOGS/sim_kill.err" &
+sim_pid=$!
+for _ in $(seq 1 100); do [ -f "$sim_home/ready" ] && break; sleep 0.1; done
+if [ -f "$sim_home/ready" ] && [ -f "$sim_lock" ] \
+        && [ "$(stat -c %s "$sim_lock")" = 0 ] \
+        && ! flock -n "$sim_lock" -c true 2>/dev/null; then
+    ok "sim_lock_empty_while_held"
+    record sim_lock_empty_while_held 0 "size=0"
+else
+    bad "sim_lock_empty_while_held"
+    record sim_lock_empty_while_held 1 "estado inesperado"
+fi
+kill -9 "$sim_pid" 2>/dev/null || true
+wait "$sim_pid" 2>/dev/null || true
+timeout 5 flock -n "$sim_lock" -c true 2>/dev/null
+if [ $? -eq 0 ] && [ "$(stat -c %s "$sim_lock")" = 0 ]; then
+    ok "sim_lock_released_after_sigkill"
+    record sim_lock_released_after_sigkill 0 "rc=0 size=0"
+else
+    bad "sim_lock_released_after_sigkill"
+    record sim_lock_released_after_sigkill 1 "lock no liberado"
+fi
+
+# (b) adquisición concurrente serializada (A antes de B)
+sim_run 'lock_acquire; echo A >> "'"$sim_marker"'"; sleep 1; echo A_END >> "'"$sim_marker"'"; lock_release' \
+    > "$LOGS/sim_conc1.out" 2> "$LOGS/sim_conc1.err" &
+sc1=$!
+sleep 0.2
+sim_run 'lock_acquire; echo B >> "'"$sim_marker"'"; lock_release' \
+    > "$LOGS/sim_conc2.out" 2> "$LOGS/sim_conc2.err" &
+sc2=$!
+wait "$sc1" "$sc2"
+if [ "$(tr '\n' ' ' < "$sim_marker" 2>/dev/null)" = "A A_END B " ] \
+        && [ "$(stat -c %s "$sim_lock")" = 0 ]; then
+    ok "sim_lock_concurrent_serialized"
+    record sim_lock_concurrent_serialized 0 "order=A,A_END,B"
+else
+    bad "sim_lock_concurrent_serialized"
+    record sim_lock_concurrent_serialized 1 "order=$(tr '\n' ' ' < "$sim_marker" 2>/dev/null)"
+fi
+
+# (c) herencia de fd a subproceso: el lock sigue vivo hasta que termina el hijo
+sim_run 'lock_acquire; bash -c "sleep 2" >/dev/null 2>&1 & echo PARENT_EXIT; exit 0' \
+    > "$LOGS/sim_inherit.out" 2> "$LOGS/sim_inherit.err"
+if ! flock -n "$sim_lock" -c true 2>/dev/null; then
+    ok "sim_lock_inherited_by_child"
+    record sim_lock_inherited_by_child 0 "held_by_child"
+else
+    bad "sim_lock_inherited_by_child"
+    record sim_lock_inherited_by_child 1 "libre_prematuro"
+fi
+sleep 2.5
+if flock -n "$sim_lock" -c true 2>/dev/null \
+        && [ "$(stat -c %s "$sim_lock")" = 0 ]; then
+    ok "sim_lock_released_when_child_exits"
+    record sim_lock_released_when_child_exits 0 "free_after_child"
+else
+    bad "sim_lock_released_when_child_exits"
+    record sim_lock_released_when_child_exits 1 "sigue_bloqueado"
+fi
+
+# (d) inodo obsoleto: si Nix desenlaza el lock mientras el shell espera, se
+# reintenta con el inodo vigente y no se acepta el viejo.
+sim_run 'lock_acquire; echo FIRST > "'"$sim_home/first.ready"'"; sleep 2; lock_release' \
+    > "$LOGS/sim_stale1.out" 2> "$LOGS/sim_stale1.err" &
+ss1=$!
+for _ in $(seq 1 100); do [ -f "$sim_home/first.ready" ] && break; sleep 0.1; done
+sim_run 'lock_acquire; echo SECOND_DONE >> "'"$sim_home/stale_order"'"; lock_release' \
+    > "$LOGS/sim_stale2.out" 2> "$LOGS/sim_stale2.err" &
+ss2=$!
+sleep 0.3
+rm -f "$sim_lock"
+flock "$sim_lock" -c 'sleep 2' &
+ss3=$!
+sleep 0.3
+if [ ! -f "$sim_home/stale_order" ]; then
+    ok "sim_lock_stale_inode_waits"
+    record sim_lock_stale_inode_waits 0 "waiting"
+else
+    bad "sim_lock_stale_inode_waits"
+    record sim_lock_stale_inode_waits 1 "no esperó"
+fi
+wait "$ss1" "$ss2" "$ss3"
+if grep -q SECOND_DONE "$sim_home/stale_order" 2>/dev/null \
+        && [ "$(stat -c %s "$sim_lock")" = 0 ]; then
+    ok "sim_lock_stale_inode_recovers_new_path"
+    record sim_lock_stale_inode_recovers_new_path 0 "recovered"
+else
+    bad "sim_lock_stale_inode_recovers_new_path"
+    record sim_lock_stale_inode_recovers_new_path 1 "no recuperó"
+fi
 
 # ---------------------------------------------------------------------------
 # Evidencia JSON
