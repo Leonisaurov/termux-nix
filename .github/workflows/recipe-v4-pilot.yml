@@ -672,7 +672,7 @@ jobs:
           python3 proot-termux/termux-runtime/microvm/run-microvm.py \
             --image "$RUNNER_TEMP/microvm-image" --arch aarch64 \
             --rootfs-image "$RUNNER_TEMP/nix-rootfs.img" \
-            --mode auto --timeout 2400 --network \
+            --mode auto --timeout 2400 --network --pty \
             --json-out "$RUNNER_TEMP/recipe-v4-microvm-exec.json" \
             --env RECIPE_V4_BUNDLE=/data/data/com.termux/files/home/recipe-v4-bundle \
             --env RECIPE_V4_BUNDLE_TAR=/data/data/com.termux/files/usr/share/recipe-v4/bundle.tar.gz \

@@ -457,7 +457,7 @@ jobs:
           python3 proot-termux/termux-runtime/microvm/run-microvm.py \
             --image "$RUNNER_TEMP/microvm-image" --arch aarch64 \
             --rootfs-image "$RUNNER_TEMP/nix-rootfs.img" \
-            --mode auto --timeout 3600 --network \
+            --mode auto --timeout 3600 --network --pty \
             --json-out "$RUNNER_TEMP/baseline-microvm-exec.json" \
             --env FIXED_TOOLS=/data/data/com.termux/files/usr/share/rv4-fixed-tools \
             --env RV4_BACKEND_LABEL=microvm-aarch64-selinux-enforcing \
