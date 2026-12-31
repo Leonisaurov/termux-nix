@@ -5621,10 +5621,14 @@ remoto (`result/bin/hello`) funcionan.
     `lib/python*/site-packages/*` ausentes y manejo de directorios
     `materialized` ausentes; tests `PythonProfileWrapperTests` y
     mantenimiento en `tests/test_activation.py`.
-  - Cualificación runtime final ligera: run `52962330698`, proot/fast/fast-selinux-sim
+  - Cualificación runtime final ligera: run `52971832322`, proot/fast/fast-selinux-sim
     **59/59 PASS** cada uno (pip/yt-dlp/módulos/extensiones/.pth/venv/rollback/
     concurrencia/locks; también verde en `52954122748`/`52952253696`).
-  - MicroVM aarch64 SELinux enforcing (job `163954829322`): {MICROVM_BASE}.
+  - MicroVM aarch64 SELinux enforcing (job `164013668469`, run `52971832322`):
+    **success**; `RESULTADO: PASS baseline MicroVM aarch64 SELinux enforcing`;
+    `BASELINE_REGRESSION_SUMMARY_JSON={"backend":"microvm-aarch64-selinux-enforcing","failed":[],"ok":true,"passed":26,"total":26}`;
+    `selinux_enforcing_verified=true`, `context=u:r:untrusted_app_27:s0:c1,c256,c512,c768`,
+    `enforce=1`, `enforce_boot=1`, `pty=true`, `accel=tcg`.
 - **Verificación local**: tests focalizados `tests.test_recipe_v4`,
   `tests.test_activation` (incl. wrapper y mantenimiento),
   `tests.test_profile_lock_contract`, `tests.test_m13_profile`,

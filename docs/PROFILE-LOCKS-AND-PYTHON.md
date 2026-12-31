@@ -114,7 +114,7 @@ intercepta los intérpretes Python del perfil (`bin/python`, `bin/python3`,
 
 ### Evidencia CI (Termux Runtime Fast/PRoot)
 
-- Run `52962330698` (commit `815b47a`, workflow `baseline-regressions`;
+- Run `52971832322` (commit `4f324e5`, workflow `baseline-regressions`;
   también verdes en `52954122748` y `52952253696`):
   `Termux Runtime proot`, `fast` y `fast-selinux-sim` terminaron **success**
   con **59/59** comprobaciones cada uno (`ok: true`), incluyendo:

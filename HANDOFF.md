@@ -65,16 +65,20 @@ criterios de aceptación.
     output y perfil pero `import msgpack` fallaba; `pkg install python-yt-dlp`
     fallaba en postinst de `python-pip` (`ModuleNotFoundError: No module named
     'pip'`).
-  - **Cualificación runtime** (run `52962330698`, commit `815b47a`; también
+  - **Cualificación runtime** (run `52971832322`, commit `4f324e5`; también
     verde en `52954122748`/`52952253696`):
     Termux Runtime proot/fast/fast-selinux-sim **3 × 59 PASS / 0 FAIL** con
     Nix 2.36.0 real; cubre locks, recuperación de lock contaminado, interop
     pkg/native Nix/rollback, Python (pip, yt-dlp, módulos puros, extensiones
     nativas, `.pth`, venv, aislamiento del store, remove/rollback) y concurrencia.
-    Lint final en `52956406049` success
+    Lint final en `52971834096` y `52971844803` success
     (**1523 tests OK, skipped=15**).
-  - **MicroVM aarch64 SELinux enforcing** (`job 163954829322`):
-    {MICROVM_BASE}.
+  - **MicroVM aarch64 SELinux enforcing** (`job 164013668469`, run
+    `52971832322`): **success**; `RESULTADO: PASS baseline MicroVM aarch64
+    SELinux enforcing`; `BASELINE_REGRESSION_SUMMARY_JSON={"backend":"microvm-aarch64-selinux-enforcing","failed":[],"ok":true,"passed":26,"total":26}`;
+    `selinux_enforcing_verified=true`,
+    `context=u:r:untrusted_app_27:s0:c1,c256,c512,c768`, `enforce=1`,
+    `enforce_boot=1`, `pty=true`, `accel=tcg`.
 - **Límites**: no se ejecutó teléfono físico; el binario Nix de los bootstraps
   públicos v0.4.2-m22 conserva el compilado previo del parche 0008 (la fuente
   corregida se cualifica al reconstruirlo); la brecha 16 KiB Android sigue
