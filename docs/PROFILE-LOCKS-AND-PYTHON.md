@@ -89,12 +89,17 @@ intercepta los intérpretes Python del perfil (`bin/python`, `bin/python3`,
   con un path distinto por store path real del intérprete para que una
   actualización no sobrescriba el wrapper de la generación anterior.
 - El wrapper fija `PYTHONHOME=$PREFIX` solo si no estaba definido y hace
-  `exec` del intérprete real del store. Un `sitecustomize.py` privado en el
-  directorio del wrapper retira `PYTHONHOME` y la entrada propia de
-  `PYTHONPATH` de `os.environ` tras arrancar, para que subprocesos
-  (`venv`/`ensurepip`, `pip`, backends) no hereden el contexto del perfil.
+  `exec -a "$0"` del intérprete real del store, conservando el argv0 público
+  (necesario para que `venv` encuentre `pyvenv.cfg` y para el flake
+  registry de Python). Un `sitecustomize.py` privado en el directorio del
+  wrapper retira `PYTHONHOME` y la entrada propia de `PYTHONPATH` de
+  `os.environ` tras arrancar, para que subprocesos (`venv`/`ensurepip`, `pip`,
+  backends) no hereden el contexto del perfil, y ajusta
+  `sys._base_executable` a `$PREFIX/bin/<intérprete>` para que los entornos
+  virtuales usen el prefijo fusionado (incluido `ensurepip` de
+  `python-ensurepip-wheels`).
 - `-I`, `-E` y `-S` se ejecutan sin inyectar variables (semántica aislada de
-  Nix y de entornos virtuales).
+  Nix y de entornos virtuales), conservando también el argv0.
 - El enlace público `$PREFIX/bin/python*` apunta al wrapper; así
   `sys.prefix` es el prefijo fusionado del perfil y `sys.path` incluye
   `$PREFIX/lib/pythonX.Y/site-packages`, con stdlib y extensiones nativas
