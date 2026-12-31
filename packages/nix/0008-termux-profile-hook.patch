@@ -13,7 +13,7 @@ diff --git a/src/nix/profile.cc b/src/nix/profile.cc
 
  namespace nix {
 
-@@ -335,9 +340,52 @@
+@@ -335,9 +340,53 @@
      return res;
  }
 
@@ -30,7 +30,8 @@ diff --git a/src/nix/profile.cc b/src/nix/profile.cc
 + */
 +static void termuxLockProfile(std::unique_ptr<PathLocks> & lock, const std::filesystem::path & profile)
 +{
-+    if (getEnv("TERMUX_NIX_PROFILE_LOCKED").value_or("") == "1")
++    if (getEnv("TERMUX_NIX_PROFILE_LOCKED").value_or("") == "1"
++        && getEnv("TERMUX_NIX_PROFILE_LOCKED_PATH").value_or("") == profile.string())
 +        return;
 +    lock = std::make_unique<PathLocks>();
 +    lockProfile(*lock, profile);
@@ -169,7 +170,7 @@ diff --git a/src/nix/profile.cc b/src/nix/profile.cc
      }
  };
 
-@@ -954,7 +1054,28 @@
+@@ -954,7 +1054,38 @@
 
      void run(ref<Store> store) override
      {
@@ -181,7 +182,9 @@ diff --git a/src/nix/profile.cc b/src/nix/profile.cc
 +        std::unique_ptr<PathLocks> profileLock;
 +        termuxLockProfile(profileLock, *profile);
 +        auto previousLockFlag = getEnv("TERMUX_NIX_PROFILE_LOCKED");
++        auto previousLockPath = getEnv("TERMUX_NIX_PROFILE_LOCKED_PATH");
 +        setenv("TERMUX_NIX_PROFILE_LOCKED", "1", 1);
++        setenv("TERMUX_NIX_PROFILE_LOCKED_PATH", profile->c_str(), 1);
 +        try {
 +            switchGeneration(*profile, version, dryRun);
 +            termuxActivateProfile(*profile, "rollback");
@@ -190,12 +193,20 @@ diff --git a/src/nix/profile.cc b/src/nix/profile.cc
 +                setenv("TERMUX_NIX_PROFILE_LOCKED", previousLockFlag->c_str(), 1);
 +            else
 +                unsetenv("TERMUX_NIX_PROFILE_LOCKED");
++            if (previousLockPath)
++                setenv("TERMUX_NIX_PROFILE_LOCKED_PATH", previousLockPath->c_str(), 1);
++            else
++                unsetenv("TERMUX_NIX_PROFILE_LOCKED_PATH");
 +            throw;
 +        }
 +        if (previousLockFlag)
 +            setenv("TERMUX_NIX_PROFILE_LOCKED", previousLockFlag->c_str(), 1);
 +        else
 +            unsetenv("TERMUX_NIX_PROFILE_LOCKED");
++        if (previousLockPath)
++            setenv("TERMUX_NIX_PROFILE_LOCKED_PATH", previousLockPath->c_str(), 1);
++        else
++            unsetenv("TERMUX_NIX_PROFILE_LOCKED_PATH");
      }
  };
 
@@ -210,14 +221,16 @@ diff --git a/src/libstore/profiles.cc b/src/libstore/profiles.cc
 
  #include <sys/types.h>
  #include <sys/stat.h>
-@@ -278,6 +279,11 @@
+@@ -278,6 +279,13 @@
 
  void lockProfile(PathLocks & lock, const std::filesystem::path & profile)
  {
 +    /* Termux-Nix: `pkg` sujeta el mismo lock `<profile>.lock` (flock) durante
-+       toda su transacción y llama a nix con TERMUX_NIX_PROFILE_LOCKED=1 para
-+       no bloquearse contra sí mismo (p. ej. nix profile rollback). */
-+    if (getEnv("TERMUX_NIX_PROFILE_LOCKED").value_or("") == "1")
++       toda su transacción y llama a nix con TERMUX_NIX_PROFILE_LOCKED=1 y
++       TERMUX_NIX_PROFILE_LOCKED_PATH=<profile> para no bloquearse contra sí
++       mismo; el path debe coincidir con el perfil protegido. */
++    if (getEnv("TERMUX_NIX_PROFILE_LOCKED").value_or("") == "1"
++        && getEnv("TERMUX_NIX_PROFILE_LOCKED_PATH").value_or("") == profile.string())
 +        return;
      lock.lockPaths({profile}, fmt("waiting for lock on profile %1%", PathFmt(profile)));
      lock.setDeletion(true);

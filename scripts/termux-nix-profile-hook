@@ -463,7 +463,9 @@ PY
         for rp in "${plan_remove[@]}"; do
             remove_args+=(--remove-element "$rp")
         done
-        if ! env TERMUX_NIX_PROFILE_LOCKED=1 TERMUX_NIX_NO_ACTIVATE=1 \
+        if ! env TERMUX_NIX_PROFILE_LOCKED=1 \
+                TERMUX_NIX_PROFILE_LOCKED_PATH="$profile_arg" \
+                TERMUX_NIX_NO_ACTIVATE=1 \
                 NIX_CONF_DIR="$CONF_DIR" NIX_STATE_DIR="${NIX_STATE_DIR:-$NIX_ROOT/var/nix}" \
                 NIX_STORE_DIR="${NIX_STORE_DIR:-$NIX_ROOT/store}" \
                 "$nix_bin" profile add --profile "$profile_arg" \
@@ -476,7 +478,9 @@ PY
         fi
     elif [ ${#plan_remove[@]} -gt 0 ]; then
         note "plan S1: retirando ${#plan_remove[@]} entradas reemplazadas"
-        if ! env TERMUX_NIX_PROFILE_LOCKED=1 TERMUX_NIX_NO_ACTIVATE=1 \
+        if ! env TERMUX_NIX_PROFILE_LOCKED=1 \
+                TERMUX_NIX_PROFILE_LOCKED_PATH="$profile_arg" \
+                TERMUX_NIX_NO_ACTIVATE=1 \
                 NIX_CONF_DIR="$CONF_DIR" NIX_STATE_DIR="${NIX_STATE_DIR:-$NIX_ROOT/var/nix}" \
                 NIX_STORE_DIR="${NIX_STORE_DIR:-$NIX_ROOT/store}" \
                 "$nix_bin" profile remove --profile "$profile_arg" \
@@ -488,7 +492,9 @@ PY
         fi
     elif [ ${#plan_add[@]} -gt 0 ]; then
         note "completando el cierre: ${#plan_add[@]} dependencias (plan S1)"
-        if ! env TERMUX_NIX_PROFILE_LOCKED=1 TERMUX_NIX_NO_ACTIVATE=1 \
+        if ! env TERMUX_NIX_PROFILE_LOCKED=1 \
+                TERMUX_NIX_PROFILE_LOCKED_PATH="$profile_arg" \
+                TERMUX_NIX_NO_ACTIVATE=1 \
                 NIX_CONF_DIR="$CONF_DIR" NIX_STATE_DIR="${NIX_STATE_DIR:-$NIX_ROOT/var/nix}" \
                 NIX_STORE_DIR="${NIX_STORE_DIR:-$NIX_ROOT/store}" \
                 "$nix_bin" profile add --profile "$profile_arg" \

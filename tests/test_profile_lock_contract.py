@@ -57,6 +57,18 @@ class ProfileLockContractTests(unittest.TestCase):
             ["flock", "-n", str(self.profile_lock), "-c", "true"],
             capture_output=True).returncode == 0
 
+    def test_lock_flags_bind_to_verified_profile_path(self):
+        r = self.run_lib(
+            'lock_acquire\n'
+            'printf "%s|%s\\n" "${TERMUX_NIX_PROFILE_LOCKED:-}" '
+            '"${TERMUX_NIX_PROFILE_LOCKED_PATH:-}"\n'
+            'lock_release\n'
+            'printf "%s|%s\\n" "${TERMUX_NIX_PROFILE_LOCKED:-unset}" '
+            '"${TERMUX_NIX_PROFILE_LOCKED_PATH:-unset}"\n')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.splitlines(), [
+            f"1|{self.profile}", "unset|unset"])
+
     def test_lock_file_empty_when_held_and_released_by_sigkill(self):
         proc = subprocess.Popen(
             ["bash", "-c",

@@ -1435,6 +1435,17 @@ class HookTests(ModernBase):
                       rollback_hunk[:setenv_pos])
         self.assertIn('unsetenv("TERMUX_NIX_PROFILE_LOCKED")',
                       rollback_hunk)
+        # El flag heredado debe corresponder al perfil protegido.
+        self.assertIn('getEnv("TERMUX_NIX_PROFILE_LOCKED_PATH")',
+                      rollback_hunk)
+        self.assertIn(
+            'setenv("TERMUX_NIX_PROFILE_LOCKED_PATH", profile->c_str(), 1)',
+            rollback_hunk)
+        self.assertIn('unsetenv("TERMUX_NIX_PROFILE_LOCKED_PATH")',
+                      rollback_hunk)
+        self.assertIn(
+            'getEnv("TERMUX_NIX_PROFILE_LOCKED_PATH").value_or("") == profile.string()',
+            patch)
 
 
     def test_patch_0008_expone_remove_element_atomico(self):

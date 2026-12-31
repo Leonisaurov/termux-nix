@@ -1062,7 +1062,9 @@ lock_acquire() { # [profile_mutating=1]
             die "otro pkg lleva más de 600s operando ($STATE_DIR/lock.flock)"
         fi
         LOCK_MODE=flock
-        export TERMUX_NIX_PROFILE_LOCKED=1 TERMUX_NIX_NO_ACTIVATE=1
+        export TERMUX_NIX_PROFILE_LOCKED=1 \
+            TERMUX_NIX_PROFILE_LOCKED_PATH="$PROFILE" \
+            TERMUX_NIX_NO_ACTIVATE=1
         return 0
     fi
     # Fallback por directorio (solo backend legado/tests), para el estado.
@@ -1075,9 +1077,11 @@ lock_acquire() { # [profile_mutating=1]
             LOCK_MODE=dir
             trap 'lock_dir_release_owned' EXIT
             if [ "$PROFILE_LOCK_HELD" = 1 ]; then
-                export TERMUX_NIX_PROFILE_LOCKED=1
+                export TERMUX_NIX_PROFILE_LOCKED=1 \
+                    TERMUX_NIX_PROFILE_LOCKED_PATH="$PROFILE"
             else
                 export TERMUX_NIX_PROFILE_LOCKED=0
+                unset TERMUX_NIX_PROFILE_LOCKED_PATH
             fi
             export TERMUX_NIX_NO_ACTIVATE=1
             return 0
@@ -1129,7 +1133,8 @@ lock_release() {
     fi
     BOOTSTRAP_EXT_LOCK_HELD=0
     PROFILE_LOCK_HELD=0
-    unset TERMUX_NIX_PROFILE_LOCKED TERMUX_NIX_NO_ACTIVATE
+    unset TERMUX_NIX_PROFILE_LOCKED TERMUX_NIX_PROFILE_LOCKED_PATH \
+        TERMUX_NIX_NO_ACTIVATE
     LOCK_MODE=''
     trap - EXIT
 }
