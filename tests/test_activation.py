@@ -3884,11 +3884,15 @@ class PythonProfileWrapperTests(ActivationBase):
                 self.assertIn(f"#!{b.prefix}/bin/bash", text)
                 self.assertIn("termux-nix python profile wrapper", text)
                 self.assertIn(f'PYTHONHOME="{b.prefix}"', text)
-                self.assertIn(f'exec "{gen}/bin/python3.14" "$@"', text)
+                self.assertIn(
+                    f'exec -a "$0" "{gen}/bin/python3.14" "$@"', text)
                 sc = wrapper.parent / "sitecustomize.py"
                 self.assertTrue(sc.is_file(), tag)
-                self.assertIn('os.environ.pop("PYTHONHOME", None)',
-                              sc.read_text())
+                sc_text = sc.read_text()
+                self.assertIn('os.environ.pop("PYTHONHOME", None)', sc_text)
+                self.assertIn(f'{b.prefix}/bin/python3.14', sc_text)
+                self.assertIn("_base = ", sc_text)
+                self.assertIn("sys._base_executable = _base", sc_text)
                 r = subprocess.run(
                     [str(b.prefix / "bin" / "python3"), "-c", "demo"],
                     env={"PATH": "/usr/bin:/bin"},
@@ -3942,7 +3946,7 @@ class PythonProfileWrapperTests(ActivationBase):
             wc = b.expected_wrapper(pc)
             self.assertNotEqual(str(wb), str(wc))
             self.assertEqual(os.readlink(b.prefix / "bin/python3"), str(wc))
-            self.assertIn(f'exec "{pc}/bin/python3.14" "$@"',
+            self.assertIn(f'exec -a "$0" "{pc}/bin/python3.14" "$@"',
                           wc.read_text())
             # Volver a la generación anterior (equivalente a rollback de perfil)
             b.run_engine(pb, "--upgrade-from", str(pc))

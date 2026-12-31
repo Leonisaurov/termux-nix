@@ -167,8 +167,8 @@ check_lock_empty lock_empty_after_python_install "$profile_lock"
 run_cmd python_pip_profile 120 python3 -m pip --version
 run_cmd python_wrapper_cleans_env 120 python3 -c \
     'import os, sys; assert not os.environ.get("PYTHONHOME"), os.environ.get("PYTHONHOME"); assert not any("python-wrappers" in p for p in sys.path), sys.path'
-run_cmd python_isolated_ignores_profile 120 bash -c \
-    'if python3 -I -c "import yt_dlp" >/dev/null 2>&1; then echo "python3 -I vio el perfil" >&2; exit 1; fi'
+run_cmd python_isolated_env_clean 120 python3 -I -c \
+    'import os, sys; assert "PYTHONHOME" not in os.environ; assert "PYTHONPATH" not in os.environ; assert not any("python-wrappers" in p for p in sys.path); print(sys.prefix)'
 run_cmd python_pip_show_ytdlp 120 python3 -m pip show yt-dlp
 
 pyver=$(install_fixed_tools >/dev/null 2>&1; \

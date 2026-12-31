@@ -468,7 +468,7 @@ def python_wrapper_source(prefix, real):
         '  case "$_rv4_a" in\n'
         '    --) break ;;\n'
         '    -I*|-E*|-S*|--isolated|--ignore-environment|--no-site)\n'
-        '      exec "' + real + '" "$@" ;;\n'
+        '      exec -a "$0" "' + real + '" "$@" ;;\n'
         '    -c|-m) break ;;\n'
         '    -*) ;;\n'
         '    *) break ;;\n'
@@ -495,7 +495,7 @@ def python_wrapper_source(prefix, real):
         'import sys\n'
         'os.environ.pop("PYTHONHOME", None)\n'
         '_dir = ' + repr(wdir) + '\n'
-        '_base = ' + repr(wpath) + '\n'
+        '_base = ' + repr(prefix + '/bin/' + os.path.basename(real)) + '\n'
         '_pp = os.environ.get("PYTHONPATH", "")\n'
         '_parts = [p for p in _pp.split(os.pathsep) if p and p != _dir]\n'
         'if _parts:\n'
@@ -4278,7 +4278,7 @@ python_wrapper_source() { # real-store-python -> imprime ruta del wrapper
         printf '%s\n' '  case "$_rv4_a" in'
         printf '%s\n' '    --) break ;;'
         printf '%s\n' '    -I*|-E*|-S*|--isolated|--ignore-environment|--no-site)'
-        printf '      exec "%s" "$@" ;;\n' "$real"
+        printf '      exec -a "$0" "%s" "$@" ;;\n' "$real"
         printf '%s\n' '    -c|-m) break ;;'
         printf '%s\n' '    -*) ;;'
         printf '%s\n' '    *) break ;;'
@@ -4305,7 +4305,7 @@ python_wrapper_source() { # real-store-python -> imprime ruta del wrapper
         printf '%s\n' 'import sys'
         printf '%s\n' 'os.environ.pop("PYTHONHOME", None)'
         printf '_dir = %s\n' "\"$wdir\""
-        printf '_base = %s\n' "\"$wpath\""
+        printf '_base = %s\n' "\"$PREFIX/bin/${real##*/}\""
         printf '%s\n' '_pp = os.environ.get("PYTHONPATH", "")'
         printf '%s\n' '_parts = [p for p in _pp.split(os.pathsep) if p and p != _dir]'
         printf '%s\n' 'if _parts:'
