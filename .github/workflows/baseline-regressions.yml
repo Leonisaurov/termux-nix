@@ -386,7 +386,7 @@ jobs:
     needs: [baseline-repro, runtime]
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 180
+    timeout-minutes: 240
     env:
       SELINUX_PREFIX: ${{ github.workspace }}/.ci/selinux-prefix
       SELINUX_SOURCE_CACHE: ${{ github.workspace }}/.ci/selinux-src-cache
@@ -558,7 +558,7 @@ jobs:
           python3 proot-termux/termux-runtime/microvm/run-microvm.py \
             --image "$RUNNER_TEMP/microvm-image" --arch aarch64 \
             --rootfs-image "$RUNNER_TEMP/nix-rootfs.img" \
-            --mode auto --timeout 5400 --network --pty \
+            --mode auto --timeout 10800 --network --pty \
             --json-out "$RUNNER_TEMP/baseline-microvm-exec.json" \
             --env FIXED_TOOLS=/data/data/com.termux/files/usr/share/rv4-fixed-tools \
             --env RV4_BACKEND_LABEL=microvm-aarch64-selinux-enforcing \

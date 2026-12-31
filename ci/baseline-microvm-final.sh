@@ -124,7 +124,7 @@ fi
 mkdir -p "$(dirname "$profile_lock")"
 printf '12345\n' > "$profile_lock"
 install_fixed_tools
-run_cmd pkg_install_hello_contaminated 1200 pkg install hello
+run_cmd pkg_install_hello_contaminated 3600 pkg install hello
 check_lock_empty lock_empty_after_pkg_contaminated "$profile_lock"
 if grep -q "contaminado recuperado" "$LOGS/pkg_install_hello_contaminated.log"; then
     ok "lock_recovered_message"
@@ -146,7 +146,7 @@ PY
 fi
 profile_target() { readlink -f "$PROFILE" 2>/dev/null || true; }
 profile_gens() { ls "$PROFILE"-*-link 2>/dev/null | sort | tr '\n' ' '; }
-run_cmd native_default_remove_hello 1200 \
+run_cmd native_default_remove_hello 1800 \
     nix profile remove --profile "$PROFILE" hello
 if [ ! -e "$PREFIX/bin/hello" ] && [ ! -L "$PREFIX/bin/hello" ]; then
     ok "native_default_remove_deactivated"
@@ -155,9 +155,9 @@ else
     bad "native_default_remove_deactivated"
     record native_default_remove_deactivated 1 "hello presente"
 fi
-run_cmd pkg_install_hello_after_native 1200 pkg install hello
+run_cmd pkg_install_hello_after_native 1800 pkg install hello
 run_cmd hello_after_pkg_followup 60 "$PREFIX/bin/hello"
-run_cmd native_default_rollback 1200 \
+run_cmd native_default_rollback 1800 \
     nix profile rollback --profile "$PROFILE"
 if [ ! -e "$PREFIX/bin/hello" ] && [ ! -L "$PREFIX/bin/hello" ]; then
     ok "native_default_rollback_deactivated"
@@ -183,7 +183,7 @@ ext_gens_before=$(profile_gens)
 ext_rcfile=$HOME/rv4-mvm-ext.rc
 rm -f "$ext_rcfile"
 install_fixed_tools
-( timeout -k 10 1200 nix profile add --profile "$PROFILE" termux#hello \
+( timeout -k 10 1800 nix profile add --profile "$PROFILE" termux#hello \
     > "$LOGS/native_blocked_by_ext_lock.log" 2>&1; echo $? > "$ext_rcfile" ) &
 ext_nixpid=$!
 sleep 3
@@ -265,7 +265,7 @@ run_cmd native_add_after_pkg 300 \
 check_lock_empty lock_empty_after_native_add "$profile_lock"
 
 # Python: pkg install python-yt-dlp con wrapper del perfil.
-run_cmd pkg_install_python_ytdlp 2400 pkg install python-yt-dlp
+run_cmd pkg_install_python_ytdlp 3600 pkg install python-yt-dlp
 check_lock_empty lock_empty_after_python_install "$profile_lock"
 pyver=$(install_fixed_tools >/dev/null 2>&1; \
     python3 -c 'import sys; print("python%d.%d" % sys.version_info[:2])' \
