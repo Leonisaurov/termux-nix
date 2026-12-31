@@ -145,118 +145,9 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-  private-bootstrap:
-    name: Private bootstrap ${{ matrix.arch }} (CI artifact, no publish)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 180
-    env:
-      PREFIX: /data/data/com.termux/files/usr
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: [x86_64, aarch64]
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Free disk space
-        run: |
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc \
-            /opt/hostedtoolcache/CodeQL || true
-          df -h /
-
-      - name: Instalar Nix 2.36.0 oficial
-        run: |
-          set -euo pipefail
-          sudo mkdir -p /nix
-          sudo chown "$(id -u):$(id -g)" /nix
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/nix.tar.xz" \
-            https://releases.nixos.org/nix/nix-2.36.0/nix-2.36.0-x86_64-linux.tar.xz
-          tar -xf "$RUNNER_TEMP/nix.tar.xz" -C /nix --strip-components=1
-          NIX_BIN=$(ls -d /nix/store/*-nix-2.36.0/bin | head -1)
-          echo "$NIX_BIN" >> "$GITHUB_PATH"
-          "$NIX_BIN/nix" --version
-
-      - name: Preparar prefijo lógico de Termux
-        run: |
-          set -euo pipefail
-          sudo mkdir -p "$PREFIX"
-          sudo chown -R "$(id -u):$(id -g)" /data/data
-
-      - name: Índice APT de Termux
-        run: |
-          set -euo pipefail
-          curl -fsSL --retry 3 -A "TermuxNix/1.0" \
-            -o "$RUNNER_TEMP/Packages-${{ matrix.arch }}" \
-            "https://packages-cf.termux.dev/apt/termux-main/dists/stable/main/binary-${{ matrix.arch }}/Packages"
-          bash scripts/verify-termux-index.sh "${{ matrix.arch }}" \
-            "$RUNNER_TEMP/Packages-${{ matrix.arch }}" \
-            "$RUNNER_TEMP/verify-index-${{ matrix.arch }}" >/dev/null
-
-      - name: .deb de Nix y libblake3
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ARCH: ${{ matrix.arch }}
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/debs-$ARCH"
-          gh release download nix-debs --repo "$GITHUB_REPOSITORY" \
-            --dir "$RUNNER_TEMP/debs-$ARCH" --clobber \
-            --pattern "SHA256SUMS-$ARCH" \
-            --pattern "SHA256SUMS-$ARCH.sig"
-          openssl pkeyutl -verify -pubin -inkey keys/catalog-metadata.pub.pem -rawin \
-            -in "$RUNNER_TEMP/debs-$ARCH/SHA256SUMS-$ARCH" \
-            -sigfile "$RUNNER_TEMP/debs-$ARCH/SHA256SUMS-$ARCH.sig" >/dev/null \
-            || { echo "firma de SHA256SUMS-$ARCH no válida" >&2; exit 1; }
-          mapfile -t debs < <(awk '$2 ~ /\.deb$/ { print $2 }' \
-            "$RUNNER_TEMP/debs-$ARCH/SHA256SUMS-$ARCH")
-          [ ${#debs[@]} -gt 0 ] || { echo "SHA256SUMS-$ARCH no lista .deb" >&2; exit 1; }
-          for name in "${debs[@]}"; do
-            gh release download nix-debs --repo "$GITHUB_REPOSITORY" \
-              --dir "$RUNNER_TEMP/debs-$ARCH" --clobber --pattern "$name"
-          done
-          (cd "$RUNNER_TEMP/debs-$ARCH" && sha256sum -c "SHA256SUMS-$ARCH")
-          [ "$(printf '%s\n' "${debs[@]}" | grep -c '^nix_.*\.deb$')" -eq 1 ] \
-            || { echo "SHA256SUMS-$ARCH debe listar exactamente un nix_*.deb" >&2; exit 1; }
-          [ "$(printf '%s\n' "${debs[@]}" | grep -c '^libblake3_.*\.deb$')" -eq 1 ] \
-            || { echo "SHA256SUMS-$ARCH debe listar exactamente un libblake3_*.deb" >&2; exit 1; }
-          awk '$2 ~ /\.deb$/ { print $2 }' \
-            "$RUNNER_TEMP/debs-$ARCH/SHA256SUMS-$ARCH" \
-            > "$RUNNER_TEMP/debs-$ARCH/verified-debs.txt"
-
-      - name: Generar bootstrap privado del branch (sin publicar)
-        env:
-          ARCH: ${{ matrix.arch }}
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/private-bootstrap-$ARCH"
-          WORK=$RUNNER_TEMP/private-bootstrap-work-$ARCH
-          mkdir -p "$WORK"
-          CACHE_URL="https://$(echo "$GITHUB_REPOSITORY" | cut -d/ -f1 | tr 'A-Z' 'a-z').github.io/$(echo "$GITHUB_REPOSITORY" | cut -d/ -f2)/cache/$ARCH"
-          ARCH=$ARCH WORK=$WORK \
-            OUT="$RUNNER_TEMP/private-bootstrap-$ARCH/bootstrap-$ARCH.tar.gz" \
-            CACHE_URL="$CACHE_URL" \
-            PUBLIC_KEY_FILE="$GITHUB_WORKSPACE/keys/cache-public.key" \
-            PACKAGES_INDEX="$RUNNER_TEMP/Packages-$ARCH" \
-            NIX_DEB="$RUNNER_TEMP/debs-$ARCH/$(awk '$0 ~ /^nix_/ { print; exit }' "$RUNNER_TEMP/debs-$ARCH/verified-debs.txt")" \
-            LIBBLAKE3_DEB="$RUNNER_TEMP/debs-$ARCH/$(awk '$0 ~ /^libblake3_/ { print; exit }' "$RUNNER_TEMP/debs-$ARCH/verified-debs.txt")" \
-            bash scripts/build-bootstrap.sh
-
-      - name: Upload bootstrap privado
-        uses: actions/upload-artifact@v4
-        with:
-          name: private-bootstrap-${{ matrix.arch }}-${{ github.run_id }}
-          path: |
-            ${{ runner.temp }}/private-bootstrap-${{ matrix.arch }}/bootstrap-${{ matrix.arch }}.tar.gz
-            ${{ runner.temp }}/private-bootstrap-${{ matrix.arch }}/bootstrap-${{ matrix.arch }}.tar.gz.sha256
-            ${{ runner.temp }}/private-bootstrap-${{ matrix.arch }}/bootstrap-${{ matrix.arch }}.tar.gz.json
-          if-no-files-found: error
-          retention-days: 14
-
   runtime:
     name: Termux Runtime ${{ matrix.name }} (x86_64)
-    needs: [baseline-repro, private-bootstrap]
+    needs: [baseline-repro]
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
@@ -290,17 +181,34 @@ jobs:
           sudo apt-get install --yes build-essential flex bison m4 pkg-config \
             libtalloc-dev jq curl ca-certificates xz-utils openssl
 
-      - name: Download private bootstrap x86_64
-        uses: actions/download-artifact@v4
-        with:
-          name: private-bootstrap-x86_64-${{ github.run_id }}
-          path: rv4-bootstrap
-
       - name: Cache pinned Termux x86_64 rootfs
         uses: actions/cache@v4
         with:
           path: ~/.termux-runtime/rootfs
           key: termux-runtime-rootfs-x86_64-v1
+
+      - name: Cache pinned bootstrap v0.4.2-m22 x86_64
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/termux-runtime/termux-nix
+          key: termux-nix-bootstrap-v0.4.2-m22-x86_64-7f584689
+
+      - name: Download and verify signed bootstrap x86_64
+        run: |
+          set -euo pipefail
+          cache="$HOME/.cache/termux-runtime/termux-nix"
+          mkdir -p "$cache"
+          base="https://github.com/Leonisaurov/termux-nix/releases/download/v0.4.2-m22"
+          sha=7f5846898258bfa51b0813135916d7fb1c4d0716a5f7bbae1d3cb9abb046409c
+          for f in bootstrap-x86_64.tar.gz bootstrap-x86_64.tar.gz.json bootstrap-x86_64.tar.gz.json.sig; do
+            [ -f "$cache/$f" ] || curl -fsSL --retry 3 --max-time 900 -o "$cache/$f" "$base/$f"
+          done
+          echo "$sha  $cache/bootstrap-x86_64.tar.gz" | sha256sum -c -
+          openssl pkeyutl -verify -pubin \
+            -inkey termux-nix/keys/catalog-metadata.pub.pem -rawin \
+            -in "$cache/bootstrap-x86_64.tar.gz.json" \
+            -sigfile "$cache/bootstrap-x86_64.tar.gz.json.sig" >/dev/null
+          grep -q "\"sha256\": \"$sha\"" "$cache/bootstrap-x86_64.tar.gz.json"
 
       - name: Enable unprivileged user namespaces for fast backend
         run: |
@@ -329,11 +237,10 @@ jobs:
           bash proot-termux/termux-runtime/termux setup --arch x86_64
           bash proot-termux/termux-runtime/termux env create baseline-${{ matrix.name }} --arch x86_64
           rootfs="$HOME/.termux-runtime/envs/x86_64/baseline-${{ matrix.name }}/rootfs"
-          bootstrap="rv4-bootstrap/bootstrap-x86_64.tar.gz"
-          sha=$(sha256sum "$bootstrap" | awk '{print $1}')
+          sha=7f5846898258bfa51b0813135916d7fb1c4d0716a5f7bbae1d3cb9abb046409c
           python3 proot-termux/termux-runtime/scripts/prepare-nix-rootfs.py \
             --base-rootfs "$HOME/.termux-runtime/rootfs" \
-            --bootstrap "$bootstrap" \
+            --bootstrap "$HOME/.cache/termux-runtime/termux-nix/bootstrap-x86_64.tar.gz" \
             --out "$rootfs" --sha256 "$sha" \
             --termux-nix-repo "$GITHUB_WORKSPACE/termux-nix"
           # fast Android profile: el launcher hace bind de su getprop sobre
@@ -351,6 +258,8 @@ jobs:
             sudo mknod "$rootfs/dev/ptmx" c 5 2
             sudo chmod 666 "$rootfs/dev/ptmx"
           fi
+          python3 termux-nix/ci/patch-test-bootstrap-payload.py \
+            --rootfs "$rootfs" --repo "$GITHUB_WORKSPACE/termux-nix"
           ft="$rootfs/data/com.termux/files/home/rv4-fixed-tools"
           mkdir -p "$ft"
           for f in termux-nix termux-nix-activate termux-nix-profile-hook \
@@ -417,7 +326,7 @@ jobs:
 
   microvm-final:
     name: Termux Runtime MicroVM aarch64 (SELinux enforcing) baseline final
-    needs: [baseline-repro, private-bootstrap, runtime]
+    needs: [baseline-repro, runtime]
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 180
@@ -488,23 +397,35 @@ jobs:
           bash proot-termux/termux-runtime/termux setup --arch aarch64
           bash proot-termux/termux-runtime/termux env create baseline-final --arch aarch64
 
-      - name: Download private bootstrap aarch64
-        uses: actions/download-artifact@v4
-        with:
-          name: private-bootstrap-aarch64-${{ github.run_id }}
-          path: rv4-bootstrap
+      - name: Download and verify signed bootstrap aarch64
+        run: |
+          set -euo pipefail
+          cache="$HOME/.cache/termux-runtime/termux-nix"
+          mkdir -p "$cache"
+          base="https://github.com/Leonisaurov/termux-nix/releases/download/v0.4.2-m22"
+          sha=d253e93fde955f6b8dd4c6e59de099eca6701602ae9546f8f960593938ac4cbc
+          for f in bootstrap-aarch64.tar.gz bootstrap-aarch64.tar.gz.json bootstrap-aarch64.tar.gz.json.sig; do
+            [ -f "$cache/$f" ] || curl -fsSL --retry 3 --max-time 900 -o "$cache/$f" "$base/$f"
+          done
+          echo "$sha  $cache/bootstrap-aarch64.tar.gz" | sha256sum -c -
+          openssl pkeyutl -verify -pubin \
+            -inkey termux-nix/keys/catalog-metadata.pub.pem -rawin \
+            -in "$cache/bootstrap-aarch64.tar.gz.json" \
+            -sigfile "$cache/bootstrap-aarch64.tar.gz.json.sig" >/dev/null
+          grep -q "\"sha256\": \"$sha\"" "$cache/bootstrap-aarch64.tar.gz.json"
 
       - name: Prepare aarch64 termux-nix rootfs
         run: |
           set -euo pipefail
-          bootstrap="rv4-bootstrap/bootstrap-aarch64.tar.gz"
-          sha=$(sha256sum "$bootstrap" | awk '{print $1}')
+          rootfs="$HOME/.termux-runtime/envs/aarch64/baseline-final/rootfs"
           python3 proot-termux/termux-runtime/scripts/prepare-nix-rootfs.py \
             --base-rootfs "$HOME/.termux-runtime/rootfs" \
-            --bootstrap "$bootstrap" \
-            --out "$HOME/.termux-runtime/envs/aarch64/baseline-final/rootfs" \
-            --sha256 "$sha" \
+            --bootstrap "$HOME/.cache/termux-runtime/termux-nix/bootstrap-aarch64.tar.gz" \
+            --out "$rootfs" \
+            --sha256 d253e93fde955f6b8dd4c6e59de099eca6701602ae9546f8f960593938ac4cbc \
             --termux-nix-repo "$GITHUB_WORKSPACE/termux-nix"
+          python3 termux-nix/ci/patch-test-bootstrap-payload.py \
+            --rootfs "$rootfs" --repo "$GITHUB_WORKSPACE/termux-nix"
 
       - name: Build labeled aarch64 ext4 rootfs image with fixed tools
         env:
