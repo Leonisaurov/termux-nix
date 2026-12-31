@@ -1418,13 +1418,21 @@ class HookTests(ModernBase):
             'setenv("TERMUX_NIX_PROFILE_LOCKED", "1", 1)')
         activation_pos = rollback_hunk.index(
             'termuxActivateProfile(*profile, "rollback")')
-        # SM-G781U 2026-12-28: el flag debe fijarse ANTES de adquirir el
-        # lock; en orden inverso switchGeneration->lockProfile se bloquea
-        # contra el fd propio («waiting for lock on profile»).
-        self.assertLess(setenv_pos, lock_pos)
-        self.assertLess(lock_pos, activation_pos)
-        self.assertIn("switchGeneration(*profile, version, dryRun);",
-                      rollback_hunk[setenv_pos:activation_pos])
+        # H-001/RV4: el lock se adquiere ANTES de exportar el flag interno;
+        # fijar TERMUX_NIX_PROFILE_LOCKED=1 antes haría que termuxLockProfile
+        # se saltase la adquisición (bypass de PathLocks). El flag solo evita
+        # que switchGeneration/lockProfile vuelva a bloquear el mismo proceso
+        # después de tener el lock real.
+        switch_pos = rollback_hunk.index(
+            "switchGeneration(*profile, version, dryRun);",
+            lock_pos)
+        self.assertLess(lock_pos, setenv_pos)
+        self.assertLess(setenv_pos, switch_pos)
+        self.assertLess(switch_pos, activation_pos)
+        self.assertIn("std::unique_ptr<PathLocks> profileLock;",
+                      rollback_hunk[:lock_pos])
+        self.assertIn("termuxLockProfile(profileLock, *profile);",
+                      rollback_hunk[:setenv_pos])
         self.assertIn('unsetenv("TERMUX_NIX_PROFILE_LOCKED")',
                       rollback_hunk)
 
@@ -2038,9 +2046,8 @@ _FAKE_NIX_ROLLBACK_PATCHED = '''    if sub == "rollback":
         lock_path = Path(str(profile) + ".lock")
         lock_path.parent.mkdir(parents=True, exist_ok=True)
         lock_fd = os.open(str(lock_path),
-                          os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+                          os.O_WRONLY | os.O_CREAT, 0o644)
         fcntl.flock(lock_fd, fcntl.LOCK_EX)
-        os.write(lock_fd, (str(os.getpid()) + "\\n").encode())
         try:
             # (3) switchGeneration equivalente.
             tmp = profile_dir / f".default.tmp.{os.getpid()}"
@@ -2263,8 +2270,9 @@ class PatchedRollbackLockContractTests(ModernBase):
             ["bash", str(HOOK), str(self.profile), "rollback"], timeout=25)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertTrue(self.profile_lock.exists())
-        self.assertTrue(self.profile_lock.read_text().strip().isdigit(),
-                        "fd7 debió registrar el PID en el lock del perfil")
+        self.assertEqual(self.profile_lock.stat().st_size, 0,
+                         "PathLocks exige lock vacío; no se escribe PID")
+        self.assertEqual(self.profile_lock.read_text(), "")
         self.assertEqual(
             (self.state / "activation.current").read_text().strip(),
             str(self.gen2))

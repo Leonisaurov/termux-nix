@@ -997,28 +997,46 @@ lock_acquire() { # [profile_mutating=1]
     # TERMUX_NIX_LOCK_MODE=dir (legado/tests) solo sustituye el lock de
     # estado, nunca el de $PROFILE.lock, para seguir coordinando con Nix.
     if command -v flock >/dev/null 2>&1; then
+        local lock_attempts=0
         while :; do
+            # PathLocks de Nix 2.36 considera vigente un lock solo si
+            # fstat(st_size)==0; NUNCA se escribe el PID en <profile>.lock.
             exec 8>>"$PROFILE.lock"
             if ! flock -w 600 8; then
                 exec 8>&-
                 die "otro proceso lleva más de 600s operando sobre el perfil ($PROFILE.lock)"
             fi
-            # Deja constancia de nuestro PID como hace Nix; un fichero vacío
-            # en la ruta no corresponde a un lock inicializado y se reintenta.
-            if ! printf '%s\n' "$$" >&8; then
+            # Nix desenlaza su .lock al soltar (PathLocks setDeletion) y
+            # escribe 'd' en el inodo viejo: si el path desapareció o el fd
+            # apunta a otro inodo, se reintenta con el lock vigente.
+            if [ ! -e "$PROFILE.lock" ] \
+                    || ! [ /proc/self/fd/8 -ef "$PROFILE.lock" ]; then
                 exec 8>&-
+                lock_attempts=$((lock_attempts + 1))
+                [ "$lock_attempts" -le 1000 ] \
+                    || die "no se pudo fijar el inodo de $PROFILE.lock"
                 continue
             fi
-            # Nix desenlaza su .lock al soltar (PathLocks setDeletion): si el
-            # fichero desapareció, quedó vacío o el fd apunta a un inodo ya no
-            # enlazado, se reintenta con el lock vigente (fail-closed, no se
-            # asume exclusión sobre un inodo borrado).
-            if [ -e /proc/self/fd/8 ] \
-                    && { [ ! -e "$PROFILE.lock" ] \
-                         || [ ! -s "$PROFILE.lock" ] \
-                         || [ ! /proc/self/fd/8 -ef "$PROFILE.lock" ]; }; then
-                exec 8>&-
-                continue
+            # Contaminación histórica (PID escrito por versiones anteriores):
+            # ya tenemos el flock exclusivo sobre el inodo vigente; se trunca
+            # por el fd, nunca se borra el fichero ni se toca un lock ajeno.
+            if [ -e "$PROFILE.lock" ] \
+                    && [ /proc/self/fd/8 -ef "$PROFILE.lock" ] \
+                    && [ -s "$PROFILE.lock" ]; then
+                : > /proc/self/fd/8 || {
+                    exec 8>&-
+                    die "no se pudo recuperar el lock del perfil contaminado: $PROFILE.lock"
+                }
+                if [ ! -e "$PROFILE.lock" ] \
+                        || ! [ /proc/self/fd/8 -ef "$PROFILE.lock" ] \
+                        || [ -s "$PROFILE.lock" ]; then
+                    exec 8>&-
+                    lock_attempts=$((lock_attempts + 1))
+                    [ "$lock_attempts" -le 1000 ] \
+                        || die "no se pudo fijar el inodo de $PROFILE.lock"
+                    continue
+                fi
+                note "lock de perfil contaminado recuperado (inodo verificado): $PROFILE.lock"
             fi
             break
         done

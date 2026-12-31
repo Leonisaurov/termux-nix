@@ -173,16 +173,36 @@ fi
 # y se mantiene durante la activación/reversión. add/remove/upgrade ya lo
 # sujetan en Nix.
 if [ "$cmd" = rollback ] && [ "${TERMUX_NIX_PROFILE_LOCKED:-}" != 1 ]; then
+    lock_attempts=0
     while :; do
         exec 7>>"$profile_arg.lock" || die "no se pudo abrir el lock del perfil"
         "$LOCK_CMD" -w 600 7 || die "tiempo agotado esperando el lock del perfil"
-        printf '%s\n' "$$" >&7 || true
-        if [ -e /proc/self/fd/7 ] \
-                && { [ ! -e "$profile_arg.lock" ] \
-                     || [ ! -s "$profile_arg.lock" ] \
-                     || [ ! /proc/self/fd/7 -ef "$profile_arg.lock" ]; }; then
+        # Contrato PathLocks de Nix 2.36: fichero size 0, sin PID; si Nix
+        # desenlazó el inodo (setDeletion) se reintenta con el path vigente.
+        if [ ! -e "$profile_arg.lock" ] \
+                || ! [ /proc/self/fd/7 -ef "$profile_arg.lock" ]; then
             exec 7>&-
+            lock_attempts=$((lock_attempts + 1))
+            [ "$lock_attempts" -le 1000 ] \
+                || die "no se pudo fijar el inodo del lock del perfil ($profile_arg.lock)"
             continue
+        fi
+        if [ -e "$profile_arg.lock" ] \
+                && [ /proc/self/fd/7 -ef "$profile_arg.lock" ] \
+                && [ -s "$profile_arg.lock" ]; then
+            # Recuperación de un lock contaminado con PID por versiones
+            # anteriores: se trunca por el fd con el flock ya adquirido.
+            : > /proc/self/fd/7 || die "no se pudo recuperar el lock del perfil contaminado: $profile_arg.lock"
+            if [ ! -e "$profile_arg.lock" ] \
+                    || ! [ /proc/self/fd/7 -ef "$profile_arg.lock" ] \
+                    || [ -s "$profile_arg.lock" ]; then
+                exec 7>&-
+                lock_attempts=$((lock_attempts + 1))
+                [ "$lock_attempts" -le 1000 ] \
+                    || die "no se pudo fijar el inodo del lock del perfil ($profile_arg.lock)"
+                continue
+            fi
+            note "lock de perfil contaminado recuperado (inodo verificado): $profile_arg.lock"
         fi
         break
     done

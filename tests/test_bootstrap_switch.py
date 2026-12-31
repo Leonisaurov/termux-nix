@@ -1087,6 +1087,21 @@ class BootstrapInitSymlinkTests(ScriptTest):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stdout.strip(), str(target))
 
+    def test_init_lock_keeps_profile_lock_empty_and_recovers_pid_file(self):
+        lock = Path(str(self.profile) + ".lock")
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        lock.write_text("12345\n")
+        r = self.run_lib(
+            'init_lock_acquire\n'
+            'stat -c %s "$PROFILE.lock"\n'
+            'init_lock_release\n', timeout=15)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.strip(), "0")
+        self.assertEqual(lock.stat().st_size, 0)
+        probe = subprocess.run(
+            ["flock", "-n", str(lock), "-c", "true"], capture_output=True)
+        self.assertEqual(probe.returncode, 0)
+
 
 if __name__ == "__main__":
     unittest.main()
