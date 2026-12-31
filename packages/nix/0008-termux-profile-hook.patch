@@ -1,19 +1,128 @@
+diff --git a/src/libstore/include/nix/store/pathlocks.hh b/src/libstore/include/nix/store/pathlocks.hh
+--- a/src/libstore/include/nix/store/pathlocks.hh
++++ b/src/libstore/include/nix/store/pathlocks.hh
+@@ -53,6 +53,8 @@
+     ~PathLocks();
+     void unlock();
+     void setDeletion(bool deletePaths);
++    /* Termux-Nix: descriptor del lock de `path` (se abre `path.lock`). */
++    Descriptor getDescriptor(const std::filesystem::path & path) const;
+ };
+
+ struct FdLock
+diff --git a/src/libstore/pathlocks.cc b/src/libstore/pathlocks.cc
+--- a/src/libstore/pathlocks.cc
++++ b/src/libstore/pathlocks.cc
+@@ -31,4 +31,14 @@
+     this->deletePaths = deletePaths;
+ }
+
++Descriptor PathLocks::getDescriptor(const std::filesystem::path & path) const
++{
++    auto lockPath = path;
++    lockPath += ".lock";
++    for (auto & i : fds)
++        if (i.second == lockPath)
++            return i.first;
++    return -1;
++}
++
+ } // namespace nix
+diff --git a/src/libstore/profiles.cc b/src/libstore/profiles.cc
+--- a/src/libstore/profiles.cc
++++ b/src/libstore/profiles.cc
+@@ -3,9 +3,14 @@
+ #include "nix/store/globals.hh"
+ #include "nix/store/local-fs-store.hh"
+ #include "nix/util/users.hh"
++#include "nix/util/environment-variables.hh"
++
++#include <cerrno>
++#include <cstdlib>
+
+ #include <sys/types.h>
+ #include <sys/stat.h>
++#include <sys/file.h>
+ #include <unistd.h>
+
+ namespace nix {
+@@ -276,8 +281,53 @@
+     switchLink(profile, dst->path);
+ }
+
++/* Termux-Nix: verifica que un descriptor heredado sujeta de verdad el flock
++   exclusivo de `lockPath` (mismo inodo que el path vigente). No basta una
++   variable de entorno con el path del perfil. */
++static bool termuxInheritedLockFdIsValid(int fd, const std::filesystem::path & lockPath)
++{
++    if (fd < 0)
++        return false;
++    struct stat fdStat {};
++    struct stat pathStat {};
++    if (fstat(fd, &fdStat) != 0 || stat(lockPath.c_str(), &pathStat) != 0)
++        return false;
++    if (!S_ISREG(fdStat.st_mode)
++        || fdStat.st_dev != pathStat.st_dev
++        || fdStat.st_ino != pathStat.st_ino)
++        return false;
++    while (flock(fd, LOCK_EX | LOCK_NB) != 0) {
++        if (errno == EINTR)
++            continue;
++        return false;
++    }
++    if (fstat(fd, &fdStat) != 0 || stat(lockPath.c_str(), &pathStat) != 0)
++        return false;
++    return fdStat.st_dev == pathStat.st_dev && fdStat.st_ino == pathStat.st_ino;
++}
++
+ void lockProfile(PathLocks & lock, const std::filesystem::path & profile)
+ {
++    /* Termux-Nix: `pkg` y el hook sujetan el mismo lock `<profile>.lock` y
++       exportan el descriptor con el flock adquirido
++       (TERMUX_NIX_PROFILE_LOCKED_FD) para no bloquearse contra sí mismos.
++       Verificamos inodo + flock real; el flag/path por sí solos no autorizan
++       a omitir la adquisición. */
++    auto lockPath = std::filesystem::path(profile.string() + ".lock");
++    auto inheritedFd = getEnv("TERMUX_NIX_PROFILE_LOCKED_FD");
++    if (inheritedFd) {
++        auto raw = *inheritedFd;
++        char * end = nullptr;
++        errno = 0;
++        long fd = std::strtol(raw.c_str(), &end, 10);
++        if (errno == 0 && end && *end == '\0' && fd >= 0 && fd <= 1000000
++            && termuxInheritedLockFdIsValid(static_cast<int>(fd), lockPath))
++            return;
++        throw Error("lock del perfil heredado inválido (fd '%s'): %s",
++            raw, PathFmt(lockPath));
++    }
++    if (getEnv("TERMUX_NIX_PROFILE_LOCKED").value_or("") == "1")
++        throw Error("TERMUX_NIX_PROFILE_LOCKED=1 requiere TERMUX_NIX_PROFILE_LOCKED_FD válido");
+     lock.lockPaths({profile}, fmt("waiting for lock on profile %1%", PathFmt(profile)));
+     lock.setDeletion(true);
+ }
 diff --git a/src/nix/profile.cc b/src/nix/profile.cc
 --- a/src/nix/profile.cc
 +++ b/src/nix/profile.cc
-@@ -20,6 +20,11 @@
+@@ -20,6 +20,18 @@
  #include <iomanip>
 
  #include "nix/util/strings.hh"
 +#include "nix/util/environment-variables.hh"
 +#include "nix/util/processes.hh"
 +
++#include <cerrno>
 +#include <cstdlib>
 +#include <memory>
++#include <utility>
++#include <vector>
++
++#include <fcntl.h>
++#include <sys/file.h>
++#include <sys/stat.h>
 
  namespace nix {
 
-@@ -335,9 +340,53 @@
+@@ -335,9 +347,198 @@
      return res;
  }
 
@@ -21,23 +130,157 @@ diff --git a/src/nix/profile.cc b/src/nix/profile.cc
 + *
 + * 1. Serialización: `nix profile add/remove/upgrade` de Nix 2.36 no toma el
 + *    lock del perfil (solo rollback/createGeneration lo hacían); se adquiere
-+ *    aquí el mismo flock `<profile>.lock` que usa `termux-nix`, salvo que el
-+ *    llamador ya lo tenga (TERMUX_NIX_PROFILE_LOCKED=1, p. ej. pkg).
-+ * 2. Activación: tras mutar el perfil por defecto, se invoca el hook del
-+ *    port (`termux-nix-profile-hook`) para materializar la generación en
-+ *    $PREFIX (S1) y completar el cierre. TERMUX_NIX_NO_ACTIVATE=1 lo omite
-+ *    (pkg dirige su propia transacción).
++ *    aquí la misma jerarquía que `termux-nix`:
++ *      EXT_LOCK -> <profile>.lock
++ *    EXT_LOCK es `.<basename(PREFIX)>.bootstrap.lock` (hermano del prefijo)
++ *    y debe obtenerse ANTES de tocar el perfil, igual que bootstrap/pkg/hook.
++ * 2. Herencia verificada: `pkg` y el hook no confían en variables de entorno
++ *    sueltas. Heredan descriptores con flock exclusivo real y Nix verifica
++ *    el inodo + el flock antes de omitir su propia adquisición.
++ * 3. Activación: tras mutar el perfil, se invoca el hook del port
++ *    (`termux-nix-profile-hook`) pasándole los descriptores de ambos locks
++ *    para que el hook y sus `nix profile` anidados no se autointerbloqueen.
++ *    TERMUX_NIX_NO_ACTIVATE=1 lo omite (pkg dirige su transacción).
 + */
-+static void termuxLockProfile(std::unique_ptr<PathLocks> & lock, const std::filesystem::path & profile)
++struct TermuxProfileLocks
 +{
-+    if (getEnv("TERMUX_NIX_PROFILE_LOCKED").value_or("") == "1"
-+        && getEnv("TERMUX_NIX_PROFILE_LOCKED_PATH").value_or("") == profile.string())
-+        return;
-+    lock = std::make_unique<PathLocks>();
-+    lockProfile(*lock, profile);
++    std::unique_ptr<PathLocks> profileLock;
++    AutoCloseFD extLock;
++    Descriptor extFd = -1;
++    Descriptor profileFd = -1;
++};
++
++class TermuxEnvGuard
++{
++public:
++    void set(const char * name, const std::string & value)
++    {
++        saved.emplace_back(name, getEnv(name));
++        setenv(name, value.c_str(), 1);
++    }
++
++    ~TermuxEnvGuard()
++    {
++        for (auto & [name, old] : saved) {
++            if (old)
++                setenv(name.c_str(), old->c_str(), 1);
++            else
++                unsetenv(name.c_str());
++        }
++    }
++
++private:
++    std::vector<std::pair<std::string, std::optional<std::string>>> saved;
++};
++
++static int termuxParseLockFd(const char * envName)
++{
++    auto raw = getEnv(envName);
++    if (!raw)
++        return -1;
++    if (raw->empty())
++        throw Error("%s vacío; se requiere un descriptor numérico válido", envName);
++    char * end = nullptr;
++    errno = 0;
++    long value = std::strtol(raw->c_str(), &end, 10);
++    if (errno != 0 || !end || *end != '\0' || value < 0 || value > 1000000)
++        throw Error("%s inválido: '%s'", envName, *raw);
++    return static_cast<int>(value);
 +}
 +
-+static void termuxActivateProfile(const std::filesystem::path & profile, const char * command)
++static bool termuxVerifyLockFd(Descriptor fd, const std::filesystem::path & lockPath)
++{
++    if (fd < 0)
++        return false;
++    struct stat fdStat {};
++    struct stat pathStat {};
++    if (fstat(fd, &fdStat) != 0 || stat(lockPath.c_str(), &pathStat) != 0)
++        return false;
++    if (!S_ISREG(fdStat.st_mode)
++        || fdStat.st_dev != pathStat.st_dev
++        || fdStat.st_ino != pathStat.st_ino)
++        return false;
++    /* flock exclusivo real sobre esta open file description: si el proceso
++       padre ya lo posee (fd heredado) devuelve 0; si lo posee otro proceso
++       devuelve EWOULDBLOCK. Un fd abierto sin lock no supera la prueba si
++       otro proceso tiene el lock, y si nadie lo tiene lo adquiere aquí. */
++    while (flock(fd, LOCK_EX | LOCK_NB) != 0) {
++        if (errno == EINTR)
++            continue;
++        return false;
++    }
++    if (fstat(fd, &fdStat) != 0 || stat(lockPath.c_str(), &pathStat) != 0)
++        return false;
++    return fdStat.st_dev == pathStat.st_dev && fdStat.st_ino == pathStat.st_ino;
++}
++
++static std::filesystem::path termuxPrefix()
++{
++    auto prefix = getEnv("PREFIX");
++    if (prefix && !prefix->empty())
++        return std::filesystem::path(*prefix);
++    return std::filesystem::path("/data/data/com.termux/files/usr");
++}
++
++static std::filesystem::path termuxBootstrapLockPath()
++{
++    auto prefix = termuxPrefix();
++    while (prefix.filename().empty())
++        prefix = prefix.parent_path();
++    return prefix.parent_path()
++           / ("." + prefix.filename().string() + ".bootstrap.lock");
++}
++
++static void termuxLockProfile(TermuxProfileLocks & locks, const std::filesystem::path & profile)
++{
++    auto bootstrapLockPath = termuxBootstrapLockPath();
++    auto profileLockPath = std::filesystem::path(profile.string() + ".lock");
++
++    /* Orden fijo: EXT_LOCK -> <profile>.lock (igual que termux-nix/hook). */
++    auto inheritedExt = getEnv("TERMUX_NIX_BOOTSTRAP_LOCKED_FD");
++    bool legacyExt = getEnv("TERMUX_NIX_BOOTSTRAP_LOCKED").value_or("") == "1";
++    if (inheritedExt || legacyExt) {
++        if (!inheritedExt)
++            throw Error("TERMUX_NIX_BOOTSTRAP_LOCKED=1 requiere TERMUX_NIX_BOOTSTRAP_LOCKED_FD válido");
++        auto fd = termuxParseLockFd("TERMUX_NIX_BOOTSTRAP_LOCKED_FD");
++        if (!termuxVerifyLockFd(fd, bootstrapLockPath))
++            throw Error("lock externo del bootstrap heredado inválido (fd %d): %s",
++                fd, PathFmt(bootstrapLockPath));
++        locks.extFd = fd;
++    } else {
++        locks.extLock = openLockFile(bootstrapLockPath, true);
++        lockFile(locks.extLock.get(), ltWrite, true);
++        locks.extFd = locks.extLock.get();
++    }
++
++    auto inheritedProfile = getEnv("TERMUX_NIX_PROFILE_LOCKED_FD");
++    bool legacyProfile = getEnv("TERMUX_NIX_PROFILE_LOCKED").value_or("") == "1";
++    if (inheritedProfile || legacyProfile) {
++        auto envPath = getEnv("TERMUX_NIX_PROFILE_LOCKED_PATH");
++        if (envPath && *envPath != profile.string())
++            throw Error("TERMUX_NIX_PROFILE_LOCKED_PATH no corresponde al perfil %s",
++                PathFmt(profile));
++        if (!inheritedProfile)
++            throw Error("TERMUX_NIX_PROFILE_LOCKED=1 requiere TERMUX_NIX_PROFILE_LOCKED_FD válido");
++        auto fd = termuxParseLockFd("TERMUX_NIX_PROFILE_LOCKED_FD");
++        if (!termuxVerifyLockFd(fd, profileLockPath))
++            throw Error("lock del perfil heredado inválido (fd %d): %s",
++                fd, PathFmt(profileLockPath));
++        locks.profileFd = fd;
++    } else {
++        locks.profileLock = std::make_unique<PathLocks>();
++        lockProfile(*locks.profileLock, profile);
++        locks.profileFd = locks.profileLock->getDescriptor(profile);
++        if (locks.profileFd < 0)
++            throw Error("no se pudo obtener el descriptor del lock del perfil: %s",
++                PathFmt(profileLockPath));
++    }
++}
++
++static void termuxActivateProfile(
++    const TermuxProfileLocks & locks,
++    const std::filesystem::path & profile,
++    const char * command)
 +{
 +    if (getEnv("TERMUX_NIX_NO_ACTIVATE").value_or("") == "1")
 +        return;
@@ -45,6 +288,17 @@ diff --git a/src/nix/profile.cc b/src/nix/profile.cc
 +        "/data/data/com.termux/files/usr/nix/bin/termux-nix-profile-hook");
 +    if (!std::filesystem::exists(hook))
 +        return;
++    for (Descriptor fd : {locks.extFd, locks.profileFd}) {
++        int flags = fcntl(fd, F_GETFD);
++        if (flags == -1 || fcntl(fd, F_SETFD, flags & ~FD_CLOEXEC) == -1)
++            throw Error("no se pudo heredar el lock (fd %d) al hook del perfil", fd);
++    }
++    TermuxEnvGuard guard;
++    guard.set("TERMUX_NIX_BOOTSTRAP_LOCKED", "1");
++    guard.set("TERMUX_NIX_BOOTSTRAP_LOCKED_FD", std::to_string(locks.extFd));
++    guard.set("TERMUX_NIX_PROFILE_LOCKED", "1");
++    guard.set("TERMUX_NIX_PROFILE_LOCKED_PATH", profile.string());
++    guard.set("TERMUX_NIX_PROFILE_LOCKED_FD", std::to_string(locks.profileFd));
 +    runProgram2(
 +        RunOptions{
 +            .spawnOptions =
@@ -67,7 +321,7 @@ diff --git a/src/nix/profile.cc b/src/nix/profile.cc
 
      CmdProfileAdd()
      {
-@@ -347,6 +395,14 @@
+@@ -347,6 +548,14 @@
              .labels = {"priority"},
              .handler = {&priority},
          });
@@ -82,12 +336,12 @@ diff --git a/src/nix/profile.cc b/src/nix/profile.cc
      };
 
      std::string description() override
-@@ -363,8 +419,40 @@
+@@ -363,8 +572,40 @@
 
      void run(ref<Store> store, Installables && installables) override
      {
-+        std::unique_ptr<PathLocks> profileLock;
-+        termuxLockProfile(profileLock, *profile);
++        TermuxProfileLocks profileLocks;
++        termuxLockProfile(profileLocks, *profile);
 +
          ProfileManifest manifest(*getEvalState(), *profile);
 
@@ -123,115 +377,69 @@ diff --git a/src/nix/profile.cc b/src/nix/profile.cc
          auto builtPaths = builtPathsPerInstallable(
              Installable::build2(getEvalStore(), store, Realise::Outputs, installables, bmNormal));
 
-@@ -472,6 +560,8 @@
+@@ -472,6 +713,8 @@
                  conflictError.priority - 1,
                  conflictError.priority + 1);
          }
 +
-+        termuxActivateProfile(*profile, "add");
++        termuxActivateProfile(profileLocks, *profile, "add");
      }
  };
 
-@@ -667,6 +757,9 @@
+@@ -667,6 +910,9 @@
 
      void run(ref<Store> store) override
      {
-+        std::unique_ptr<PathLocks> profileLock;
-+        termuxLockProfile(profileLock, *profile);
++        TermuxProfileLocks profileLocks;
++        termuxLockProfile(profileLocks, *profile);
 +
          ProfileManifest oldManifest(*getEvalState(), *profile);
 
          ProfileManifest newManifest = oldManifest;
-@@ -688,6 +781,8 @@
+@@ -688,6 +934,8 @@
          printInfo("removed %d packages, kept %d packages", removedCount, newManifest.elements.size());
 
          updateProfile(*store, newManifest.build(store));
 +
-+        termuxActivateProfile(*profile, "remove");
++        termuxActivateProfile(profileLocks, *profile, "remove");
      }
  };
 
-@@ -707,6 +802,9 @@
+@@ -707,6 +955,9 @@
 
      void run(ref<Store> store) override
      {
-+        std::unique_ptr<PathLocks> profileLock;
-+        termuxLockProfile(profileLock, *profile);
++        TermuxProfileLocks profileLocks;
++        termuxLockProfile(profileLocks, *profile);
 +
          fetchSettings.tarballTtl = 0;
          ProfileManifest manifest(*getEvalState(), *profile);
 
-@@ -800,6 +898,8 @@
+@@ -800,6 +1051,8 @@
          }
 
          updateProfile(*store, manifest.build(store));
 +
-+        termuxActivateProfile(*profile, "upgrade");
++        termuxActivateProfile(profileLocks, *profile, "upgrade");
      }
  };
 
-@@ -954,7 +1054,38 @@
+@@ -954,7 +1207,19 @@
 
      void run(ref<Store> store) override
      {
--        switchGeneration(*profile, version, dryRun);
 +        if (dryRun) {
 +            switchGeneration(*profile, version, dryRun);
 +            return;
 +        }
-+        std::unique_ptr<PathLocks> profileLock;
-+        termuxLockProfile(profileLock, *profile);
-+        auto previousLockFlag = getEnv("TERMUX_NIX_PROFILE_LOCKED");
-+        auto previousLockPath = getEnv("TERMUX_NIX_PROFILE_LOCKED_PATH");
-+        setenv("TERMUX_NIX_PROFILE_LOCKED", "1", 1);
-+        setenv("TERMUX_NIX_PROFILE_LOCKED_PATH", profile->c_str(), 1);
-+        try {
-+            switchGeneration(*profile, version, dryRun);
-+            termuxActivateProfile(*profile, "rollback");
-+        } catch (...) {
-+            if (previousLockFlag)
-+                setenv("TERMUX_NIX_PROFILE_LOCKED", previousLockFlag->c_str(), 1);
-+            else
-+                unsetenv("TERMUX_NIX_PROFILE_LOCKED");
-+            if (previousLockPath)
-+                setenv("TERMUX_NIX_PROFILE_LOCKED_PATH", previousLockPath->c_str(), 1);
-+            else
-+                unsetenv("TERMUX_NIX_PROFILE_LOCKED_PATH");
-+            throw;
-+        }
-+        if (previousLockFlag)
-+            setenv("TERMUX_NIX_PROFILE_LOCKED", previousLockFlag->c_str(), 1);
-+        else
-+            unsetenv("TERMUX_NIX_PROFILE_LOCKED");
-+        if (previousLockPath)
-+            setenv("TERMUX_NIX_PROFILE_LOCKED_PATH", previousLockPath->c_str(), 1);
-+        else
-+            unsetenv("TERMUX_NIX_PROFILE_LOCKED_PATH");
++        TermuxProfileLocks profileLocks;
++        termuxLockProfile(profileLocks, *profile);
++        TermuxEnvGuard guard;
++        guard.set("TERMUX_NIX_PROFILE_LOCKED", "1");
++        guard.set("TERMUX_NIX_PROFILE_LOCKED_PATH", profile->string());
++        guard.set("TERMUX_NIX_PROFILE_LOCKED_FD",
++            std::to_string(profileLocks.profileFd));
+         switchGeneration(*profile, version, dryRun);
++        termuxActivateProfile(profileLocks, *profile, "rollback");
      }
  };
-
-diff --git a/src/libstore/profiles.cc b/src/libstore/profiles.cc
---- a/src/libstore/profiles.cc
-+++ b/src/libstore/profiles.cc
-@@ -3,6 +3,7 @@
- #include "nix/store/globals.hh"
- #include "nix/store/local-fs-store.hh"
- #include "nix/util/users.hh"
-+#include "nix/util/environment-variables.hh"
-
- #include <sys/types.h>
- #include <sys/stat.h>
-@@ -278,6 +279,13 @@
-
- void lockProfile(PathLocks & lock, const std::filesystem::path & profile)
- {
-+    /* Termux-Nix: `pkg` sujeta el mismo lock `<profile>.lock` (flock) durante
-+       toda su transacción y llama a nix con TERMUX_NIX_PROFILE_LOCKED=1 y
-+       TERMUX_NIX_PROFILE_LOCKED_PATH=<profile> para no bloquearse contra sí
-+       mismo; el path debe coincidir con el perfil protegido. */
-+    if (getEnv("TERMUX_NIX_PROFILE_LOCKED").value_or("") == "1"
-+        && getEnv("TERMUX_NIX_PROFILE_LOCKED_PATH").value_or("") == profile.string())
-+        return;
-     lock.lockPaths({profile}, fmt("waiting for lock on profile %1%", PathFmt(profile)));
-     lock.setDeletion(true);
- }

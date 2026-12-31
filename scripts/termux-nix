@@ -958,6 +958,17 @@ bootstrap_tx_pending() {
     return 0
 }
 
+lock_fd_valid() { # fd lockfile
+    local fd=$1 path=$2
+    case "$fd" in ''|*[!0-9]*) return 1 ;; esac
+    command -v flock >/dev/null 2>&1 || return 1
+    [ -e "/proc/self/fd/$fd" ] || return 1
+    [ "/proc/self/fd/$fd" -ef "$path" ] || return 1
+    flock -n "$fd" 2>/dev/null || return 1
+    [ "/proc/self/fd/$fd" -ef "$path" ] || return 1
+    return 0
+}
+
 lock_acquire() { # [profile_mutating=1]
     local dir=$STATE_DIR/lock waited=0 pid='' empty_tries=0
     local mutate_profile=${1:-1}
@@ -970,8 +981,10 @@ lock_acquire() { # [profile_mutating=1]
     # Jerarquía: EXT_LOCK -> $PROFILE.lock -> $STATE_DIR/lock.flock.
     # Sin flock disponible se mantiene la política existente (fail-closed en
     # backend moderno o mutación; solo el fallback dir legado no mutante sigue).
-    if [ "${TERMUX_NIX_BOOTSTRAP_LOCKED:-}" != 1 ] \
-            && command -v flock >/dev/null 2>&1; then
+    if [ "${TERMUX_NIX_BOOTSTRAP_LOCKED:-}" = 1 ]; then
+        lock_fd_valid "${TERMUX_NIX_BOOTSTRAP_LOCKED_FD:-}" "$EXT_LOCK" \
+            || die "TERMUX_NIX_BOOTSTRAP_LOCKED heredado inválido: el descriptor no sujeta $EXT_LOCK"
+    elif command -v flock >/dev/null 2>&1; then
         exec 7>>"$EXT_LOCK" \
             || die "no se pudo abrir el lock externo del bootstrap: $EXT_LOCK"
         if ! flock -w "$BOOTSTRAP_LOCK_TIMEOUT" 7; then
@@ -984,7 +997,8 @@ lock_acquire() { # [profile_mutating=1]
             exec 7>&- || true
             die "bootstrap transaction in progress (fase $BOOTSTRAP_TX_PHASE en $BOOTSTRAP_TX_FILE); espera a que termine o ejecuta termux-nix-bootstrap recover --yes"
         fi
-        export TERMUX_NIX_BOOTSTRAP_LOCKED=1
+        export TERMUX_NIX_BOOTSTRAP_LOCKED=1 \
+            TERMUX_NIX_BOOTSTRAP_LOCKED_FD=7
         BOOTSTRAP_EXT_LOCK_HELD=1
     fi
     mkdir -p "$STATE_DIR" "$(dirname "$PROFILE")"
@@ -1064,6 +1078,7 @@ lock_acquire() { # [profile_mutating=1]
         LOCK_MODE=flock
         export TERMUX_NIX_PROFILE_LOCKED=1 \
             TERMUX_NIX_PROFILE_LOCKED_PATH="$PROFILE" \
+            TERMUX_NIX_PROFILE_LOCKED_FD=8 \
             TERMUX_NIX_NO_ACTIVATE=1
         return 0
     fi
@@ -1078,10 +1093,12 @@ lock_acquire() { # [profile_mutating=1]
             trap 'lock_dir_release_owned' EXIT
             if [ "$PROFILE_LOCK_HELD" = 1 ]; then
                 export TERMUX_NIX_PROFILE_LOCKED=1 \
-                    TERMUX_NIX_PROFILE_LOCKED_PATH="$PROFILE"
+                    TERMUX_NIX_PROFILE_LOCKED_PATH="$PROFILE" \
+                    TERMUX_NIX_PROFILE_LOCKED_FD=8
             else
                 export TERMUX_NIX_PROFILE_LOCKED=0
-                unset TERMUX_NIX_PROFILE_LOCKED_PATH
+                unset TERMUX_NIX_PROFILE_LOCKED_PATH \
+                    TERMUX_NIX_PROFILE_LOCKED_FD
             fi
             export TERMUX_NIX_NO_ACTIVATE=1
             return 0
@@ -1129,12 +1146,12 @@ lock_release() {
     esac
     if [ "${BOOTSTRAP_EXT_LOCK_HELD:-0}" = 1 ]; then
         exec 7>&- || true
-        unset TERMUX_NIX_BOOTSTRAP_LOCKED
+        unset TERMUX_NIX_BOOTSTRAP_LOCKED TERMUX_NIX_BOOTSTRAP_LOCKED_FD
     fi
     BOOTSTRAP_EXT_LOCK_HELD=0
     PROFILE_LOCK_HELD=0
     unset TERMUX_NIX_PROFILE_LOCKED TERMUX_NIX_PROFILE_LOCKED_PATH \
-        TERMUX_NIX_NO_ACTIVATE
+        TERMUX_NIX_PROFILE_LOCKED_FD TERMUX_NIX_NO_ACTIVATE
     LOCK_MODE=''
     trap - EXIT
 }

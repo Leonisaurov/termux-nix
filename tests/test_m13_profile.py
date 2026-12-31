@@ -1026,10 +1026,11 @@ class HookTests(ModernBase):
         self.env.update({"FAKE_ENGINE_LOG": str(self.engine_log),
                          "FAKE_ENGINE_FAIL": str(self.fake_root / "fail")})
 
-    def run_hook(self, *args, profile=None, check=True):
+    def run_hook(self, *args, profile=None, check=True, pass_fds=()):
         r = subprocess.run(["bash", str(HOOK), profile or str(self.profile),
                             *args],
-                           capture_output=True, text=True, env=self.env)
+                           capture_output=True, text=True, env=self.env,
+                           pass_fds=tuple(pass_fds))
         if check and r.returncode != 0:
             self.fail(f"hook falló: {r.stderr}")
         return r
@@ -1068,17 +1069,56 @@ class HookTests(ModernBase):
         ext = self.prefix.parent / f".{self.prefix.name}.bootstrap.lock"
         fh = open(ext, "a+")
         fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        old = self.env.get("TERMUX_NIX_BOOTSTRAP_LOCKED")
+        old_flag = self.env.get("TERMUX_NIX_BOOTSTRAP_LOCKED")
+        old_fd = self.env.get("TERMUX_NIX_BOOTSTRAP_LOCKED_FD")
         self.env["TERMUX_NIX_BOOTSTRAP_LOCKED"] = "1"
+        self.env["TERMUX_NIX_BOOTSTRAP_LOCKED_FD"] = str(fh.fileno())
         try:
-            r = self.run_hook("remove", check=False)
+            r = self.run_hook("remove", check=False,
+                               pass_fds=(fh.fileno(),))
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertTrue(self.engine_log.exists())
         finally:
-            if old is None:
+            if old_flag is None:
                 self.env.pop("TERMUX_NIX_BOOTSTRAP_LOCKED", None)
             else:
-                self.env["TERMUX_NIX_BOOTSTRAP_LOCKED"] = old
+                self.env["TERMUX_NIX_BOOTSTRAP_LOCKED"] = old_flag
+            if old_fd is None:
+                self.env.pop("TERMUX_NIX_BOOTSTRAP_LOCKED_FD", None)
+            else:
+                self.env["TERMUX_NIX_BOOTSTRAP_LOCKED_FD"] = old_fd
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            fh.close()
+
+    def test_hook_rechaza_flag_externo_sin_descriptor_verificado(self):
+        import fcntl
+        ext = self.prefix.parent / f".{self.prefix.name}.bootstrap.lock"
+        fh = open(ext, "a+")
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        old_flag = self.env.get("TERMUX_NIX_BOOTSTRAP_LOCKED")
+        old_fd = self.env.get("TERMUX_NIX_BOOTSTRAP_LOCKED_FD")
+        self.env["TERMUX_NIX_BOOTSTRAP_LOCKED"] = "1"
+        try:
+            # Flag sin fd: no autoriza a saltar la adquisición.
+            self.env.pop("TERMUX_NIX_BOOTSTRAP_LOCKED_FD", None)
+            r = self.run_hook("remove", check=False)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("heredado inválido", r.stderr)
+            # fd heredado que no apunta al EXT_LOCK vigente: tampoco.
+            self.env["TERMUX_NIX_BOOTSTRAP_LOCKED_FD"] = "0"
+            r2 = self.run_hook("remove", check=False)
+            self.assertNotEqual(r2.returncode, 0)
+            self.assertIn("heredado inválido", r2.stderr)
+            self.assertFalse(self.engine_log.exists())
+        finally:
+            if old_flag is None:
+                self.env.pop("TERMUX_NIX_BOOTSTRAP_LOCKED", None)
+            else:
+                self.env["TERMUX_NIX_BOOTSTRAP_LOCKED"] = old_flag
+            if old_fd is None:
+                self.env.pop("TERMUX_NIX_BOOTSTRAP_LOCKED_FD", None)
+            else:
+                self.env["TERMUX_NIX_BOOTSTRAP_LOCKED_FD"] = old_fd
             fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
             fh.close()
 
@@ -1304,31 +1344,52 @@ class HookTests(ModernBase):
         self.assertTrue(self.engine_log.exists())
 
     def test_rollback_con_lock_externo_no_toma_fd7(self):
-        # Con TERMUX_NIX_PROFILE_LOCKED=1 el llamador ya sujeta el lock del
-        # perfil: el hook no debe intentar abrir <profile>.lock en fd7. Si lo
-        # hiciera, fallaría porque el camino es un directorio.
-        (self.profiles / "default.lock").mkdir()
+        # Con TERMUX_NIX_PROFILE_LOCKED=1 y el descriptor heredado sujetando
+        # <profile>.lock, el hook no vuelve a abrir el lock en fd7.
+        import fcntl
+        lock_path = self.profiles / "default.lock"
+        fh = open(lock_path, "a+")
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         env = dict(self.env)
         env["TERMUX_NIX_PROFILE_LOCKED"] = "1"
         env["TERMUX_NIX_PROFILE_LOCKED_PATH"] = str(self.profile)
-        r = subprocess.run(["bash", str(HOOK), str(self.profile), "rollback"],
-                           capture_output=True, text=True, env=env)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertTrue(self.engine_log.exists())
-        # El flag heredado no autoriza otro perfil: path distinto => intenta
-        # abrir <profile>.lock y falla al ser un directorio.
-        env["TERMUX_NIX_PROFILE_LOCKED_PATH"] = str(self.base / "otro-perfil")
-        r2 = subprocess.run(["bash", str(HOOK), str(self.profile), "rollback"],
-                            capture_output=True, text=True, env=env)
-        self.assertNotEqual(r2.returncode, 0)
-        self.assertIn("lock del perfil", r2.stderr)
-        # Sin la variable, la ruta fd7 se intenta y falla al abrir el lock.
+        env["TERMUX_NIX_PROFILE_LOCKED_FD"] = str(fh.fileno())
+        try:
+            r = subprocess.run(
+                ["bash", str(HOOK), str(self.profile), "rollback"],
+                capture_output=True, text=True, env=env,
+                pass_fds=(fh.fileno(),))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertTrue(self.engine_log.exists())
+            # El flag/path heredado sin fd válido no autoriza a saltar el lock.
+            env_missing_fd = dict(env)
+            env_missing_fd.pop("TERMUX_NIX_PROFILE_LOCKED_FD")
+            r2 = subprocess.run(
+                ["bash", str(HOOK), str(self.profile), "rollback"],
+                capture_output=True, text=True, env=env_missing_fd,
+                pass_fds=(fh.fileno(),))
+            self.assertNotEqual(r2.returncode, 0)
+            self.assertIn("heredado inválido", r2.stderr)
+            # Un path que no corresponde al perfil no se acepta aunque haya fd.
+            env_bad_path = dict(env)
+            env_bad_path["TERMUX_NIX_PROFILE_LOCKED_PATH"] = str(
+                self.base / "otro-perfil")
+            r3 = subprocess.run(
+                ["bash", str(HOOK), str(self.profile), "rollback"],
+                capture_output=True, text=True, env=env_bad_path,
+                pass_fds=(fh.fileno(),))
+            self.assertNotEqual(r3.returncode, 0)
+            self.assertIn("heredado inválido", r3.stderr)
+        finally:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            fh.close()
+        # Sin variables heredadas, la ruta fd7 se intenta sobre el lock real.
         env.pop("TERMUX_NIX_PROFILE_LOCKED")
         env.pop("TERMUX_NIX_PROFILE_LOCKED_PATH")
-        r3 = subprocess.run(["bash", str(HOOK), str(self.profile), "rollback"],
-                            capture_output=True, text=True, env=env)
-        self.assertNotEqual(r3.returncode, 0)
-        self.assertIn("lock del perfil", r3.stderr)
+        env.pop("TERMUX_NIX_PROFILE_LOCKED_FD")
+        r4 = subprocess.run(["bash", str(HOOK), str(self.profile), "rollback"],
+                             capture_output=True, text=True, env=env)
+        self.assertEqual(r4.returncode, 0, r4.stderr)
 
     def test_fallo_cierre_sin_restauracion_posible_lo_informa(self):
         # prev apunta a una generación inexistente y no queda ningún enlace
@@ -1417,44 +1478,42 @@ class HookTests(ModernBase):
         patch = (ROOT / "packages" / "nix" /
                  "0008-termux-profile-hook.patch").read_text()
         self.assertIn("#include <cstdlib>", patch)
+        self.assertIn("#include <sys/file.h>", patch)
+        self.assertIn("#include <fcntl.h>", patch)
         hunks = patch.split("\n@@")
         rollback_hunk = next(
             h for h in hunks
-            if 'termuxActivateProfile(*profile, "rollback")' in h)
+            if 'termuxActivateProfile(profileLocks, *profile, "rollback")' in h)
         lock_pos = rollback_hunk.index(
-            "termuxLockProfile(profileLock, *profile);")
-        setenv_pos = rollback_hunk.index(
-            'setenv("TERMUX_NIX_PROFILE_LOCKED", "1", 1)')
-        activation_pos = rollback_hunk.index(
-            'termuxActivateProfile(*profile, "rollback")')
-        # H-001/RV4: el lock se adquiere ANTES de exportar el flag interno;
-        # fijar TERMUX_NIX_PROFILE_LOCKED=1 antes haría que termuxLockProfile
-        # se saltase la adquisición (bypass de PathLocks). El flag solo evita
-        # que switchGeneration/lockProfile vuelva a bloquear el mismo proceso
-        # después de tener el lock real.
+            "termuxLockProfile(profileLocks, *profile);")
         switch_pos = rollback_hunk.index(
-            "switchGeneration(*profile, version, dryRun);",
-            lock_pos)
-        self.assertLess(lock_pos, setenv_pos)
-        self.assertLess(setenv_pos, switch_pos)
+            "switchGeneration(*profile, version, dryRun);", lock_pos)
+        activation_pos = rollback_hunk.index(
+            'termuxActivateProfile(profileLocks, *profile, "rollback")')
+        # H-001/RV4: el lock se adquiere ANTES de switchGeneration y de
+        # activar; el flag heredado para lockProfile lleva el descriptor real.
+        self.assertLess(lock_pos, switch_pos)
         self.assertLess(switch_pos, activation_pos)
-        self.assertIn("std::unique_ptr<PathLocks> profileLock;",
+        self.assertIn("TermuxProfileLocks profileLocks;",
                       rollback_hunk[:lock_pos])
-        self.assertIn("termuxLockProfile(profileLock, *profile);",
-                      rollback_hunk[:setenv_pos])
-        self.assertIn('unsetenv("TERMUX_NIX_PROFILE_LOCKED")',
-                      rollback_hunk)
-        # El flag heredado debe corresponder al perfil protegido.
-        self.assertIn('getEnv("TERMUX_NIX_PROFILE_LOCKED_PATH")',
-                      rollback_hunk)
+        self.assertIn("TermuxEnvGuard guard;", rollback_hunk)
         self.assertIn(
-            'setenv("TERMUX_NIX_PROFILE_LOCKED_PATH", profile->c_str(), 1)',
+            'guard.set("TERMUX_NIX_PROFILE_LOCKED_FD",',
             rollback_hunk)
-        self.assertIn('unsetenv("TERMUX_NIX_PROFILE_LOCKED_PATH")',
-                      rollback_hunk)
-        self.assertIn(
-            'getEnv("TERMUX_NIX_PROFILE_LOCKED_PATH").value_or("") == profile.string()',
-            patch)
+        # La herencia se valida por inodo + flock real, no por flag/path.
+        self.assertIn("termuxVerifyLockFd(fd, profileLockPath)", patch)
+        self.assertIn("flock(fd, LOCK_EX | LOCK_NB)", patch)
+        self.assertIn("getEnv(\"TERMUX_NIX_PROFILE_LOCKED_FD\")", patch)
+        self.assertIn("TERMUX_NIX_PROFILE_LOCKED=1 requiere TERMUX_NIX_PROFILE_LOCKED_FD válido",
+                      patch)
+        # Orden EXT_LOCK -> profile.lock en el binario nativo.
+        lock_fn = patch[patch.index("static void termuxLockProfile("):
+                         patch.index("static void termuxActivateProfile(")]
+        self.assertLess(
+            lock_fn.index('getEnv("TERMUX_NIX_BOOTSTRAP_LOCKED_FD")'),
+            lock_fn.index('getEnv("TERMUX_NIX_PROFILE_LOCKED_FD")'))
+        self.assertIn("openLockFile(bootstrapLockPath, true)", lock_fn)
+        self.assertIn("lockProfile(*locks.profileLock, profile);", lock_fn)
 
 
     def test_patch_0008_expone_remove_element_atomico(self):
@@ -2079,17 +2138,18 @@ _FAKE_NIX_ROLLBACK_PATCHED = '''    if sub == "rollback":
             marker = os.environ.get("FAKE_ROLLBACK_LOCK_MARKER")
             if marker:
                 Path(marker).write_text(str(os.getpid()) + "\\n")
-            # (2)+(4) hook REAL con el flag y con el lock aún sujeto.
+            # (2)+(4) hook REAL con el flag, el fd del lock y el lock aún sujeto.
             env = dict(os.environ)
             env["TERMUX_NIX_PROFILE_LOCKED"] = "1"
             env["TERMUX_NIX_PROFILE_LOCKED_PATH"] = str(default_profile)
+            env["TERMUX_NIX_PROFILE_LOCKED_FD"] = str(lock_fd)
             env.pop("TERMUX_NIX_NO_ACTIVATE", None)
             hook = Path(os.environ.get("PREFIX", "/data/data/com.termux/files/usr")) / "nix/bin/termux-nix-profile-hook"
             if hook.is_file():
                 try:
                     r = subprocess.run(
                         ["bash", str(hook), str(default_profile), "rollback"],
-                        env=env,
+                        env=env, pass_fds=(lock_fd,),
                         timeout=float(os.environ.get("FAKE_ROLLBACK_HOOK_TIMEOUT", "20")))
                 except subprocess.TimeoutExpired:
                     sys.exit("fake nix: hook bloqueado (timeout): posible interbloqueo")
@@ -2264,25 +2324,32 @@ class PatchedRollbackLockContractTests(ModernBase):
             str(self.gen1))
 
     def test_rollback_hook_con_flag_externo_no_toma_fd7_y_completa(self):
-        # Ruta de pkg: el llamador ya sujeta el lock y exporta el flag; el
-        # hook no debe abrir <profile>.lock (directorio => fallo si lo intenta)
-        # y debe completar la activación.
-        (self.profiles / "default.lock").mkdir()
+        # Ruta de pkg: el llamador sujeta el lock y hereda el descriptor; el
+        # hook no debe volver a abrir <profile>.lock y completa la activación.
+        import fcntl
         (self.state / "activation.current").write_text(str(self.gen1) + "\n")
+        fh = open(self.profile_lock, "a+")
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         env = dict(self.env)
         env["TERMUX_NIX_PROFILE_LOCKED"] = "1"
         env["TERMUX_NIX_PROFILE_LOCKED_PATH"] = str(self.profile)
-        r = self._run_timeout(
-            ["bash", str(HOOK), str(self.profile), "rollback"],
-            timeout=25, env=env)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(
-            (self.state / "activation.current").read_text().strip(),
-            str(self.gen2))
-        self.assertEqual(os.readlink(self.profile), "default-2-link")
-        args = self.engine_log.read_text()
-        self.assertIn(f"--generation {self.gen2}", args)
-        self.assertIn(f"--upgrade-from {self.gen1}", args)
+        env["TERMUX_NIX_PROFILE_LOCKED_FD"] = str(fh.fileno())
+        try:
+            r = subprocess.run(
+                ["bash", str(HOOK), str(self.profile), "rollback"],
+                capture_output=True, text=True, env=env,
+                pass_fds=(fh.fileno(),), timeout=25)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(
+                (self.state / "activation.current").read_text().strip(),
+                str(self.gen2))
+            self.assertEqual(os.readlink(self.profile), "default-2-link")
+            args = self.engine_log.read_text()
+            self.assertIn(f"--generation {self.gen2}", args)
+            self.assertIn(f"--upgrade-from {self.gen1}", args)
+        finally:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            fh.close()
 
     def test_rollback_hook_sin_flag_toma_fd7_y_completa(self):
         # Ruta negativa (rollback directo sin el parche): sin el flag, el hook

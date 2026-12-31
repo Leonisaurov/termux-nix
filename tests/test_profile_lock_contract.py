@@ -60,14 +60,48 @@ class ProfileLockContractTests(unittest.TestCase):
     def test_lock_flags_bind_to_verified_profile_path(self):
         r = self.run_lib(
             'lock_acquire\n'
-            'printf "%s|%s\\n" "${TERMUX_NIX_PROFILE_LOCKED:-}" '
-            '"${TERMUX_NIX_PROFILE_LOCKED_PATH:-}"\n'
+            'printf "%s|%s|%s|%s|%s\\n" '
+            '"${TERMUX_NIX_PROFILE_LOCKED:-}" '
+            '"${TERMUX_NIX_PROFILE_LOCKED_PATH:-}" '
+            '"${TERMUX_NIX_PROFILE_LOCKED_FD:-}" '
+            '"${TERMUX_NIX_BOOTSTRAP_LOCKED:-}" '
+            '"${TERMUX_NIX_BOOTSTRAP_LOCKED_FD:-}"\n'
             'lock_release\n'
-            'printf "%s|%s\\n" "${TERMUX_NIX_PROFILE_LOCKED:-unset}" '
-            '"${TERMUX_NIX_PROFILE_LOCKED_PATH:-unset}"\n')
+            'printf "%s|%s|%s\\n" "${TERMUX_NIX_PROFILE_LOCKED:-unset}" '
+            '"${TERMUX_NIX_PROFILE_LOCKED_PATH:-unset}" '
+            '"${TERMUX_NIX_PROFILE_LOCKED_FD:-unset}"\n')
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stdout.splitlines(), [
-            f"1|{self.profile}", "unset|unset"])
+            f"1|{self.profile}|8|1|7", "unset|unset|unset"])
+
+    def test_inherited_bootstrap_flag_requires_verified_fd(self):
+        env = {**self.env, "TERMUX_NIX_BOOTSTRAP_LOCKED": "1"}
+        r = self.run_lib(
+            'lock_acquire\n'
+            'echo ACQUIRED\n', env=env)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("heredado inválido", r.stderr)
+        self.assertNotIn("ACQUIRED", r.stdout)
+
+    def test_inherited_bootstrap_fd_is_verified_and_reused(self):
+        ext = self.prefix.parent / f".{self.prefix.name}.bootstrap.lock"
+        ext.touch()
+        cmd = (
+            f'exec 7>>"{ext}"\n'
+            'flock 7\n'
+            'export TERMUX_NIX_BOOTSTRAP_LOCKED=1 '
+            'TERMUX_NIX_BOOTSTRAP_LOCKED_FD=7\n'
+            f'source "{self.lib}"\n'
+            'lock_acquire\n'
+            'printf "%s|%s\\n" "${TERMUX_NIX_BOOTSTRAP_LOCKED_FD:-}" '
+            '"${TERMUX_NIX_PROFILE_LOCKED_FD:-}"\n'
+            'lock_release\n')
+        r = subprocess.run(["bash", "-c", cmd], env=self.env,
+                            capture_output=True, text=True, timeout=20)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.strip(), "7|8")
+        self.assertTrue(self.lock_free())
+        self.assertEqual(self.profile_lock.stat().st_size, 0)
 
     def test_lock_file_empty_when_held_and_released_by_sigkill(self):
         proc = subprocess.Popen(
