@@ -3929,6 +3929,47 @@ class PythonProfileWrapperTests(ActivationBase):
                 b.tearDown()
         self.assertEqual(results["fast"], results["slow"])
 
+    def test_wrapper_grouped_flags_y_opciones_con_argumento(self):
+        b = PythonProfileWrapperTests("run")
+        b.setUp()
+        try:
+            bash = b.prefix / "bin" / "bash"
+            bash.symlink_to("/bin/bash")
+            env = {**b.env, "TERMUX_NIX_ACTIVATE_PYTHON": "1"}
+            gen = b.make_python_gen("abc-python-3.14.11", 1)
+            b.run_engine(gen, env=env)
+            wrapper = str(b.prefix / "bin" / "python3")
+            profile = str(b.prefix)
+            cases = [
+                (["-BS", "-c", "demo"], "PYHOME= ARGS=-BS -c demo"),
+                (["-W", "ignore", "-I", "-c", "demo"],
+                 "PYHOME= ARGS=-W ignore -I -c demo"),
+                (["-X", "dev", "-E", "-c", "demo"],
+                 "PYHOME= ARGS=-X dev -E -c demo"),
+                (["-Wignore", "-B", "-S", "-c", "demo"],
+                 "PYHOME= ARGS=-Wignore -B -S -c demo"),
+                (["--check-hash-based-pycs", "always", "-S", "-c", "demo"],
+                 "PYHOME= ARGS=--check-hash-based-pycs always -S -c demo"),
+                (["--isolated", "-c", "demo"],
+                 "PYHOME= ARGS=--isolated -c demo"),
+                (["-W", "ignore", "-c", "demo"],
+                 f"PYHOME={profile} ARGS=-W ignore -c demo"),
+                (["-c", "-I"], f"PYHOME={profile} ARGS=-c -I"),
+                (["-cI"], f"PYHOME={profile} ARGS=-cI"),
+                (["-Wignore", "-c", "demo"],
+                 f"PYHOME={profile} ARGS=-Wignore -c demo"),
+                (["--", "-I"], f"PYHOME={profile} ARGS=-- -I"),
+            ]
+            for args, expected in cases:
+                with self.subTest(args=args):
+                    r = subprocess.run(
+                        [wrapper, *args], env={"PATH": "/usr/bin:/bin"},
+                        capture_output=True, text=True)
+                    self.assertEqual(r.returncode, 0, r.stderr)
+                    self.assertEqual(r.stdout.strip(), expected)
+        finally:
+            b.tearDown()
+
     def test_delta_anade_actualiza_y_retira_wrapper(self):
         b = PythonProfileWrapperTests("run")
         b.setUp()
