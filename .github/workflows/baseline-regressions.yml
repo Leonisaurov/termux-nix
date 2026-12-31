@@ -250,7 +250,7 @@ jobs:
           run_id="$INPUT_RUN_ID"
           if [ -z "$run_id" ]; then
             run_id=$(gh run list --repo "$GITHUB_REPOSITORY" \
-              --workflow build.yml --commit "$GITHUB_SHA" --status success \
+              --workflow build.yml --branch "$GITHUB_REF_NAME" --status success \
               --limit 1 --json databaseId \
               --jq '.[0].databaseId // empty')
           fi
@@ -481,7 +481,7 @@ jobs:
           run_id="$INPUT_RUN_ID"
           if [ -z "$run_id" ]; then
             run_id=$(gh run list --repo "$GITHUB_REPOSITORY" \
-              --workflow build.yml --commit "$GITHUB_SHA" --status success \
+              --workflow build.yml --branch "$GITHUB_REF_NAME" --status success \
               --limit 1 --json databaseId \
               --jq '.[0].databaseId // empty')
           fi

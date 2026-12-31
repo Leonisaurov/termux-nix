@@ -320,4 +320,9 @@ bash ci/recipe-v4-host.sh --arch x86_64 \
 # SELinux simulado + MicroVM aarch64 final; sin publicación)
 gh workflow run recipe-v4-pilot.yml --repo Leonisaurov/termux-nix \
   --ref feat/recipe-v4-immutable-builders -f run_microvm=true
+
+# Cualificación de locks/Python con el Nix 2.36.0 revisión 5 reconstruido
+# (usar el run_id de build.yml con debs-x86_64/debs-aarch64; sin publicación)
+gh workflow run baseline-regressions.yml --repo Leonisaurov/termux-nix \
+  --ref feat/recipe-v4-immutable-builders -f nix_build_run_id=<RUN_ID>
 ```
