@@ -345,6 +345,12 @@ jobs:
           rm -f "$gp"
           printf '#!/system/bin/sh\nexit 0\n' > "$gp"
           chmod 755 "$gp"
+          # Nix abre un PTY para cada builder; asegurar /dev/ptmx en el rootfs.
+          mkdir -p "$rootfs/dev"
+          if [ ! -e "$rootfs/dev/ptmx" ] && [ ! -L "$rootfs/dev/ptmx" ]; then
+            sudo mknod "$rootfs/dev/ptmx" c 5 2
+            sudo chmod 666 "$rootfs/dev/ptmx"
+          fi
           ft="$rootfs/data/com.termux/files/home/rv4-fixed-tools"
           mkdir -p "$ft"
           for f in termux-nix termux-nix-activate termux-nix-profile-hook \

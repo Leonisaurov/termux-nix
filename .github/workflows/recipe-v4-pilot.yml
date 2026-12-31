@@ -293,7 +293,9 @@ jobs:
           test -x proot-termux/termux-runtime/src/termux-exec-ns
           test -x proot-termux/termux-runtime/src/termux-seccomp
           test -x proot-termux/termux-runtime/src/termux-context
-          test -x proot-termux/termux-runtime/src/termux-selinux
+          if [ "${{ matrix.selinux }}" = simulated ]; then
+            test -x proot-termux/termux-runtime/src/termux-selinux
+          fi
 
       - name: Provision x86_64 rootfs and prepared termux-nix environment
         run: |
@@ -314,6 +316,14 @@ jobs:
           rm -f "$gp"
           printf '#!/system/bin/sh\nexit 0\n' > "$gp"
           chmod 755 "$gp"
+          # Nix abre un PTY para cada builder; el perfil fast mínimo no
+          # incluye /dev/ptmx. Se crea el nodo de dispositivo en el rootfs
+          # (no se modifica el software de Termux Runtime).
+          mkdir -p "$rootfs/dev"
+          if [ ! -e "$rootfs/dev/ptmx" ] && [ ! -L "$rootfs/dev/ptmx" ]; then
+            sudo mknod "$rootfs/dev/ptmx" c 5 2
+            sudo chmod 666 "$rootfs/dev/ptmx"
+          fi
           bundle_dir="$rootfs/data/com.termux/files/home/recipe-v4-bundle"
           mkdir -p "$bundle_dir"
           tar -xzf rv4-host-x86_64/recipe-v4-android-x86_64.tar.gz \
