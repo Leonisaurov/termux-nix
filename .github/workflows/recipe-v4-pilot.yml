@@ -309,6 +309,11 @@ jobs:
             --out "$rootfs" \
             --sha256 "$sha" \
             --termux-nix-repo "$GITHUB_WORKSPACE/termux-nix"
+          mkdir -p "$rootfs/data/com.termux/files/usr/bin"
+          gp="$rootfs/data/com.termux/files/usr/bin/getprop"
+          rm -f "$gp"
+          printf '#!/system/bin/sh\nexit 0\n' > "$gp"
+          chmod 755 "$gp"
           bundle_dir="$rootfs/data/com.termux/files/home/recipe-v4-bundle"
           mkdir -p "$bundle_dir"
           tar -xzf rv4-host-x86_64/recipe-v4-android-x86_64.tar.gz \
