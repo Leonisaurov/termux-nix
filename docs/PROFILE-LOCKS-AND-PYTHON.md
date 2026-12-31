@@ -86,15 +86,16 @@ intercepta los intérpretes Python del perfil (`bin/python`, `bin/python3`,
   con un path distinto por store path real del intérprete para que una
   actualización no sobrescriba el wrapper de la generación anterior.
 - El wrapper fija `PYTHONHOME=$PREFIX` solo si no estaba definido y hace
-  `exec` del intérprete real del store.
+  `exec` del intérprete real del store. Un `sitecustomize.py` privado en el
+  directorio del wrapper retira `PYTHONHOME` y la entrada propia de
+  `PYTHONPATH` de `os.environ` tras arrancar, para que subprocesos
+  (`venv`/`ensurepip`, `pip`, backends) no hereden el contexto del perfil.
+- `-I`, `-E` y `-S` se ejecutan sin inyectar variables (semántica aislada de
+  Nix y de entornos virtuales).
 - El enlace público `$PREFIX/bin/python*` apunta al wrapper; así
   `sys.prefix` es el prefijo fusionado del perfil y `sys.path` incluye
   `$PREFIX/lib/pythonX.Y/site-packages`, con stdlib y extensiones nativas
   resueltas desde los symlinks ya activados.
-- `-I`/entornos aislados del store siguen ignorando `PYTHONHOME`; las
-  derivaciones Nix que ejecutan el intérprete del store directamente no ven
-  el perfil mutable. Los scripts `#!/data/data/com.termux/files/usr/bin/python3`
-  o `python3.X` (pip, yt-dlp, etc.) pasan por el wrapper.
 - Rollback de perfil: el journal de activación guarda el enlace al wrapper
   (o el `relink` anterior) y restaura/retira exactamente igual que cualquier
   enlace gestionado. Install/remove/upgrade/rollback y cambios de versión de
@@ -102,3 +103,18 @@ intercepta los intérpretes Python del perfil (`bin/python`, `bin/python3`,
   (`PythonProfileWrapperTests`).
 - No se usa `pip` para instalar módulos ausentes ni se inyecta un
   `PYTHONPATH` global en builds Nix aislados.
+
+### Interacción con el postinst de Python y directorios materializados
+
+- El postinst de `python` de Termux borra
+  `$PREFIX/lib/python3.14/site-packages/pip` si no detecta el estado de `dpkg`
+  de `python-pip`. En un perfil Nix fusionado, `python-pip` es otro elemento
+  activo: tras `maint_post`, `termux-nix-activate` restaura únicamente enlaces
+  ausentes de `lib/python*/site-packages/*` que siguen perteneciendo a la
+  generación activa (`restore_missing_generation_links`), sin resucitar otros
+  efectos de maintenance (p. ej. enlaces gestionados por
+  `update-alternatives`).
+- Si un directorio registrado como `materialized` fue borrado por un script de
+  mantenimiento, la activación/delta lo recrea como enlace en vez de fallar
+  al desviar un directorio inexistente (corregido en fast path Python y
+  fallback bash, y en `unlink-delta`).
