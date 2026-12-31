@@ -122,7 +122,7 @@ diff --git a/src/nix/profile.cc b/src/nix/profile.cc
 
  namespace nix {
 
-@@ -335,9 +347,198 @@
+@@ -335,9 +347,206 @@
      return res;
  }
 
@@ -299,16 +299,24 @@ diff --git a/src/nix/profile.cc b/src/nix/profile.cc
 +    guard.set("TERMUX_NIX_PROFILE_LOCKED", "1");
 +    guard.set("TERMUX_NIX_PROFILE_LOCKED_PATH", profile.string());
 +    guard.set("TERMUX_NIX_PROFILE_LOCKED_FD", std::to_string(locks.profileFd));
-+    runProgram2(
-+        RunOptions{
-+            .spawnOptions =
-+                {
-+                    .program = hook,
-+                    .lookupPath = false,
-+                    .args = OsStrings{OS_STR(profile.string()), OS_STR(command)},
-+                },
-+            .isInteractive = false,
-+        });
++    /* spawnProgram cierra los descriptores que no estén en la lista de
++       redirecciones; se retienen explícitamente ambos locks para que el hook
++       (y su Nix anidado) puedan verificar la posesión heredada. */
++    std::vector<FdRedirection> lockFds{
++        {.from = locks.extFd, .to = locks.extFd},
++        {.from = locks.profileFd, .to = locks.profileFd},
++    };
++    auto pid = spawnProgram(
++        SpawnOptions{
++            .program = hook,
++            .lookupPath = false,
++            .args = OsStrings{OS_STR(profile.string()), OS_STR(command)},
++        },
++        lockFds);
++    int status = pid.wait();
++    if (status)
++        throw ExecError(status, "program %1% %2%",
++            PathFmt(hook), statusToString(status));
 +}
 +
  struct CmdProfileAdd : InstallablesCommand, MixDefaultProfile
@@ -321,7 +329,7 @@ diff --git a/src/nix/profile.cc b/src/nix/profile.cc
 
      CmdProfileAdd()
      {
-@@ -347,6 +548,14 @@
+@@ -347,6 +556,14 @@
              .labels = {"priority"},
              .handler = {&priority},
          });
@@ -336,7 +344,7 @@ diff --git a/src/nix/profile.cc b/src/nix/profile.cc
      };
 
      std::string description() override
-@@ -363,8 +572,40 @@
+@@ -363,8 +580,40 @@
 
      void run(ref<Store> store, Installables && installables) override
      {
@@ -377,7 +385,7 @@ diff --git a/src/nix/profile.cc b/src/nix/profile.cc
          auto builtPaths = builtPathsPerInstallable(
              Installable::build2(getEvalStore(), store, Realise::Outputs, installables, bmNormal));
 
-@@ -472,6 +713,8 @@
+@@ -472,6 +721,8 @@
                  conflictError.priority - 1,
                  conflictError.priority + 1);
          }
@@ -386,7 +394,7 @@ diff --git a/src/nix/profile.cc b/src/nix/profile.cc
      }
  };
 
-@@ -667,6 +910,9 @@
+@@ -667,6 +918,9 @@
 
      void run(ref<Store> store) override
      {
@@ -396,7 +404,7 @@ diff --git a/src/nix/profile.cc b/src/nix/profile.cc
          ProfileManifest oldManifest(*getEvalState(), *profile);
 
          ProfileManifest newManifest = oldManifest;
-@@ -688,6 +934,8 @@
+@@ -688,6 +942,8 @@
          printInfo("removed %d packages, kept %d packages", removedCount, newManifest.elements.size());
 
          updateProfile(*store, newManifest.build(store));
@@ -405,7 +413,7 @@ diff --git a/src/nix/profile.cc b/src/nix/profile.cc
      }
  };
 
-@@ -707,6 +955,9 @@
+@@ -707,6 +963,9 @@
 
      void run(ref<Store> store) override
      {
@@ -415,7 +423,7 @@ diff --git a/src/nix/profile.cc b/src/nix/profile.cc
          fetchSettings.tarballTtl = 0;
          ProfileManifest manifest(*getEvalState(), *profile);
 
-@@ -800,6 +1051,8 @@
+@@ -800,6 +1059,8 @@
          }
 
          updateProfile(*store, manifest.build(store));
@@ -424,7 +432,7 @@ diff --git a/src/nix/profile.cc b/src/nix/profile.cc
      }
  };
 
-@@ -954,7 +1207,19 @@
+@@ -954,7 +1215,19 @@
 
      void run(ref<Store> store) override
      {
