@@ -495,13 +495,16 @@ def python_wrapper_source(prefix, real):
         'import sys\n'
         'os.environ.pop("PYTHONHOME", None)\n'
         '_dir = ' + repr(wdir) + '\n'
+        '_base = ' + repr(wpath) + '\n'
         '_pp = os.environ.get("PYTHONPATH", "")\n'
         '_parts = [p for p in _pp.split(os.pathsep) if p and p != _dir]\n'
         'if _parts:\n'
         '    os.environ["PYTHONPATH"] = os.pathsep.join(_parts)\n'
         'else:\n'
         '    os.environ.pop("PYTHONPATH", None)\n'
-        'sys.path[:] = [p for p in sys.path if p != _dir]\n').encode()
+        'sys.path[:] = [p for p in sys.path if p != _dir]\n'
+        'if os.path.exists(_base):\n'
+        '    sys._base_executable = _base\n').encode()
     _write_wrapper_file(wdir + '/sitecustomize.py', sitecustomize)
     return wpath
 
@@ -4302,6 +4305,7 @@ python_wrapper_source() { # real-store-python -> imprime ruta del wrapper
         printf '%s\n' 'import sys'
         printf '%s\n' 'os.environ.pop("PYTHONHOME", None)'
         printf '_dir = %s\n' "\"$wdir\""
+        printf '_base = %s\n' "\"$wpath\""
         printf '%s\n' '_pp = os.environ.get("PYTHONPATH", "")'
         printf '%s\n' '_parts = [p for p in _pp.split(os.pathsep) if p and p != _dir]'
         printf '%s\n' 'if _parts:'
@@ -4309,6 +4313,8 @@ python_wrapper_source() { # real-store-python -> imprime ruta del wrapper
         printf '%s\n' 'else:'
         printf '%s\n' '    os.environ.pop("PYTHONPATH", None)'
         printf '%s\n' 'sys.path[:] = [p for p in sys.path if p != _dir]'
+        printf '%s\n' 'if os.path.exists(_base):'
+        printf '%s\n' '    sys._base_executable = _base'
     } > "$tmp" || die "no se pudo escribir sitecustomize.py: $tmp"
     chmod 0755 "$tmp" || die "no se pudo marcar ejecutable $tmp"
     mv -Tf -- "$tmp" "$wdir/sitecustomize.py" \

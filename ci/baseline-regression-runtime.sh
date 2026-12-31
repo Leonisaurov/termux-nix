@@ -238,7 +238,7 @@ prc2=$(cat "$LOGS/pkg_conc2.rc" 2>/dev/null || echo 99)
 if [ "$prc1" = 0 ] && [ "$prc2" = 0 ] \
         && timeout 120 python3 -c 'import msgpack; print(msgpack.__file__)' \
             > "$LOGS/python_import_msgpack.log" 2>&1 \
-        && ls "$site_dir/ensurepip/_bundled"/*.whl \
+        && ls "$PREFIX/lib/$pyver/ensurepip/_bundled"/*.whl \
             > "$LOGS/ensurepip_wheels.log" 2>&1; then
     ok "pkg_concurrent_same_profile"
     record pkg_concurrent_same_profile 0 "rc1=$prc1 rc2=$prc2"
