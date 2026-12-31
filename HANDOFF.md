@@ -56,11 +56,20 @@ criterios de aceptación.
   (`catalog`/`release` skipped); `bootstrap-parity-qual` dispatch
   `52905361830` success (x86_64 + aarch64). Sin publicación ni cambios en
   `main`/tags/Releases/Pages/caché/bindings públicos.
-- **Evidencia**: `docs/evidence/workstream-g-general-robustness-2026-12-30.md`.
+- **Validación física acotada (SM-G781U `RFCNB036HWV`, 2026-12-31)**: con el
+  teléfono conectado y autorizado por el usuario se ejecutaron 31 comprobaciones
+  en Termux real (28 + 3), **31 PASS / 0 FAIL**, cubriendo GEN-001, JSON inválido en
+  `termux-nix`/closure/env/bootstrap, recepción de errores de recorrido y
+  metadata corrupta en closure/maint-compat/reconcile/activate/shim/termux-link.
+  Todo se ejecutó en directorios temporales aislados; se limpió `$HOME/wg-qual`
+  y `/data/local/tmp/wg-*`, y el prefijo/perfil reales quedaron sin cambios
+  (`default-2-link`). Evidencia: `docs/evidence/workstream-g-physical-2026-12-31/`.
+- **Evidencia**: `docs/evidence/workstream-g-general-robustness-2026-12-30.md` (§10
+  validación física).
 - **Límites/siguiente**: NPS-006 sigue STAGED/Recipe v4; el hueco de 16 KiB en
   Android sigue abierto; no se declaró elegibilidad de release estable; no se
-  tocó el dispositivo físico ni se ejecutaron Docker/QEMU/MicroVM/AVD local.
-  PR #13 queda para revisión del propietario; **no fusionar automáticamente**.
+  ejecutaron Docker/QEMU/MicroVM/AVD local. PR #13 queda para revisión del
+  propietario; **no fusionar automáticamente**.
 
 ## Workstream E — cualificación física y fusión en `main` (2026-12-31, sesión 68)
 

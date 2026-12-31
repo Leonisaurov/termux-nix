@@ -5429,9 +5429,22 @@ remoto (`result/bin/hello`) funcionan.
     `catalog`/`release` skipped; sin publicación).
   - `bootstrap-parity-qual` dispatch `52905361830`: **success** (qualify
     x86_64 y aarch64).
-- **Límites**: no se tocó el dispositivo Android físico ni se ejecutaron
-  Docker/QEMU/MicroVM/AVD/emulador local; no se requirió rebuild nativo de Nix
-  (sin cambios en `packages/nix` ni parches C++). NPS-006 sigue STAGED/Recipe
-  v4; hueco 16 KiB abierto; no se concedió elegibilidad de release estable. PR
-  #13 abierto para revisión del propietario, sin merge ni promoción automática.
-- **Evidencia**: `docs/evidence/workstream-g-general-robustness-2026-12-30.md`.
+- **Validación física acotada (2026-12-31)**: con el teléfono físico conectado
+  y autorizado por el usuario, se extrajeron los scripts de `be97432` en
+  `$HOME/wg-qual/scripts` y se ejecutaron 28 + 3 comprobaciones remotas vía
+  `tx exec` en SM-G781U `RFCNB036HWV` (Android 13, aarch64, Python 3.14.11,
+  bash 5.3.20): **31 PASS / 0 FAIL**. Cubrió GEN-001 en bash/sh, rechazo de
+  JSON inválido de `termux-nix`/closure/env/bootstrap, recorrido ilegible y
+  catálogo ilegible en closure, manifiestos corruptos en maint-compat/reconcile,
+  journal malformado de termux-link, generación ilegible en `termux-nix-activate`
+  y registro ilegible del shim `update-alternatives`, con conservación del
+  registro/journal. Los directorios temporales se limpiaron; el prefijo y perfil
+  reales quedaron sin cambios (`default-2-link`, mismos `stat` antes/después).
+  Logs y scripts en `docs/evidence/workstream-g-physical-2026-12-31/`.
+- **Límites**: no se ejecutaron Docker/QEMU/MicroVM/AVD/emulador local; no se
+  requirió rebuild nativo de Nix (sin cambios en `packages/nix` ni parches C++).
+  NPS-006 sigue STAGED/Recipe v4; hueco 16 KiB abierto; no se concedió
+  elegibilidad de release estable. PR #13 abierto para revisión del propietario,
+  sin merge ni promoción automática.
+- **Evidencia**: `docs/evidence/workstream-g-general-robustness-2026-12-30.md`
+  (§10) y `docs/evidence/workstream-g-physical-2026-12-31/` (logs crudos).

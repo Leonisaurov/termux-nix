@@ -15,11 +15,13 @@
   `8f922218c86af3a87806e5967f984dadd5adbe44`; `v0.4.2-m22` sigue en
   `5088563917c1ede8b7ed6cf00436c108faf3fb50`. No se tocaron releases, tags,
   assets, snapshots, bindings, cachés públicos ni Pages.
-- **Entorno de cualificación**: solo pruebas locales ligeras, validación
-  estática y workflows no publicantes de GitHub Actions. No se ejecutó
-  Docker/QEMU/MicroVM/AVD/emulador local ni se tocó el dispositivo Android
-  físico. No se modificó ningún parche nativo de C++ ni se requiere rebuild
-  de Nix.
+- **Entorno de cualificación**: pruebas locales ligeras, validación estática
+  y workflows no publicantes de GitHub Actions; posteriormente, con el
+  teléfono conectado y autorizado por el usuario, validación física acotada en
+  SM-G781U `RFCNB036HWV` (Android 13, aarch64, `uid=10780`, Python 3.14.11,
+  bash 5.3.20) el 2026-12-31 (§10). No se ejecutó Docker/QEMU/MicroVM/AVD ni
+  emulador local. No se modificó ningún parche nativo de C++ ni se requiere
+  rebuild de Nix.
 
 ## 2. Disposición final
 
@@ -390,11 +392,12 @@ Sin publicación, sin promoción y sin modificar `main` ni `v0.4.2-m22`.
 
 ## 8. Limitaciones y declaraciones explícitas
 
-- No se ejecutó cualificación física en Android ni se modificó el teléfono.
-  No se requiere rebuild nativo de Nix: no se cambiaron `packages/nix`,
-  parches C++ ni mecanismos nativos; el rebuild nativo/qualification física
-  solo aplica si hay un cambio de mecanismo nativo. Los cambios de runtime se
-  validaron con la suite de tests local y CI no publicante.
+- Se realizó validación física acotada en el teléfono (31 PASS / 0 FAIL, §10)
+  usando solo directorios temporales bajo `$HOME/wg-qual`; el prefijo y perfil
+  reales quedaron sin cambios (`default-2-link`). No se requiere rebuild nativo
+  de Nix: no se cambiaron `packages/nix`, parches C++ ni mecanismos nativos.
+  Los cambios de runtime se validaron además con la suite de tests local y CI
+  no publicante.
 - No se ejecutaron Docker, QEMU, MicroVM ni emuladores locales.
 - NPS-006 permanece **STAGED** hasta la migración separada a Recipe v4; el
   hueco de 16 KiB en Android permanece abierto. No se declara elegibilidad de
@@ -412,3 +415,102 @@ Sin publicación, sin promoción y sin modificar `main` ni `v0.4.2-m22`.
   (`fix/audit-general-robustness` contra `main`, estado `OPEN`).
 - Resultado: listo para revisión del propietario; **no fusionar** sin su
   aprobación. La distribución pública y `v0.4.2-m22` no cambiaron.
+
+## 10. Validación física acotada en SM-G781U (2026-12-31)
+
+Con el teléfono físico conectado y autorizado por el usuario, se desplegaron
+temporalmente los scripts de producción de `be97432c5388e6f13ca9d6d7f3d2818f2c53fa6d`
+en `/data/local/tmp/wg-scripts2.tar.gz` (sha256 del tar
+`36d4242dac1ed0b7ef9ece94ac3310b61044a2e9dc29645830d239b3aa9998ef`,
+extraído a `$HOME/wg-qual/scripts`) y se ejecutaron dos baterías acotadas.
+Todas las pruebas usaron directorios temporales bajo `$HOME/wg-qual/work*`; no
+se modificaron `$PREFIX` real, el perfil real, el store real ni la distribución
+pública.
+
+### 10.1 Batería principal
+
+Comando remoto:
+
+```sh
+tx exec 'bash /data/local/tmp/wg-device-check.sh' --timeout-ms 300000
+```
+
+Salida (código remoto 0; log completo en
+`docs/evidence/workstream-g-physical-2026-12-31/device-check.log`):
+
+```text
+== entorno físico
+uid=10780 arch=aarch64 python=Python 3.14.11
+bash=5.3.20(1)-release prefix_real=/data/data/com.termux/files/usr
+perfil_real_antes=default-2-link
+== GEN-001: PATH sin pathname expansion
+PASS: GEN-001 bash PATH literal (/data/data/com.termux/files/usr/bin:/data/data/com.termux/files/home/wg-qual/work/glob/*:/data/data/com.termux/files/home/wg-qual/work/glob/A?:/data/data/com.termux/files/home/wg-qual/work/glob/no-match-*:/data/data/com.termux/files/home/wg-qual/work/glob/dir with spaces:/data/data/com.termux/files/home/wg-qual/work/glob/foo:/data/data/com.termux/files/home/wg-qual/work/glob/foo:/usr/bin|:)
+PASS: GEN-001 sh PATH literal (/data/data/com.termux/files/usr/bin:/data/data/com.termux/files/home/wg-qual/work/glob/*:/data/data/com.termux/files/home/wg-qual/work/glob/A?:/data/data/com.termux/files/home/wg-qual/work/glob/no-match-*:/data/data/com.termux/files/home/wg-qual/work/glob/dir with spaces:/data/data/com.termux/files/home/wg-qual/work/glob/foo:/data/data/com.termux/files/home/wg-qual/work/glob/foo:/usr/bin|:)
+PASS: GEN-001 bash source repetido y set -f preservado
+PASS: GEN-001 sh source repetido y set -f preservado
+== TN-002: termux-nix rechaza nix profile list --json inválido
+PASS: TN-002 termux-nix JSON inválido (syntax, rc=1)
+PASS: TN-002 termux-nix JSON inválido (top-list, rc=1)
+PASS: TN-002 termux-nix JSON inválido (elements-list, rc=1)
+PASS: TN-002 termux-nix JSON inválido (duplicate, rc=1)
+PASS: TN-002 termux-nix JSON inválido (storepath-type, rc=1)
+PASS: TN-002 termux-nix no creó perfil al fallar
+== TN-002: closure snapshot fail-closed
+PASS: TN-002 closure snapshot rechazado (syntax, rc=1)
+PASS: TN-002 closure snapshot rechazado (top-list, rc=1)
+PASS: TN-002 closure snapshot rechazado (version, rc=1)
+PASS: TN-002 closure snapshot rechazado (element, rc=1)
+PASS: TN-002 closure snapshot rechazado (storepaths, rc=1)
+PASS: TN-002 closure snapshot rechazado (missing-path, rc=1)
+PASS: TN-002 closure snapshot válido
+== TN-002: termux-nix-env spec/tx corruptos
+PASS: TN-002 env spec JSON inválido (rc=2)
+PASS: TN-002 env tx corrupto conservado y error controlado (rc=1)
+PASS: TN-002 env show detecta spec guardada corrupta (rc=2)
+== TN-002: bootstrap freshness con metadata instalada corrupta
+PASS: TN-002 freshness_classify corrupto -> corrupt
+PASS: TN-002 enforce_freshness rechaza corrupto incluso con ALLOW_DOWNGRADE (rc=1)
+== TN-004: recorrido ilegible en closure
+PASS: TN-004 closure verify falla con generación ilegible (rc=1)
+== TN-004: closure cache desactivada si catálogo ilegible
+PASS: TN-004 closure no usa ni escribe caché con catálogo ilegible
+== TN-004: maint-compat y reconcile con manifest corrupto
+PASS: TN-004 maint-compat manifest corrupto falla controlado (rc=1)
+PASS: TN-004 reconcile manifest corrupto se reporta como error (rc=1)
+== TN-004: termux-link journal malformado
+PASS: TN-004 termux-link journal malformado conservado (rc=1)
+== comprobación de no mutación del prefijo/perfil real
+PASS: prefijo/perfil real sin cambios (profile=default-2-link)
+RESULTADO: PASS=28 FAIL=0
+```
+
+### 10.2 Batería de activación y shim de alternativas
+
+Comando remoto:
+
+```sh
+tx exec 'bash /data/local/tmp/wg-device-check-activate.sh' --timeout-ms 300000
+```
+
+Salida (código remoto 0; log completo en
+`docs/evidence/workstream-g-physical-2026-12-31/device-check-activate.log`):
+
+```text
+== TN-004: termux-nix-activate con generación ilegible
+PASS: TN-004 activate falla con generación ilegible sin enlazar en /data/data/com.termux/files/home/wg-qual/work-act/act/usr (rc=1)
+== TN-004: shim update-alternatives con registro ilegible
+PASS: TN-004 shim alternatives rechaza registro ilegible y lo conserva (rc=1)
+PASS: prefijo/perfil real sin cambios (profile=default-2-link)
+RESULTADO: PASS=3 FAIL=0
+```
+
+Total físico: **31 PASS, 0 FAIL**. Al terminar se eliminó `$HOME/wg-qual`
+y los temporales `/data/local/tmp/wg-*` y `/sdcard/wg-scripts.tar.gz`. La
+comprobación final del dispositivo mostró `default-2-link` como destino del
+perfil real y los mismos `stat` de `$PREFIX/nix/var/nix/profiles/default` y
+`$PREFIX/nix/bin/termux-nix` antes/después:
+`66325:1186048:18:2026-12-29 23:32:13.000000000 -0600` y
+`66325:1186077:209797:2026-12-29 23:32:08.000000000 -0600`.
+
+Las capturas de log y scripts reproducibles están en
+`docs/evidence/workstream-g-physical-2026-12-31/` con `SHA256SUMS`.
