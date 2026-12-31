@@ -23,11 +23,12 @@ inst_rc=$?
 echo "pkg install python-yt-dlp rc=$inst_rc" | tee -a "$LOG"
 # python-yt-dlp puede abortar en el postinst de python-pip por el mismo
 # defecto (pip no está en el site-packages del store). Instalamos también un
-# paquete Python simple (python-brotli) para comprobar que, cuando la
-# activación sí termina, el módulo queda en el perfil pero no se importa.
-timeout -k 10 900 pkg install python-brotli >> "$LOG" 2>&1
-brotli_inst_rc=$?
-echo "pkg install python-brotli rc=$brotli_inst_rc" | tee -a "$LOG"
+# paquete Python simple sin python-pip (python-msgpack) para comprobar que,
+# cuando la activación sí termina, el módulo queda en el perfil pero no se
+# importa.
+timeout -k 10 900 pkg install python-msgpack >> "$LOG" 2>&1
+msgpack_inst_rc=$?
+echo "pkg install python-msgpack rc=$msgpack_inst_rc" | tee -a "$LOG"
 tail -n 60 "$LOG"
 
 PYBIN=$(command -v python3 || true)
@@ -38,58 +39,58 @@ YT_OUT=$(timeout 120 yt-dlp --version 2>&1)
 YT_RC=$?
 PYM_OUT=$(timeout 120 "$PYBIN" -c 'import yt_dlp; print(yt_dlp.__file__)' 2>&1)
 PYM_RC=$?
-BROTLI_OUT=$(timeout 120 "$PYBIN" -c 'import brotli; print(brotli.__file__)' 2>&1)
-BROTLI_RC=$?
+MSGPACK_OUT=$(timeout 120 "$PYBIN" -c 'import msgpack; print(msgpack.__file__)' 2>&1)
+MSGPACK_RC=$?
 STORE_MODS=$(find "$PREFIX/nix/store" -path '*-python-yt-dlp-*/lib/python*/site-packages/yt_dlp/__init__.py' 2>/dev/null | sort | head -5)
 PROFILE_MODS=$(find "$PREFIX/lib" -path '*/site-packages/yt_dlp/__init__.py' 2>/dev/null | sort | head -5)
-STORE_BROTLI=$(find "$PREFIX/nix/store" -path '*-python-brotli-*/lib/python*/site-packages/brotli.py' 2>/dev/null | sort | head -5)
-PROFILE_BROTLI=$(find "$PREFIX/lib" -path '*/site-packages/brotli.py' 2>/dev/null | sort | head -5)
+STORE_MSGPACK=$(find "$PREFIX/nix/store" -path '*-python-msgpack-*/lib/python*/site-packages/msgpack/__init__.py' 2>/dev/null | sort | head -5)
+PROFILE_MSGPACK=$(find "$PREFIX/lib" -path '*/site-packages/msgpack/__init__.py' 2>/dev/null | sort | head -5)
 FILES_OUT=$(timeout 120 pkg files python-yt-dlp 2>&1 | head -n 40 || true)
 echo "PYBIN=$PYBIN PYREAL=$PYREAL" | tee -a "$LOG"
 echo "PYINFO_RC=$PYINFO_RC $PYINFO" | tee -a "$LOG"
 echo "YT_RC=$YT_RC YT_OUT=$YT_OUT" | tee -a "$LOG"
 echo "PYM_RC=$PYM_RC PYM_OUT=$PYM_OUT" | tee -a "$LOG"
-echo "BROTLI_RC=$BROTLI_RC BROTLI_OUT=$BROTLI_OUT" | tee -a "$LOG"
+echo "MSGPACK_RC=$MSGPACK_RC MSGPACK_OUT=$MSGPACK_OUT" | tee -a "$LOG"
 echo "STORE_MODS=$STORE_MODS" | tee -a "$LOG"
 echo "PROFILE_MODS=$PROFILE_MODS" | tee -a "$LOG"
-echo "STORE_BROTLI=$STORE_BROTLI" | tee -a "$LOG"
-echo "PROFILE_BROTLI=$PROFILE_BROTLI" | tee -a "$LOG"
+echo "STORE_MSGPACK=$STORE_MSGPACK" | tee -a "$LOG"
+echo "PROFILE_MSGPACK=$PROFILE_MSGPACK" | tee -a "$LOG"
 
 python3 - "$OUT" "$PREFIX" "$PYBIN" "$PYREAL" "$PYINFO_RC" "$PYINFO" \
   "$YT_RC" "$YT_OUT" "$PYM_RC" "$PYM_OUT" "$STORE_MODS" "$PROFILE_MODS" \
-  "$inst_rc" "$brotli_inst_rc" "$FILES_OUT" "$LOG" \
-  "$BROTLI_RC" "$BROTLI_OUT" "$STORE_BROTLI" "$PROFILE_BROTLI" <<'PY'
+  "$inst_rc" "$msgpack_inst_rc" "$FILES_OUT" "$LOG" \
+  "$MSGPACK_RC" "$MSGPACK_OUT" "$STORE_MSGPACK" "$PROFILE_MSGPACK" <<'PY'
 import json, os, sys
 (out, prefix, pybin, pyreal, pyinfo_rc, pyinfo, yt_rc, yt_out,
- pym_rc, pym_out, store_mods, profile_mods, inst_rc, brotli_inst_rc,
- files_out, log_path, brotli_rc, brotli_out, store_brotli,
- profile_brotli) = sys.argv[1:]
+ pym_rc, pym_out, store_mods, profile_mods, inst_rc, msgpack_inst_rc,
+ files_out, log_path, msgpack_rc, msgpack_out, store_msgpack,
+ profile_msgpack) = sys.argv[1:]
 try:
     info = json.loads(pyinfo)
 except Exception:
     info = {"raw": pyinfo}
 store_mods = [x for x in store_mods.splitlines() if x.strip()]
 profile_mods = [x for x in profile_mods.splitlines() if x.strip()]
-store_brotli = [x for x in store_brotli.splitlines() if x.strip()]
-profile_brotli = [x for x in profile_brotli.splitlines() if x.strip()]
+store_msgpack = [x for x in store_msgpack.splitlines() if x.strip()]
+profile_msgpack = [x for x in profile_msgpack.splitlines() if x.strip()]
 store_present = bool(store_mods)
-profile_present = bool(profile_mods) or bool(profile_brotli)
+profile_present = bool(profile_mods) or bool(profile_msgpack)
 reproduced = (
     info.get("prefix") != prefix
     and isinstance(info.get("prefix"), str)
     and info["prefix"].startswith(prefix + "/nix/store/")
     and store_present
-    and bool(store_brotli)
-    and bool(profile_brotli)
-    and int(brotli_rc) != 0
-    and "No module named" in (yt_out + pym_out + brotli_out)
+    and bool(store_msgpack)
+    and bool(profile_msgpack)
+    and int(msgpack_rc) != 0
+    and "No module named" in (yt_out + pym_out + msgpack_out)
 )
 doc = {
     "schema": 1,
     "test": "python-yt-dlp-profile-module-resolution-baseline",
     "reproduced": reproduced,
     "install_rc": int(inst_rc),
-    "brotli_install_rc": int(brotli_inst_rc),
+    "msgpack_install_rc": int(msgpack_inst_rc),
     "python_bin": pybin,
     "python_real": pyreal,
     "python_info": info,
@@ -98,12 +99,12 @@ doc = {
     "yt_dlp_cli_output": yt_out,
     "python_import_rc": int(pym_rc),
     "python_import_output": pym_out,
-    "brotli_import_rc": int(brotli_rc),
-    "brotli_import_output": brotli_out,
+    "msgpack_import_rc": int(msgpack_rc),
+    "msgpack_import_output": msgpack_out,
     "store_module_paths": store_mods,
     "profile_module_paths": profile_mods,
-    "store_brotli_paths": store_brotli,
-    "profile_brotli_paths": profile_brotli,
+    "store_msgpack_paths": store_msgpack,
+    "profile_msgpack_paths": profile_msgpack,
     "module_exists_in_package_output": store_present,
     "module_exists_in_active_profile": profile_present,
     "pkg_files_head": files_out.splitlines()[:40],
@@ -119,8 +120,8 @@ print(json.dumps({
     "store_module_present": store_present,
     "profile_module_present": profile_present,
     "yt_dlp_install_rc": int(inst_rc),
-    "brotli_install_rc": int(brotli_inst_rc),
-    "brotli_import_rc": int(brotli_rc),
+    "msgpack_install_rc": int(msgpack_inst_rc),
+    "msgpack_import_rc": int(msgpack_rc),
     "python_import_rc": int(pym_rc),
 }, indent=2, sort_keys=True))
 sys.exit(0 if reproduced else 1)

@@ -45,6 +45,8 @@ jobs:
   host:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    env:
+      PREFIX: /data/data/com.termux/files/usr
     strategy:
       fail-fast: false
       matrix:
