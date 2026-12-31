@@ -336,5 +336,61 @@ class CandidateProvenanceTests(unittest.TestCase):
                 created=self.info["created"])
 
 
+    def test_rechaza_json_malformado_o_duplicado_con_error_controlado(self):
+        # syntax de candidate-info
+        bad = self.tmp / "bad-info.json"
+        bad.write_text("{truncado", encoding="utf-8")
+        proc = self.verify(info_path=bad)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertNotIn("Traceback", proc.stderr)
+        self.assertIn("candidate-provenance:", proc.stderr)
+
+        # top-level inesperado
+        bad_list = self.tmp / "bad-list.json"
+        bad_list.write_text("[]", encoding="utf-8")
+        proc = self.verify(info_path=bad_list)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertNotIn("Traceback", proc.stderr)
+
+        # clave duplicada en candidate-info (firmada con la clave de test)
+        raw = self.info_path.read_text(encoding="utf-8")
+        dup = raw.replace(
+            '"schema": 1,', '"schema": 1, "schema": 1,', 1)
+        dup_path = self.tmp / "dup-info.json"
+        dup_path.write_text(dup, encoding="utf-8")
+        run(["bash", str(SIGN), str(self.key), str(dup_path)])
+        proc = self.verify(info_path=dup_path)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertNotIn("Traceback", proc.stderr)
+        self.assertIn("clave duplicada", proc.stderr)
+
+        # fixture snapshot.json malformado / ilegible
+        for label, action in (
+                ("syntax", lambda p: p.write_text("{truncado", encoding="utf-8")),
+                ("unreadable", lambda p: p.chmod(0))):
+            with self.subTest(label=label):
+                fixture = self.tmp / f"fixture-{label}"
+                shutil.copytree(self.fixture, fixture)
+                snap = fixture / "snapshot.json"
+                action(snap)
+                try:
+                    proc = subprocess.run(
+                        [sys.executable, str(PROVENANCE), "verify",
+                         "--candidate-info", str(self.info_path),
+                         "--sig", str(self.info_path) + ".sig",
+                         "--pubkey", str(self.pub),
+                         "--fixture-dir", str(fixture),
+                         "--flake-dir", str(self.work / "candidate-flake"),
+                         "--repo-root", str(ROOT),
+                         "--expected-source-commit", SOURCE_COMMIT],
+                        capture_output=True, text=True)
+                finally:
+                    if label == "unreadable":
+                        snap.chmod(0o644)
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertNotIn("Traceback", proc.stderr)
+                self.assertIn("candidate-provenance:", proc.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

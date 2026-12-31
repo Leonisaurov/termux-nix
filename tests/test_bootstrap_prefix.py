@@ -576,6 +576,94 @@ class SignedManifestTests(BootstrapBase):
         self.assertEqual(r.stdout.strip(), str(d / "f"))
 
 
+    def test_frescura_metadatos_instalados_corruptos_no_autorizan_mutacion(self):
+        cand = self.base / "cand-ok.json"
+        cand.write_text(json.dumps({
+            "schema_version": 1, "sha256": "b" * 64,
+            "created_at": "2026-02-01T00:00:00Z",
+            "release_version": "v2.0.0"}), encoding="utf-8")
+        inst = self.base / "inst.json"
+        for label, body in (
+                ("truncado", "{truncado"),
+                ("top-level-lista", "[]"),
+                ("duplicado",
+                 '{"sha256": "a", "sha256": "b"}'),
+                ("nan", '{"sha256": NaN}')):
+            with self.subTest(label=label):
+                inst.write_text(body, encoding="utf-8")
+                r = self.run_lib(f"freshness_classify '{cand}' '{inst}'\n")
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(r.stdout.strip(), "corrupt", r.stderr)
+                self.assertIn("JSON inválido", r.stderr)
+                self.assertNotIn("initial", r.stdout)
+
+        if os.geteuid() != 0:
+            inst.write_text('{"sha256": "a"}', encoding="utf-8")
+            inst.chmod(0)
+            try:
+                r = self.run_lib(f"freshness_classify '{cand}' '{inst}'\n")
+            finally:
+                inst.chmod(0o644)
+            self.assertEqual(r.stdout.strip(), "corrupt", r.stderr)
+            self.assertIn("no se pudo leer", r.stderr)
+
+        installed_dir = self.prefix / "nix/var/lib/termux-nix"
+        installed_dir.mkdir(parents=True)
+        (installed_dir / "bootstrap-artifact.json").write_text(
+            "{corrupto", encoding="utf-8")
+        r = self.run_lib(f"enforce_freshness '{cand}' test\n")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("política de frescura", r.stderr)
+        self.assertIn("ilegibles", r.stderr)
+        # --allow-downgrade tampoco autoriza metadatos persistidos corruptos.
+        r2 = self.run_lib(
+            f"ALLOW_DOWNGRADE=1\nenforce_freshness '{cand}' test\n")
+        self.assertNotEqual(r2.returncode, 0)
+        self.assertIn("ilegibles", r2.stderr)
+
+
+    def test_check_links_y_prepare_propagan_fallo_de_find(self):
+        tree = self.base / "tree"
+        tree.mkdir()
+        (tree / "a").write_text("x", encoding="utf-8")
+        fakebin = self.base / "fakebin"
+        fakebin.mkdir()
+        fake_find = fakebin / "find"
+        fake_find.write_text(
+            "#!/bin/sh\n"
+            "echo 'find: permission denied' >&2\n"
+            "exit 1\n")
+        fake_find.chmod(0o755)
+        r = self.run_lib(
+            f"PATH='{fakebin}':\"$PATH\"\ncheck_links '{tree}'\n")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("fallo de inspección", r.stderr)
+        # Un fallo de find en la inspección de tipos especiales/permisos
+        # tampoco puede convertirse en «árbol limpio».
+        real_find = shutil.which("find")
+        fake_find.write_text(
+            "#!/bin/sh\n"
+            "for a in \"$@\"; do\n"
+            "  case \"$a\" in -perm|'!') "
+            "echo 'find: permission denied' >&2; exit 1 ;; esac\n"
+            "done\n"
+            f"exec '{real_find}' \"$@\"\n")
+        fake_find.chmod(0o755)
+        old_path = self.env.get("PATH")
+        self.env["PATH"] = f"{fakebin}:{os.environ.get('PATH', '')}"
+        try:
+            r2 = self.prepare_signed(check=False)
+        finally:
+            if old_path is None:
+                self.env.pop("PATH", None)
+            else:
+                self.env["PATH"] = old_path
+        self.assertNotEqual(r2.returncode, 0)
+        self.assertNotIn("Traceback", r2.stderr)
+        self.assertIn("fallo de inspección", r2.stderr)
+        self.assertFalse(self.dest.exists())
+
+
 class PrepareTests(BootstrapBase):
     def test_prepare_extracts_and_validates(self):
         src = self.base / "src"

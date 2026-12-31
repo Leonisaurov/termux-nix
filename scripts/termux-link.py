@@ -27,6 +27,10 @@ TERMUX_PREFIX = "/data/data/com.termux/files/usr"
 CONTROL_CONFFILES = Path("nix-support") / "control" / "conffiles"
 
 
+class LinkError(Exception):
+    """Journal inválido o fallo de inspección/escritura de la activación."""
+
+
 def sha256(path: Path) -> str:
     h = hashlib.sha256()
     with path.open("rb") as fh:
@@ -36,7 +40,11 @@ def sha256(path: Path) -> str:
 
 
 def iter_entries(package: Path):
-    for dirpath, dirnames, filenames in os.walk(package):
+    def walk_error(exc):
+        raise LinkError(f"no se pudo recorrer el paquete {package}: {exc}")
+
+    for dirpath, dirnames, filenames in os.walk(
+            package, onerror=walk_error):
         # No seguir symlinks de directorio.
         dirnames[:] = [d for d in dirnames if not os.path.islink(os.path.join(dirpath, d))]
         for name in filenames:
@@ -45,10 +53,14 @@ def iter_entries(package: Path):
 
 def read_conffiles(package: Path, termux_prefix: str) -> set[Path]:
     path = package / CONTROL_CONFFILES
-    if not path.is_file():
+    if not os.path.lexists(path):
         return set()
+    try:
+        text = path.read_text(errors="replace")
+    except OSError as exc:
+        raise LinkError(f"no se pudo leer {path}: {exc}") from exc
     result = set()
-    for line in path.read_text(errors="replace").splitlines():
+    for line in text.splitlines():
         line = line.strip()
         if not line:
             continue
@@ -94,68 +106,133 @@ def handle_conffile(source: Path, target: Path, old_source: Path | None,
 def link(prefix: Path, package: Path, journal: Path,
          termux_prefix: str = TERMUX_PREFIX,
          upgrade_from: Path | None = None) -> int:
-    package = package.resolve()
-    if not package.is_dir():
-        print(f"termux-link: {package} no es un directorio", file=sys.stderr)
+    try:
+        package = package.resolve()
+        if not package.is_dir():
+            print(f"termux-link: {package} no es un directorio", file=sys.stderr)
+            return 1
+        conffiles = read_conffiles(package, termux_prefix)
+        backup_dir = journal.parent / (journal.name + ".backup")
+        records = []
+        journal.parent.mkdir(parents=True, exist_ok=True)
+        with journal.open("w") as jf:
+            for source in sorted(iter_entries(package)):
+                rel = source.relative_to(package)
+                if rel.parts[:2] == ("nix-support", "control"):
+                    continue
+                target = prefix / rel
+                if rel in conffiles:
+                    old_source = upgrade_from / rel if upgrade_from else None
+                    record = handle_conffile(source, target, old_source, backup_dir)
+                    if record is not None:
+                        records.append(record)
+                        jf.write(json.dumps(record) + "\n")
+                    continue
+                if target.is_symlink() and Path(os.readlink(target)) == source:
+                    continue
+                if target.exists() or target.is_symlink():
+                    print(f"termux-link: colisión en {target}", file=sys.stderr)
+                    return 1
+                target.parent.mkdir(parents=True, exist_ok=True)
+                os.symlink(source, target)
+                record = {"kind": "symlink", "path": str(target),
+                          "source": str(source)}
+                records.append(record)
+                jf.write(json.dumps(record) + "\n")
+        print(f"termux-link: {len(records)} entradas creadas, journal {journal}")
+        return 0
+    except (OSError, LinkError) as exc:
+        print(f"termux-link: error durante link: {exc}", file=sys.stderr)
         return 1
-    conffiles = read_conffiles(package, termux_prefix)
-    backup_dir = journal.parent / (journal.name + ".backup")
+
+
+def _read_journal(journal: Path) -> list[dict]:
+    if not journal.is_file():
+        if journal.is_symlink() or journal.exists():
+            raise LinkError(f"journal no es un fichero legible: {journal}")
+        raise LinkError(f"no existe el journal: {journal}")
+    try:
+        text = journal.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise LinkError(f"no se pudo leer el journal {journal}: {exc}") from exc
     records = []
-    journal.parent.mkdir(parents=True, exist_ok=True)
-    with journal.open("w") as jf:
-        for source in sorted(iter_entries(package)):
-            rel = source.relative_to(package)
-            if rel.parts[:2] == ("nix-support", "control"):
-                continue
-            target = prefix / rel
-            if rel in conffiles:
-                old_source = upgrade_from / rel if upgrade_from else None
-                record = handle_conffile(source, target, old_source, backup_dir)
-                if record is not None:
-                    records.append(record)
-                    jf.write(json.dumps(record) + "\n")
-                continue
-            if target.is_symlink() and Path(os.readlink(target)) == source:
-                continue
-            if target.exists() or target.is_symlink():
-                print(f"termux-link: colisión en {target}", file=sys.stderr)
-                return 1
-            target.parent.mkdir(parents=True, exist_ok=True)
-            os.symlink(source, target)
-            record = {"kind": "symlink", "path": str(target), "source": str(source)}
-            records.append(record)
-            jf.write(json.dumps(record) + "\n")
-    print(f"termux-link: {len(records)} entradas creadas, journal {journal}")
-    return 0
+    for lineno, line in enumerate(text.splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            record = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise LinkError(
+                f"journal {journal}:{lineno} con JSON inválido: {exc}") from exc
+        if not isinstance(record, dict):
+            raise LinkError(
+                f"journal {journal}:{lineno} no es un objeto JSON")
+        target = record.get("path")
+        if not isinstance(target, str) or not target:
+            raise LinkError(
+                f"journal {journal}:{lineno} sin 'path' válido")
+        kind = record.get("kind")
+        if kind not in ("symlink", "conffile", "dpkg-new",
+                         "conffile-replaced"):
+            raise LinkError(
+                f"journal {journal}:{lineno} con kind inválido: {kind!r}")
+        if kind in ("conffile", "dpkg-new", "conffile-replaced"):
+            if not isinstance(record.get("sha256"), str):
+                raise LinkError(
+                    f"journal {journal}:{lineno} sin sha256")
+        if kind in ("symlink", "conffile-replaced") \
+                and not isinstance(record.get("source"), str) \
+                and kind == "symlink":
+            raise LinkError(
+                f"journal {journal}:{lineno} sin source")
+        if kind == "conffile-replaced" \
+                and not isinstance(record.get("backup"), str):
+            raise LinkError(
+                f"journal {journal}:{lineno} sin backup")
+        records.append(record)
+    return records
 
 
 def rollback(journal: Path) -> int:
+    try:
+        records = _read_journal(journal)
+    except LinkError as exc:
+        print(f"termux-link: {exc}", file=sys.stderr)
+        return 1
     removed = 0
     preserved = 0
-    for line in journal.read_text().splitlines():
-        if not line.strip():
-            continue
-        record = json.loads(line)
-        target = Path(record["path"])
-        kind = record.get("kind")
-        if kind in ("conffile", "dpkg-new"):
-            if target.is_file() and sha256(target) == record.get("sha256"):
+    try:
+        for record in reversed(records):
+            target = Path(record["path"])
+            kind = record.get("kind")
+            if kind in ("conffile", "dpkg-new"):
+                if target.is_file() and sha256(target) == record.get("sha256"):
+                    target.unlink()
+                    removed += 1
+                else:
+                    print(f"termux-link: conffile modificado, se conserva: {target}")
+                    preserved += 1
+            elif kind == "conffile-replaced":
+                if target.is_file() and sha256(target) == record.get("sha256"):
+                    shutil.copy2(record["backup"], target)
+                    removed += 1
+                else:
+                    print(f"termux-link: conffile modificado, se conserva: {target}")
+                    preserved += 1
+            elif target.is_symlink() \
+                    and Path(os.readlink(target)) == Path(record["source"]):
                 target.unlink()
                 removed += 1
-            else:
-                print(f"termux-link: conffile modificado, se conserva: {target}")
-                preserved += 1
-        elif kind == "conffile-replaced":
-            if target.is_file() and sha256(target) == record.get("sha256"):
-                shutil.copy2(record["backup"], target)
-                removed += 1
-            else:
-                print(f"termux-link: conffile modificado, se conserva: {target}")
-                preserved += 1
-        elif target.is_symlink() and Path(os.readlink(target)) == Path(record["source"]):
-            target.unlink()
-            removed += 1
-    journal.unlink(missing_ok=True)
+    except OSError as exc:
+        print(f"termux-link: error durante rollback; se conserva el journal "
+              f"{journal}: {exc}", file=sys.stderr)
+        return 1
+    try:
+        journal.unlink(missing_ok=True)
+    except OSError as exc:
+        print(f"termux-link: no se pudo retirar el journal {journal}: {exc}",
+              file=sys.stderr)
+        return 1
     print(f"termux-link: {removed} entradas revertidas, {preserved} conffiles conservados")
     return 0
 
@@ -173,11 +250,15 @@ def main() -> int:
     p_roll.add_argument("--journal", required=True, type=Path)
     args = ap.parse_args()
 
-    if args.cmd == "link":
-        journal = args.journal or (args.prefix / ".termux-link-journal")
-        return link(args.prefix, args.package, journal, args.termux_prefix,
-                    args.upgrade_from)
-    return rollback(args.journal)
+    try:
+        if args.cmd == "link":
+            journal = args.journal or (args.prefix / ".termux-link-journal")
+            return link(args.prefix, args.package, journal,
+                        args.termux_prefix, args.upgrade_from)
+        return rollback(args.journal)
+    except (OSError, LinkError) as exc:
+        print(f"termux-link: {exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

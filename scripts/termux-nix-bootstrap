@@ -630,12 +630,37 @@ from datetime import datetime, timezone
 
 cand_path, inst_path = sys.argv[1:3]
 
+def no_dups(pairs):
+    doc = {}
+    for key, value in pairs:
+        if key in doc:
+            raise ValueError(f"clave duplicada: {key}")
+        doc[key] = value
+    return doc
+
+def no_const(value):
+    raise ValueError(f"constante JSON no permitida: {value}")
+
 def load(path):
     try:
         with open(path, "rb") as fh:
-            return json.load(fh)
-    except Exception:
-        return None
+            raw = fh.read()
+    except FileNotFoundError:
+        return "missing", None
+    except OSError as exc:
+        sys.stderr.write(f"no se pudo leer {path}: {exc}\n")
+        return "error", None
+    try:
+        doc = json.loads(raw.decode("utf-8"), object_pairs_hook=no_dups,
+                         parse_constant=no_const)
+    except Exception as exc:
+        sys.stderr.write(f"JSON inválido en {path}: {exc}\n")
+        return "error", None
+    if not isinstance(doc, dict):
+        sys.stderr.write(
+            f"JSON inválido en {path}: la raíz debe ser un objeto\n")
+        return "error", None
+    return "ok", doc
 
 def verkey(value):
     if not isinstance(value, str):
@@ -677,12 +702,17 @@ def dt(value):
     except Exception:
         return None
 
-inst = load(inst_path) if inst_path else None
-if inst is None:
+inst_state, inst = load(inst_path) if inst_path else ("missing", None)
+if inst_state == "missing":
     print("initial")
     sys.exit(0)
-cand = load(cand_path)
-if cand is None:
+if inst_state != "ok":
+    # Metadatos persistidos ilegibles/corruptos: no se tratan como
+    # instalación inicial (no autorizan un downgrade silencioso).
+    print("corrupt")
+    sys.exit(0)
+cand_state, cand = load(cand_path)
+if cand_state != "ok":
     print("unknown")
     sys.exit(0)
 if cand.get("sha256") == inst.get("sha256"):
@@ -743,6 +773,8 @@ enforce_freshness() { # candidate_manifest contexto
             note "frescura ($context): actualización verificada" ;;
         same_version)
             note "frescura ($context): misma versión/fecha, reemplazo permitido" ;;
+        corrupt)
+            die "política de frescura ($context): los metadatos de la instalación activa son ilegibles o JSON inválido; no se puede autorizar la operación" ;;
         downgrade|unverified|unknown)
             if [ "$ALLOW_DOWNGRADE" -ne 1 ]; then
                 case "$cls" in
@@ -888,21 +920,52 @@ check_links() { # dir [extra_root...]
             min_args+=(-o -lname "$pat/*")
         fi
     done
-    local links=''
-    if [ ${#min_args[@]} -gt 0 ] \
-            && links=$(find "$dir" -type l \( "${min_args[@]}" \) -print 2>/dev/null); then
-        while IFS= read -r link; do
-            [ -n "$link" ] || continue
-            if ! target=$(readlink -- "$link" 2>/dev/null); then
-                printf 'enlace ilegible: %s\n' "$link" >&2
+    local links='' errfile listfile tmpbase=${TMPDIR:-}
+    if [ -z "$tmpbase" ] || [ ! -d "$tmpbase" ]; then
+        if [ -n "${tmp:-}" ] && [ -d "${tmp:-}" ]; then
+            tmpbase=$tmp
+        elif [ -d "$PREFIX/tmp" ]; then
+            tmpbase=$PREFIX/tmp
+        else
+            tmpbase=/tmp
+        fi
+    fi
+    errfile=$(mktemp "$tmpbase/termux-check-links.XXXXXX") \
+        || die "no se pudo crear temporal para validar enlaces"
+    listfile=$(mktemp "$tmpbase/termux-check-list.XXXXXX") \
+        || { rm -f "$errfile"; die "no se pudo crear temporal para validar enlaces"; }
+    local use_fallback=0
+    if [ ${#min_args[@]} -gt 0 ]; then
+        if links=$(find "$dir" -type l \( "${min_args[@]}" \) -print 2>"$errfile"); then
+            while IFS= read -r link; do
+                [ -n "$link" ] || continue
+                if ! target=$(readlink -- "$link" 2>/dev/null); then
+                    printf 'enlace ilegible: %s\n' "$link" >&2
+                    bad=1
+                    continue
+                fi
+                printf 'enlace al prefijo temporal: %s -> %s\n' "$link" "$target" >&2
                 bad=1
-                continue
-            fi
-            printf 'enlace al prefijo temporal: %s -> %s\n' "$link" "$target" >&2
-            bad=1
-        done <<< "$links"
+            done <<< "$links"
+        elif grep -Eqi 'invalid predicate|unknown predicate|unrecognized|not supported|invalid expression|unknown primary|illegal option' "$errfile"; then
+            # Fallback portable solo si find no implementa -lname.
+            use_fallback=1
+        else
+            printf 'no se pudo inspeccionar %s (find): %s\n' "$dir" \
+                "$(head -c 300 "$errfile" 2>/dev/null || true)" >&2
+            rm -f "$errfile" "$listfile"
+            die "fallo de inspección del árbol extraído ($dir)"
+        fi
     else
-        # Fallback portable si find no implementa -lname o falla.
+        use_fallback=1
+    fi
+    if [ "$use_fallback" -eq 1 ]; then
+        if ! find "$dir" -type l -print > "$listfile" 2>"$errfile"; then
+            printf 'no se pudo inspeccionar %s (find): %s\n' "$dir" \
+                "$(head -c 300 "$errfile" 2>/dev/null || true)" >&2
+            rm -f "$errfile" "$listfile"
+            die "fallo de inspección del árbol extraído ($dir)"
+        fi
         while IFS= read -r link; do
             [ -n "$link" ] || continue
             if ! target=$(readlink -- "$link" 2>/dev/null); then
@@ -919,8 +982,9 @@ check_links() { # dir [extra_root...]
                         ;;
                 esac
             done
-        done < <(find "$dir" -type l 2>/dev/null)
+        done < "$listfile"
     fi
+    rm -f "$errfile" "$listfile"
     [ "$bad" -eq 0 ] || die "hay enlaces al prefijo temporal ($dir); el bootstrap no es válido para el swap"
 }
 
@@ -1068,7 +1132,8 @@ PY
 
     if [ "$signed" -eq 1 ] && [ "$keymode" = production ]; then
         enforce_freshness "$VM_FILE" prepare
-        freshness=$(freshness_classify "$VM_FILE" "$PREFIX/nix/var/lib/termux-nix/bootstrap-artifact.json" 2>/dev/null || printf 'initial')
+        freshness=$(freshness_classify "$VM_FILE" "$PREFIX/nix/var/lib/termux-nix/bootstrap-artifact.json") \
+            || die "no se pudo evaluar la frescura del bootstrap"
     elif [ "$DEVELOPMENT_POLICY" -eq 1 ]; then
         freshness='development-unverified'
     fi
@@ -1108,12 +1173,25 @@ PY
     check_links "$root" "$DEST"
     # No aceptar nodos de dispositivo, fifos ni sockets; retirar setuid/setgid
     # del árbol extraído (nunca se toca el store activo). Una sola pasada para
-    # listar tipos especiales/permisos (PERF-006).
-    special=$(find "$root" \( ! -type f ! -type d ! -type l \) -print -quit 2>/dev/null || true)
+    # listar tipos especiales/permisos (PERF-006). Un fallo de find no puede
+    # convertirse en «sin nodos especiales/sin setuid» (TN-004).
+    local special_file=$tmp/special.list special='' walk_err=$tmp/find.err
+    if ! find "$root" \( ! -type f ! -type d ! -type l \) -print -quit \
+            > "$special_file" 2>"$walk_err"; then
+        printf 'no se pudo inspeccionar %s: %s\n' "$root" \
+            "$(head -c 300 "$walk_err" 2>/dev/null || true)" >&2
+        die "fallo de inspección de tipos de archivo del bootstrap"
+    fi
+    IFS= read -r special < "$special_file" || special=''
     [ -z "$special" ] \
         || die "el bootstrap contiene un tipo de archivo especial no permitido: $special"
     local suid_list=$tmp/suid.list
-    find "$root" -type f \( -perm -4000 -o -perm -2000 \) -print0 > "$suid_list" 2>/dev/null || true
+    if ! find "$root" -type f \( -perm -4000 -o -perm -2000 \) -print0 \
+            > "$suid_list" 2>"$walk_err"; then
+        printf 'no se pudo inspeccionar %s: %s\n' "$root" \
+            "$(head -c 300 "$walk_err" 2>/dev/null || true)" >&2
+        die "fallo de inspección de permisos setuid/setgid del bootstrap"
+    fi
     count=$(tr -cd '\0' < "$suid_list" | wc -c | tr -d ' ')
     if [ "${count:-0}" -gt 0 ]; then
         while IFS= read -r -d '' special; do

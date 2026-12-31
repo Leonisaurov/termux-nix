@@ -396,6 +396,30 @@ class SiteDataGeneratorTests(unittest.TestCase):
         self.assertIn("no coincide", proc.stderr)
 
 
+    def test_pin_corrupto_falla_controlado_sin_publicar(self):
+        for label, body in (
+                ("syntax", "{truncado"),
+                ("top-level", "[]"),
+                ("sin-pin", "{}"),
+                ("sin-tag", '{"pin": "sin-version"}'),
+                ("duplicate", '{"pin": "v1.0.0", "pin": "v2.0.0"}')):
+            with self.subTest(label=label):
+                root, manifests, cache, out = self.make_fixture()
+                (root / "pins" / "new.json").write_text(
+                    body, encoding="utf-8")
+                proc = subprocess.run(
+                    [sys.executable, str(ROOT / "scripts" / "site-data.py"),
+                     "--offline", "--repo-root", str(root),
+                     "--cache-dir", str(cache),
+                     "--release-manifests-dir", str(manifests),
+                     "--repo", "Example/termux-nix", "--out", str(out)],
+                    capture_output=True, text=True)
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertNotIn("Traceback", proc.stderr)
+                self.assertIn("site-data: error:", proc.stderr)
+                self.assertFalse(out.exists())
+
+
 class SitePublicationTests(unittest.TestCase):
     def test_build_pages_tree_genera_data_json_preservando_cache(self):
         script = BUILD_PAGES.read_text(encoding="utf-8")

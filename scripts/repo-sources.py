@@ -48,6 +48,30 @@ class SourceError(Exception):
     """Error de configuración, verificación o fuente."""
 
 
+def _strict_json_loads(text: str, label: str):
+    """JSON estricto: rechaza claves duplicadas y constantes NaN/Infinity."""
+    def no_dups(pairs):
+        doc = {}
+        for key, value in pairs:
+            if key in doc:
+                raise SourceError(
+                    f"JSON inválido en {label}: clave duplicada: {key}")
+            doc[key] = value
+        return doc
+
+    def no_const(value):
+        raise SourceError(
+            f"JSON inválido en {label}: constante no permitida: {value}")
+
+    try:
+        return json.loads(text, object_pairs_hook=no_dups,
+                          parse_constant=no_const)
+    except SourceError:
+        raise
+    except (json.JSONDecodeError, ValueError) as exc:
+        raise SourceError(f"JSON inválido en {label}: {exc}") from exc
+
+
 def _sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -65,11 +89,13 @@ def load_config(path: Path | str | None = None,
     """Carga y valida ``sources/repos.json``. Devuelve el documento."""
     cfg_path = Path(path) if path else DEFAULT_CONFIG
     try:
-        doc = json.loads(cfg_path.read_text(encoding="utf-8"))
+        text = cfg_path.read_text(encoding="utf-8")
     except OSError as exc:
         raise SourceError(f"no se pudo leer {cfg_path}: {exc}") from exc
-    except json.JSONDecodeError as exc:
-        raise SourceError(f"JSON inválido en {cfg_path}: {exc}") from exc
+    except UnicodeDecodeError as exc:
+        raise SourceError(
+            f"configuración no es UTF-8 válido ({cfg_path}): {exc}") from exc
+    doc = _strict_json_loads(text, str(cfg_path))
     validate_config(doc, config_path=cfg_path, check_keys=check_keys)
     return doc
 
@@ -78,11 +104,20 @@ def validate_config(doc: dict, config_path: Path | None = None,
                     check_keys: bool = False) -> None:
     if not isinstance(doc, dict):
         raise SourceError("la configuración debe ser un objeto JSON")
-    if doc.get("schema") != 1:
+    if type(doc.get("schema")) is not int or doc.get("schema") != 1:
         raise SourceError(f"schema no soportado: {doc.get('schema')!r}")
     sources = doc.get("sources")
     if not isinstance(sources, dict) or not sources:
         raise SourceError("'sources' debe ser un objeto no vacío")
+    meta_pkgs = doc.get("repo_metapackages")
+    if meta_pkgs is not None and not isinstance(meta_pkgs, dict):
+        raise SourceError("repo_metapackages debe ser un objeto")
+    sys_virtual = doc.get("system_virtual_dependencies")
+    if sys_virtual is not None and (
+            not isinstance(sys_virtual, list)
+            or any(not isinstance(x, str) or not x for x in sys_virtual)):
+        raise SourceError(
+            "system_virtual_dependencies debe ser una lista de textos")
     base = (config_path or DEFAULT_CONFIG).resolve().parent.parent
     seen_aliases: dict[str, str] = {}
     for sid, src in sources.items():
@@ -160,6 +195,8 @@ def validate_config(doc: dict, config_path: Path | None = None,
                 raise SourceError(
                     f"{sid}: allowed_dependencies referencia fuente inexistente {dep!r}")
     for meta, sid in (doc.get("repo_metapackages") or {}).items():
+        if not isinstance(meta, str) or not isinstance(sid, str):
+            raise SourceError("repo_metapackages debe mapear textos a ids")
         if sid not in sources:
             raise SourceError(
                 f"repo_metapackages[{meta!r}] referencia fuente inexistente {sid!r}")
@@ -778,7 +815,14 @@ def cmd_fetch_all(args: argparse.Namespace) -> int:
 
 
 def cmd_snapshot_id(args: argparse.Namespace) -> int:
-    meta = json.loads(Path(args.meta).read_text(encoding="utf-8"))
+    meta_path = Path(args.meta)
+    try:
+        text = meta_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise SourceError(f"no se pudo leer {meta_path}: {exc}") from exc
+    meta = _strict_json_loads(text, str(meta_path))
+    if not isinstance(meta, dict):
+        raise SourceError(f"{meta_path}: meta.json debe ser un objeto JSON")
     print(snapshot_id(meta))
     return 0
 
@@ -787,7 +831,15 @@ def cmd_inventory(args: argparse.Namespace) -> int:
     doc = load_config(args.config)
     metas = []
     for meta_path in sorted(Path(args.meta_dir).glob("*/*/meta.json")):
-        metas.append(json.loads(meta_path.read_text(encoding="utf-8")))
+        try:
+            text = meta_path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            raise SourceError(f"no se pudo leer {meta_path}: {exc}") from exc
+        meta = _strict_json_loads(text, str(meta_path))
+        if not isinstance(meta, dict):
+            raise SourceError(
+                f"{meta_path}: meta.json debe ser un objeto JSON")
+        metas.append(meta)
     inv = inventory_document(doc, metas)
     text = json.dumps(inv, indent=2, sort_keys=True) + "\n"
     if args.out:

@@ -977,18 +977,21 @@ def iter_gen_files(dir_):
         cur = stack.pop()
         try:
             with os.scandir(cur) as it:
-                for e in it:
-                    try:
-                        if e.is_symlink():
-                            res.append(e.path)
-                        elif e.is_dir(follow_symlinks=False):
-                            stack.append(e.path)
-                        elif e.is_file(follow_symlinks=False):
-                            res.append(e.path)
-                    except OSError:
-                        continue
-        except OSError:
-            continue
+                entries = list(it)
+        except OSError as exc:
+            raise RuntimeError(
+                'no se pudo recorrer %s: %s' % (cur, exc))
+        for e in entries:
+            try:
+                if e.is_symlink():
+                    res.append(e.path)
+                elif e.is_dir(follow_symlinks=False):
+                    stack.append(e.path)
+                elif e.is_file(follow_symlinks=False):
+                    res.append(e.path)
+            except OSError as exc:
+                raise RuntimeError(
+                    'no se pudo inspeccionar %s: %s' % (e.path, exc))
     res.sort(key=os.fsencode)
     return res
 
@@ -1764,12 +1767,19 @@ def _b64e(data):
 
 
 def _iter_find(prefix):
-    proc = subprocess.Popen(FIND_ARGS, cwd=prefix,
-                            stdout=subprocess.PIPE,
-                            stderr=subprocess.DEVNULL)
-    out = proc.stdout.read()
-    proc.stdout.close()
-    proc.wait()
+    try:
+        proc = subprocess.Popen(FIND_ARGS, cwd=prefix,
+                                stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE)
+    except OSError as exc:
+        raise RuntimeError(
+            'no se pudo ejecutar find en %s: %s' % (prefix, exc))
+    out, err = proc.communicate()
+    if proc.returncode != 0:
+        detail = err.decode('utf-8', 'replace').strip()[-300:]
+        raise RuntimeError(
+            'find falló al recorrer %s (rc=%d): %s'
+            % (prefix, proc.returncode, detail))
     parts = out.split(b'\0')
     if parts and parts[-1] == b'':
         parts.pop()
@@ -1822,8 +1832,10 @@ def _load_manifest_map(path):
     try:
         with open(path, 'rb') as f:
             data = f.read()
-    except OSError:
-        return res
+    except OSError as exc:
+        raise RuntimeError(
+            'no se pudo leer el manifiesto de mantenimiento %s: %s'
+            % (path, exc))
     for line in data.split(b'\n'):
         if not line:
             continue
@@ -3040,7 +3052,13 @@ def main():
         raise SystemExit('modo desconocido: %s' % mode)
 
 
-main()
+try:
+    main()
+except SystemExit:
+    raise
+except (OSError, ValueError, RuntimeError) as exc:
+    sys.stderr.write('termux-nix-activate: error: %s\n' % exc)
+    raise SystemExit(1)
 PYHELPER
         PY_HELPER=$TOOL_DIR/_nix_activate.py
         if [ -n "${TERMUX_NIX_ACTIVATE_PYTHON_LOG:-}" ]; then
@@ -3228,8 +3246,10 @@ class State(object):
         try:
             with open(REG, encoding="utf-8", errors="surrogateescape") as fh:
                 reg_lines = fh.read().splitlines()
-        except OSError:
+        except FileNotFoundError:
             reg_lines = []
+        except OSError as exc:
+            die("no se pudo leer %s: %s" % (REG, exc))
         for line in reg_lines:
             f = line.split("\t")
             if not f or not f[0]:
@@ -3243,8 +3263,10 @@ class State(object):
         try:
             with open(CUR, encoding="utf-8", errors="surrogateescape") as fh:
                 cur_lines = fh.read().splitlines()
-        except OSError:
+        except FileNotFoundError:
             cur_lines = []
+        except OSError as exc:
+            die("no se pudo leer %s: %s" % (CUR, exc))
         for line in cur_lines:
             f = line.split("\t")
             if not f or not f[0]:
@@ -4861,7 +4883,8 @@ activate() {
     timing_start # maint_pre
     timing_start # plan
     find "$GENERATION" \( -type f -o -type l \) -print0 | sort -z \
-        > "$listfile" || true
+        > "$listfile" \
+        || die "no se pudo recorrer la generación $GENERATION"
     generation_targets "$GENERATION" "$listfile" | cut -f1 | sort -u > "$ctx.new"
     conffile_file=$TOOL_DIR/conffiles.activate
     if [ -n "$PY_HELPER" ]; then
@@ -5398,10 +5421,11 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
 
         # Una sola pasada sobre B: la lista NUL ya calculada sirve para b_files y
         # para generation_targets (que si no repetiría find+sort sobre la misma
-        # generación). Con pipefail, un find parcial no debe abortar el motor:
-        # el comportamiento previo (process substitution) tampoco lo hacía.
+        # generación). Un find parcial no se acepta como lista completa
+        # (TN-004): el fallo de inspección aborta antes de mutar.
         find "$GENERATION" \( -type f -o -type l \) -print0 | sort -z \
-            > "$ctx.files" || true
+            > "$ctx.files" \
+            || die "no se pudo recorrer la generación $GENERATION"
         mapfile -d '' files < "$ctx.files"
         for source in "${files[@]}"; do
             rel=${source#"$GENERATION"/}
@@ -5721,7 +5745,9 @@ maint_b64e() { printf '%s' "$1" | base64 | tr -d '\n'; }
 maint_manifest() { # outfile
     local out=$1
     if [ -n "$PY_HELPER" ]; then
-        "$PYTHON3" -I -B "$PY_HELPER" manifest "$PREFIX" "$out" && return 0
+        "$PYTHON3" -I -B "$PY_HELPER" manifest "$PREFIX" "$out" \
+            || die "no se pudo generar el manifiesto del prefijo (fallo de inspección del filesystem)"
+        return 0
     fi
     maint_manifest_bash "$out"
 }
@@ -5845,6 +5871,7 @@ maint_snapshot() { # etiqueta [con-altsnap=1]
             fi
             return 0
         fi
+        die "no se pudo crear el snapshot de mantenimiento del prefijo (fallo de inspección del filesystem)"
     fi
     maint_snapshot_bash "$1" "${2:-1}"
 }
@@ -5904,6 +5931,7 @@ maint_diff_records() {
             return 0
         fi
         rm -f "$post"
+        die "no se pudo calcular el diff del mantenimiento (fallo de inspección del filesystem)"
     fi
     maint_diff_records_bash
 }

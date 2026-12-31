@@ -81,9 +81,9 @@ def _load_repo_sources():
 def load_json(path: Path, what: str) -> dict:
     try:
         doc = json.loads(Path(path).read_text(encoding="utf-8"))
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         raise SyncError(f"no se pudo leer {what} {path}: {exc}") from exc
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, ValueError) as exc:
         raise SyncError(f"JSON inválido en {what} {path}: {exc}") from exc
     if not isinstance(doc, dict):
         raise SyncError(f"{what} no es un objeto JSON: {path}")
@@ -872,6 +872,17 @@ def main(argv: list[str] | None = None) -> int:
     except SyncError as exc:
         print(f"repo-sync: {exc}", file=sys.stderr)
         return 1
+    except OSError as exc:
+        print(f"repo-sync: error de sistema de archivos: {exc}",
+              file=sys.stderr)
+        return 1
+    except Exception as exc:
+        # repo-sources.py se carga dinámicamente; sus errores de configuración
+        # (SourceError) son entradas controladas, no tracebacks.
+        if type(exc).__name__ == "SourceError":
+            print(f"repo-sync: {exc}", file=sys.stderr)
+            return 1
+        raise
 
 
 if __name__ == "__main__":

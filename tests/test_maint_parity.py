@@ -399,5 +399,35 @@ class MaintParityTests(unittest.TestCase):
         self.assertIn(str(from_journal), dirs_fallback)
 
 
+    def test_manifest_de_perfil_corrupto_falla_controlado_sin_usar_journal(self):
+        mod = load_helper()
+        active = self.make_pkg("activo", "1.0")
+        fallback = self.make_pkg("journalpkg", "2.0")
+        gen = self.store / "generacion-corrupta"
+        gen.mkdir()
+        profiles = self.prefix / "nix/var/nix/profiles"
+        profiles.mkdir(parents=True)
+        (profiles / "default").symlink_to(gen)
+        journal = self.state / "activation.tsv"
+        journal.write_text(
+            "kind\tpath\tsource\tsha256\tbackup\n"
+            f"symlink\t{self.prefix}/bin/tool\t{fallback}/bin/tool\t-\t-\n",
+            encoding="utf-8")
+        for label, body in (
+                ("syntax", "{truncado"),
+                ("top-level", "[]"),
+                ("elements", '{"elements": []}')):
+            with self.subTest(label=label):
+                (gen / "manifest.json").write_text(body, encoding="utf-8")
+                with mock.patch.dict(os.environ, self.env, clear=False):
+                    with self.assertRaises(mod.MaintError):
+                        mod.candidate_store_dirs()
+                r = self.run_helper("dpkg", "-L", "noexiste")
+                self.assertNotEqual(r.returncode, 0)
+                self.assertNotIn("Traceback", r.stderr)
+                self.assertIn("termux-nix maint error:", r.stderr)
+                self.assertIn("manifest.json", r.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

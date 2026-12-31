@@ -37,6 +37,38 @@ DEP = re.compile(
 )
 
 
+class ClosureError(Exception):
+    """Entrada ilegible, JSON inválido o fallo de inspección del filesystem."""
+
+
+def _strict_json_loads(text, label="JSON"):
+    def no_dups(pairs):
+        doc = {}
+        for key, value in pairs:
+            if key in doc:
+                raise ClosureError(f"{label}: clave duplicada: {key}")
+            doc[key] = value
+        return doc
+
+    def no_const(value):
+        raise ClosureError(f"{label}: constante JSON no permitida: {value}")
+
+    try:
+        return json.loads(text, object_pairs_hook=no_dups,
+                          parse_constant=no_const)
+    except ClosureError:
+        raise
+    except (json.JSONDecodeError, ValueError) as exc:
+        raise ClosureError(f"{label}: JSON inválido: {exc}") from exc
+
+
+def _read_text_checked(path, what):
+    try:
+        return Path(path).read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        raise ClosureError(f"no se pudo leer {what} ({path}): {exc}") from exc
+
+
 def read_meta(path):
     """Devuelve (pkg, version, url, sha256, arch) de termux-meta."""
     name = ""
@@ -45,11 +77,12 @@ def read_meta(path):
     sha = ""
     arch = ""
     f = Path(path) / "nix-support" / "termux-meta"
-    if f.is_file():
+    if os.path.lexists(f):
         try:
             lines = f.read_text(errors="replace").splitlines()
-        except OSError:
-            lines = []
+        except OSError as exc:
+            raise ClosureError(
+                f"no se pudo leer metadata de paquete {f}: {exc}") from exc
         for line in lines:
             if line.startswith("pkg="):
                 name = line[4:]
@@ -167,11 +200,12 @@ def field(path, name):
         return _field_cache[key]
     f = Path(path) / "nix-support" / "control" / name
     groups = []
-    if f.is_file():
+    if os.path.lexists(f):
         try:
             text = f.read_text(errors="replace")
-        except OSError:
-            text = ""
+        except OSError as exc:
+            raise ClosureError(
+                f"no se pudo leer campo de control {f}: {exc}") from exc
         for tok in text.split(","):
             alts = []
             for alt in tok.split("|"):
@@ -208,13 +242,14 @@ def termux_deps_refs(path):
     no reemplaza estas referencias ya embebidas.
     """
     f = Path(path) / "nix-support" / "termux-deps"
-    if not f.is_file():
+    if not os.path.lexists(f):
         return []
     out = []
     try:
         text = f.read_text(errors="replace")
-    except OSError:
-        return []
+    except OSError as exc:
+        raise ClosureError(
+            f"no se pudo leer {f}: {exc}") from exc
     for tok in text.split():
         if tok and tok not in out:
             out.append(tok)
@@ -249,8 +284,8 @@ def entry_of(path, name=None, ver=None):
 
 def load_catalog(path):
     catalog = {}
-    if path and Path(path).is_file():
-        for line in Path(path).read_text(errors="replace").splitlines():
+    if path and os.path.lexists(path):
+        for line in _read_text_checked(path, "catálogo").splitlines():
             parts = line.split("\t")
             if len(parts) >= 2:
                 catalog[parts[0]] = parts[1]
@@ -260,8 +295,8 @@ def load_catalog(path):
 def load_prev(path):
     prev_by_path = {}
     lines = []
-    if path and Path(path).is_file():
-        text = Path(path).read_text(errors="replace")
+    if path and os.path.lexists(path):
+        text = _read_text_checked(path, "snapshot previo")
     else:
         text = ""
     for line in text.splitlines():
@@ -279,7 +314,12 @@ def path_files(root):
     root = str(root)
     if not os.path.isdir(root):
         return out
-    for cur, dirs, files in os.walk(root, followlinks=False):
+
+    def walk_error(exc):
+        raise ClosureError(f"no se pudo recorrer {root}: {exc}")
+
+    for cur, dirs, files in os.walk(root, followlinks=False,
+                                     onerror=walk_error):
         rel_cur = os.path.relpath(cur, root)
         if rel_cur == ".":
             dirs[:] = [d for d in dirs if d != "nix-support"]
@@ -306,8 +346,8 @@ def verify(args):
     cand_paths = []
     seen = set()
     if args.candidates_file:
-        lines = Path(args.candidates_file).read_text(
-            errors="replace").splitlines()
+        lines = _read_text_checked(
+            args.candidates_file, "lista de candidatos").splitlines()
     else:
         lines = []
     for p in lines:
@@ -466,28 +506,69 @@ def verify(args):
 
 
 def snapshot_manifest(args):
-    """Escribe nombre<TAB>versión<TAB>path de un manifest.json de perfil."""
-    try:
-        data = json.loads(Path(args.manifest).read_text(errors="replace"))
-    except Exception:
-        data = {}
+    """Escribe nombre<TAB>versión<TAB>path de un manifest.json de perfil.
+
+    Fail-closed (TN-002): un manifiesto ilegible, JSON inválido o con
+    estructura inesperada NO se sustituye por un perfil vacío; se informa y
+    se devuelve error sin escribir la salida.
+    """
+    text = _read_text_checked(args.manifest, "manifest.json")
+    data = _strict_json_loads(text, "manifest.json")
+    if not isinstance(data, dict):
+        raise ClosureError("manifest.json: la raíz debe ser un objeto JSON")
+    version = data.get("version")
+    if type(version) is not int or version != 3:
+        raise ClosureError(
+            f"manifest.json: versión de manifiesto no soportada: {version!r}")
+    els = data.get("elements")
+    if not isinstance(els, dict):
+        raise ClosureError("manifest.json: falta 'elements' como objeto")
     out_lines = []
-    els = data.get("elements", {}) if isinstance(data, dict) else {}
-    for el in els.values():
-        if not isinstance(el, dict) or not el.get("active", True):
+    for name, el in els.items():
+        if not isinstance(name, str) or not name:
+            raise ClosureError("manifest.json: elemento con nombre inválido")
+        if not isinstance(el, dict):
+            raise ClosureError(
+                f"manifest.json: elemento inválido: {name}")
+        if not isinstance(el.get("active", True), bool):
+            raise ClosureError(
+                f"manifest.json: active inválido en {name}")
+        if not el.get("active", True):
             continue
-        for p in el.get("storePaths", []) or []:
-            if not p or not Path(p).is_dir():
-                continue
-            name, ver, _url, _sha, _arch = meta(p)
+        store_paths = el.get("storePaths")
+        if not isinstance(store_paths, list):
+            raise ClosureError(
+                f"manifest.json: storePaths inválido en {name}")
+        for p in store_paths:
+            if not isinstance(p, str) or not p:
+                raise ClosureError(
+                    f"manifest.json: storePath inválido en {name}: {p!r}")
+            if not Path(p).is_dir():
+                raise ClosureError(
+                    f"manifest.json: store path inexistente o no directorio: {p}")
+            name_pkg, ver, _url, _sha, _arch = meta(p)
             if getattr(args, "flags", False):
                 explicit = 1 if (el.get("url") or el.get("originalUrl")
                                  or el.get("attrPath")) else 0
-                out_lines.append(f"{name}\t{ver}\t{p}\t{explicit}")
+                out_lines.append(f"{name_pkg}\t{ver}\t{p}\t{explicit}")
             else:
-                out_lines.append(f"{name}\t{ver}\t{p}")
-    Path(args.out).write_text(
-        ("\n".join(out_lines) + ("\n" if out_lines else "")))
+                out_lines.append(f"{name_pkg}\t{ver}\t{p}")
+    target = Path(args.out)
+    tmp = target.with_name(
+        f".{target.name}.tmp.{os.getpid()}")
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(
+            "\n".join(out_lines) + ("\n" if out_lines else ""),
+            encoding="utf-8")
+        os.replace(tmp, target)
+    except OSError as exc:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise ClosureError(
+            f"no se pudo escribir el snapshot {target}: {exc}") from exc
     return 0
 
 
@@ -501,12 +582,20 @@ def snapshot_manifest(args):
 def read_snapshot(path):
     """Lee nombre<TAB>versión<TAB>path[<TAB>explicit] de un snapshot."""
     rows = []
-    if not path or not Path(path).is_file():
+    if not path:
         return rows
-    for line in Path(path).read_text(errors="replace").splitlines():
-        parts = line.split("\t")
-        if len(parts) < 3:
+    if not os.path.lexists(path):
+        raise ClosureError(f"no existe el snapshot: {path}")
+    text = _read_text_checked(path, "snapshot")
+    if not text:
+        return rows
+    for lineno, line in enumerate(text.splitlines(), 1):
+        if not line:
             continue
+        parts = line.split("\t")
+        if len(parts) < 3 or not parts[2]:
+            raise ClosureError(
+                f"snapshot {path}:{lineno} con formato inválido")
         explicit = True
         if len(parts) >= 4 and parts[3].strip() != "":
             explicit = parts[3].strip() not in ("0", "false", "no")
@@ -515,10 +604,12 @@ def read_snapshot(path):
 
 
 def read_path_list(path):
-    if not path or not Path(path).is_file():
+    if not path:
         return []
+    if not os.path.lexists(path):
+        raise ClosureError(f"no existe la lista de rutas: {path}")
     return [line.strip() for line in
-            Path(path).read_text(errors="replace").splitlines()
+            _read_text_checked(path, "lista de rutas").splitlines()
             if line.strip()]
 
 
@@ -533,7 +624,12 @@ def payload_signature(root):
     root = str(root)
     if not os.path.isdir(root):
         return ()
-    for cur, dirs, files in os.walk(root, followlinks=False):
+
+    def walk_error(exc):
+        raise ClosureError(f"no se pudo recorrer {root}: {exc}")
+
+    for cur, dirs, files in os.walk(root, followlinks=False,
+                                     onerror=walk_error):
         dirs.sort()
         files.sort()
         rel_cur = os.path.relpath(cur, root)
@@ -1604,13 +1700,7 @@ CLOSURE_QUERY_MAX_BYTES = 65536
 def _snapshot_roots(path):
     roots = []
     seen = set()
-    if not path or not Path(path).is_file():
-        return roots
-    for line in Path(path).read_text(errors="replace").splitlines():
-        parts = line.split("\t")
-        if len(parts) < 3:
-            continue
-        p = parts[2]
+    for _name, _ver, p, _explicit in read_snapshot(path):
         if not p or p in seen or is_s2(p):
             continue
         seen.add(p)
@@ -1623,7 +1713,7 @@ def _closure_store_key(store):
 
 
 def _closure_catalog_fingerprint(path):
-    if not path or not os.path.isfile(path):
+    if not path or not os.path.lexists(path):
         return "absent"
     h = hashlib.sha256()
     try:
@@ -1631,7 +1721,8 @@ def _closure_catalog_fingerprint(path):
             for chunk in iter(lambda: fh.read(65536), b""):
                 h.update(chunk)
     except OSError:
-        return "unreadable"
+        # Inspección fallida: no se usa como huella de caché (TN-004).
+        return None
     return h.hexdigest()
 
 
@@ -1853,12 +1944,14 @@ def closure_query(args):
                 for p in out_paths:
                     fh.write(p + "\n")
             os.replace(tmp, args.out)
-        except OSError:
+        except OSError as exc:
             try:
                 os.unlink(tmp)
             except OSError:
                 pass
             stats["ok"] = False
+            print(f"termux-nix-closure.py: no se pudo escribir {args.out}: {exc}",
+                  file=sys.stderr)
             return 1
         if args.stats_file:
             tmp = args.stats_file + ".tmp.%d" % os.getpid()
@@ -1874,13 +1967,16 @@ def closure_query(args):
     if not cur_roots:
         return finish([], "empty", 0, 0, False)
 
-    cached_cur = _closure_cache_read(cache_dir, store, cur_roots, catalog_fp)
+    # catalog_fp None = falló la inspección del catálogo: no se lee ni
+    # escribe caché en esta ejecución, se consulta el cierre completo.
+    cached_cur = (_closure_cache_read(cache_dir, store, cur_roots, catalog_fp)
+                   if catalog_fp is not None else None)
     if cached_cur is not None:
         return finish(cached_cur, "cache", 0, 0, True)
 
     prev_set = set(prev_roots)
     cur_set = set(cur_roots)
-    if prev_roots and prev_set < cur_set:
+    if prev_roots and prev_set < cur_set and catalog_fp is not None:
         cached_prev = _closure_cache_read(cache_dir, store, prev_roots, catalog_fp)
         if cached_prev is not None:
             added = [p for p in cur_roots if p not in prev_set]
@@ -1912,7 +2008,8 @@ def closure_query(args):
             except OSError:
                 pass
         return 1
-    _closure_cache_write(cache_dir, store, cur_roots, queried, catalog_fp)
+    if catalog_fp is not None:
+        _closure_cache_write(cache_dir, store, cur_roots, queried, catalog_fp)
     return finish(queried, "full", len(cur_roots), invocations, False)
 
 
@@ -1960,15 +2057,23 @@ def main(argv=None):
     pc.add_argument("--nix-state-dir", default="")
     pc.add_argument("--stats-file", default="")
     args = ap.parse_args(argv)
-    if args.cmd == "verify":
-        return verify(args)
-    if args.cmd == "snapshot":
-        return snapshot_manifest(args)
-    if args.cmd == "plan":
-        return plan_closure(args)
-    if args.cmd == "closure":
-        return closure_query(args)
-    return 2
+    try:
+        if args.cmd == "verify":
+            return verify(args)
+        if args.cmd == "snapshot":
+            return snapshot_manifest(args)
+        if args.cmd == "plan":
+            return plan_closure(args)
+        if args.cmd == "closure":
+            return closure_query(args)
+        return 2
+    except ClosureError as exc:
+        print(f"termux-nix-closure.py: {exc}", file=sys.stderr)
+        return 1
+    except OSError as exc:
+        print(f"termux-nix-closure.py: error de sistema de archivos: {exc}",
+              file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

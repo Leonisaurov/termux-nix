@@ -352,5 +352,42 @@ class ProfileMigrationTests(ProfileMigrationBase):
         self.assertTrue(os.access(HELPER, os.X_OK))
 
 
+    def test_manifest_json_invalido_o_tipos_inesperados_controlado(self):
+        cases = [
+            ("syntax",
+             lambda: (self.gen1 / "manifest.json").write_text(
+                 "{truncado", encoding="utf-8"), "JSON inválido"),
+            ("top-level",
+             lambda: (self.gen1 / "manifest.json").write_text(
+                 "[]", encoding="utf-8"), "objeto JSON"),
+            ("duplicate",
+             lambda: (self.gen1 / "manifest.json").write_text(
+                 '{"version": 3, "version": 3, "elements": {}}',
+                 encoding="utf-8"), "clave duplicada"),
+            ("element",
+             lambda: (self.gen1 / "manifest.json").write_text(
+                 '{"version": 3, "elements": {"x": "no-dict"}}',
+                 encoding="utf-8"), "plan rechazado"),
+            ("storePaths",
+             lambda: (self.gen1 / "manifest.json").write_text(
+                 '{"version": 3, "elements": {"x": {"storePaths": "no-lista"}}}',
+                 encoding="utf-8"), "storePaths"),
+            ("catalog-top-level",
+             lambda: (self.flake_dir / "catalog.json").write_text(
+                 "[]", encoding="utf-8"), "objeto JSON"),
+        ]
+        for label, action, must in cases:
+            with self.subTest(label=label):
+                self.setUp()
+                self.make_legacy_profile(count=1, stale=0)
+                before = self.link_text()
+                action()
+                r = self.run_migrate("--dry-run", "--json", check=False)
+                self.assertNotEqual(r.returncode, 0)
+                self.assertNotIn("Traceback", r.stderr)
+                self.assertIn(must, r.stderr)
+                self.assertEqual(self.link_text(), before)
+
+
 if __name__ == "__main__":
     unittest.main()

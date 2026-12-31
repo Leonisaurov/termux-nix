@@ -179,8 +179,20 @@ def sha256_file(path: Path) -> str:
 
 
 def _load_json(path: Path, what: str) -> dict:
+    def no_dups(pairs):
+        doc = {}
+        for key, value in pairs:
+            if key in doc:
+                raise ValueError(f"clave duplicada: {key}")
+            doc[key] = value
+        return doc
+
+    def no_const(value):
+        raise ValueError(f"constante JSON no permitida: {value}")
+
     try:
-        doc = json.loads(Path(path).read_text(encoding="utf-8"))
+        doc = json.loads(Path(path).read_text(encoding="utf-8"),
+                         object_pairs_hook=no_dups, parse_constant=no_const)
     except Exception as exc:
         raise PolicyError(f"{what} ilegible ({path}): {exc}") from exc
     if not isinstance(doc, dict):
@@ -193,10 +205,14 @@ def verify_signature(pubkey: Path, data: Path, sig: Path) -> None:
         raise PolicyError(f"falta clave pública: {pubkey}")
     if not Path(data).is_file() or not Path(sig).is_file():
         raise PolicyError(f"falta {Path(data).name} o su firma")
-    proc = subprocess.run(
-        ["openssl", "pkeyutl", "-verify", "-pubin", "-inkey", str(pubkey),
-         "-rawin", "-in", str(data), "-sigfile", str(sig)],
-        capture_output=True, text=True)
+    try:
+        proc = subprocess.run(
+            ["openssl", "pkeyutl", "-verify", "-pubin", "-inkey", str(pubkey),
+             "-rawin", "-in", str(data), "-sigfile", str(sig)],
+            capture_output=True, text=True)
+    except OSError as exc:
+        raise PolicyError(
+            f"no se pudo ejecutar openssl para {Path(data).name}: {exc}") from exc
     if proc.returncode != 0:
         raise PolicyError(
             f"firma inválida para {Path(data).name}: "

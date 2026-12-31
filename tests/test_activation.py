@@ -1113,6 +1113,32 @@ class MaintenanceTests(ActivationBase):
         reg = (self.prefix / "var/lib/termux-nix/alternatives.tsv")
         self.assertIn("editor", reg.read_text())
 
+    def test_update_alternatives_registro_ilegible_falla_controlado(self):
+        if os.geteuid() == 0:
+            self.skipTest("chmod 0 no bloquea lecturas de root")
+        pkg = self.package("pkg1", {"bin/nano": "x", "bin/editor": "y"}, {
+            "postinst": ("#!/bin/sh\n"
+                         "update-alternatives --install $PREFIX/bin/editor editor "
+                         "$PREFIX/bin/nano 50\n")})
+        gen = self.generation_of("gen-a", [pkg])
+        self.run_engine(gen)
+        reg = self.prefix / "var/lib/termux-nix/alternatives.tsv"
+        original = reg.read_text(encoding="utf-8")
+        reg.chmod(0)
+        try:
+            proc = subprocess.run(
+                [str(self.prefix / "bin" / "update-alternatives"),
+                 "--list", "editor"],
+                capture_output=True, text=True,
+                env={**os.environ, "PREFIX": str(self.prefix)})
+        finally:
+            reg.chmod(0o644)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertNotIn("Traceback", proc.stderr)
+        self.assertIn("update-alternatives:", proc.stderr)
+        self.assertIn("no se pudo leer", proc.stderr)
+        self.assertEqual(reg.read_text(encoding="utf-8"), original)
+
     def test_update_alternatives_remove_last_cleans_links(self):
         # Crítico M10 #3: al quitar la última alternativa no deben quedar
         # enlaces colgantes (master -> /etc/alternatives/<nombre>).

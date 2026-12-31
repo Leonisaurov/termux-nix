@@ -60,11 +60,14 @@ def release_asset_names(repo: str, tag: str, cache_dir: Path,
     if assets_file is not None and assets_file.is_file():
         try:
             doc = json.loads(assets_file.read_text(encoding="utf-8"))
-        except json.JSONDecodeError as exc:
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise ValidationError(f"assets-file ilegible: {exc}") from exc
+        if not isinstance(doc, dict):
+            raise ValidationError("assets-file no es un objeto JSON")
         names = doc.get(tag)
-        if not isinstance(names, list):
-            raise ValidationError(f"assets-file sin tag {tag!r}")
+        if not isinstance(names, list) or any(
+                not isinstance(n, str) for n in names):
+            raise ValidationError(f"assets-file sin tag {tag!r} válido")
         return set(names)
     cache_dir.mkdir(parents=True, exist_ok=True)
     cached = cache_dir / f"{tag}.json"
@@ -102,12 +105,22 @@ def release_asset_names(repo: str, tag: str, cache_dir: Path,
 def load_narinfos(root: Path) -> tuple[dict[str, dict], dict[str, dict]]:
     narinfos: dict[str, dict] = {}
     by_basename: dict[str, dict] = {}
-    for base, _dirs, files in os.walk(root):
+
+    def walk_error(exc):
+        raise ValidationError(
+            f"no se pudo recorrer {root}: {exc}")
+
+    for base, _dirs, files in os.walk(root, onerror=walk_error):
         for f in files:
             if not f.endswith(".narinfo"):
                 continue
             path = Path(base) / f
-            info = parse_narinfo(path.read_text(errors="replace"))
+            try:
+                text = path.read_text(errors="replace")
+            except OSError as exc:
+                raise ValidationError(
+                    f"no se pudo leer {path}: {exc}") from exc
+            info = parse_narinfo(text)
             info["_path"] = path
             info["_root"] = Path(root)
             narinfos[path.stem] = info
@@ -271,7 +284,7 @@ def main(argv: list[str] | None = None) -> int:
         res = validate(args.dest, args.catalog, args.repo,
                        args.asset_cache, args.assets_file,
                        fallback_dirs=args.fallback_dir)
-    except ValidationError as exc:
+    except (ValidationError, OSError, UnicodeDecodeError) as exc:
         print(f"validate-pages-cache: {exc}", file=sys.stderr)
         return 1
     print(json.dumps(res, sort_keys=True))

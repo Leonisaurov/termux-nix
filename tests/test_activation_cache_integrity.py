@@ -209,6 +209,50 @@ class CacheIntegrityTests(unittest.TestCase):
         self.assertEqual(fx.plain_snapshot(), baseline)
 
 
+    def test_unreadable_generation_traversal_fails_closed_without_cache(self):
+        if os.geteuid() == 0:
+            self.skipTest("chmod 0 no bloquea lecturas de root")
+        fx = self.fx
+        pkg = fx.make_pkg("a" * 32 + "-p-a", {"bin/tool": "a\n"})
+        gen = fx.make_gen("aaa-gen", [pkg])
+        secret = gen / "secret"
+        secret.mkdir()
+        (secret / "x").write_text("x\n")
+        secret.chmod(0)
+        try:
+            proc = fx.run_engine(gen, expect_rc=None)
+        finally:
+            secret.chmod(0o755)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertNotIn("Traceback", proc.stderr)
+        self.assertIn("no se pudo recorrer", proc.stderr)
+        self.assertFalse((fx.prefix / "bin" / "tool").exists())
+        self.assertFalse((fx.cache / "meta.json").exists())
+
+
+    def test_unreadable_prefix_during_maintenance_snapshot_fails_closed(self):
+        if os.geteuid() == 0:
+            self.skipTest("chmod 0 no bloquea lecturas de root")
+        fx = self.fx
+        pkg = fx.make_pkg(
+            "a" * 32 + "-p-a", {"bin/tool": "a\n"},
+            scripts={"postinst": "#!/bin/sh\nexit 0\n"})
+        gen = fx.make_gen("aaa-gen", [pkg])
+        secret = fx.prefix / "secret-dir"
+        secret.mkdir()
+        (secret / "x").write_text("x\n")
+        secret.chmod(0)
+        try:
+            proc = fx.run_engine(gen, expect_rc=None)
+        finally:
+            secret.chmod(0o755)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertNotIn("Traceback", proc.stderr)
+        self.assertIn("no se pudo crear el snapshot de mantenimiento",
+                      proc.stderr)
+        self.assertNotIn("activación registrada en", proc.stderr)
+
+
 class ActivationLockTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory(dir=os.environ.get(

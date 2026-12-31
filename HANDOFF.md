@@ -4,6 +4,73 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
+## Workstream G — robustez general y manejo de errores (2026-12-30, sesión 69)
+
+- **Estado Git**: rama `fix/audit-general-robustness` (worktree
+  `/home/leonisauro/Develop/Termux/wt-workstream-g`), producción
+  `be97432c5388e6f13ca9d6d7f3d2818f2c53fa6d`; PR #13
+  (<https://github.com/Leonisaurov/termux-nix/pull/13>) abierto contra `main`
+  sin fusionar. Baseline remoto verificado `main`
+  `8f922218c86af3a87806e5967f984dadd5adbe44` (integrado E `3caaefa5…`);
+  `v0.4.2-m22` sigue en `5088563917c1ede8b7ed6cf00436c108faf3fb50`.
+- **TN-002 (FIXED source)**: JSON malformado/tipos inválidos/claves
+  duplicadas/metadata persistida truncada o ilegible ya no se convierten en
+  perfil vacío, snapshot vacío, «sin spec», `initial` o fallback silencioso.
+  Corregido en `termux-nix` (`profile_load` con validación de contrato y
+  propagación de rc; rollback en fallos post-mutación),
+  `termux-nix-closure.py` (`snapshot_manifest` fail-closed, snapshot atómico),
+  `termux-nix-env.py` (spec/historial/tx estrictos, `show`/`list` sin ocultar
+  errores, tx corrupto conservado), `termux-nix-bootstrap`
+  (`freshness_classify` distingue `missing`/`corrupt`/`unknown`; `corrupt`
+  rechazado incluso con `--allow-downgrade`), `termux-nix-migrate-profile.py`,
+  `termux-nix-maint-compat.py`, `termux-nix-reconcile.py`,
+  `termux-nix-profile-hook`, `termux-link.py`, `repo-sources.py`,
+  `repo-sync.py`, `candidate-provenance.py`, `candidate-manifest.py`,
+  `release-policy.py`, `catalog-checkpoint.py`, `pilot-checkpoint.py`,
+  `site-data.py`, `validate-pages-cache.py`, `prune-snapshots.py` y
+  `gen-remote-flake.py`. Se preservan A (manifiesto firmado), B
+  (`SourceError`/GEN-006) y F (procedencia/cualificación).
+- **TN-004 (FIXED source)**: errores de traversal, metadata, lecturas,
+  escrituras/copias/renames, `find`/subprocesos, symlinks y limpieza
+  transaccional se propagan o reportan; `closure-cache` no se lee ni escribe
+  cuando la inspección del catálogo falla (`_closure_catalog_fingerprint`
+  devuelve `None`), `termux-nix-activate` falla cerrado ante `find`/recorrido
+  parcial y el shim de alternativas ante registro ilegible, y se mantienen como
+  best-effort explícito las cachés derivadas no autoritativas y limpiezas no
+  bloqueantes. Resolución de enlaces acotada a 40 saltos.
+- **GEN-001 (FIXED source)**: `scripts/profile-d-zz-termux-nix.sh` sustituye
+  `for _d in ${PATH-}` (sujeto a pathname expansion con `IFS=:`) por un bucle
+  de parameter expansion sin globbing, sin tocar `IFS`/opciones del shell y sin
+  procesos externos; conserva orden, filtros, espacios, duplicados, comodines
+  literales, PATH ausente y descarte de entradas vacías. Regresiones en
+  `tests/test_profile_path.py`.
+- **Pruebas locales**: suite completa
+  `TMPDIR=/home/leonisauro/Develop/.tmp/wt-workstream-g-tests tcr -r 128M -c 4 -m 3G python3 -m unittest discover -s tests -q`
+  → **Ran 1493 tests in 923.311s, OK (skipped=1)**; batería focalizada G →
+  **Ran 65 tests in 29.139s, OK**; `py_compile`, `bash -n`, `sh -n`,
+  `git diff --check` OK. Una ejecución previa con `TMPDIR` en `/tmp` tmpfs
+  falló solo por cuota de disco del entorno y un umbral de tiempo bajo
+  contención; se repitieron en disco y con 4 hilos, con éxito.
+- **CI no publicante sobre `be97432`**: `lint` push `52903519311` success;
+  `lint` PR `52903567096` success; `catalog` push `52903519380` success
+  (`catalog`/`release` skipped); `bootstrap-parity-qual` dispatch
+  `52905361830` success (x86_64 + aarch64). Sin publicación ni cambios en
+  `main`/tags/Releases/Pages/caché/bindings públicos.
+- **Validación física acotada (SM-G781U `RFCNB036HWV`, 2026-12-31)**: con el
+  teléfono conectado y autorizado por el usuario se ejecutaron 31 comprobaciones
+  en Termux real (28 + 3), **31 PASS / 0 FAIL**, cubriendo GEN-001, JSON inválido en
+  `termux-nix`/closure/env/bootstrap, recepción de errores de recorrido y
+  metadata corrupta en closure/maint-compat/reconcile/activate/shim/termux-link.
+  Todo se ejecutó en directorios temporales aislados; se limpió `$HOME/wg-qual`
+  y `/data/local/tmp/wg-*`, y el prefijo/perfil reales quedaron sin cambios
+  (`default-2-link`). Evidencia: `docs/evidence/workstream-g-physical-2026-12-31/`.
+- **Evidencia**: `docs/evidence/workstream-g-general-robustness-2026-12-30.md` (§10
+  validación física).
+- **Límites/siguiente**: NPS-006 sigue STAGED/Recipe v4; el hueco de 16 KiB en
+  Android sigue abierto; no se declaró elegibilidad de release estable; no se
+  ejecutaron Docker/QEMU/MicroVM/AVD local. PR #13 queda para revisión del
+  propietario; **no fusionar automáticamente**.
+
 ## Workstream E — cualificación física y fusión en `main` (2026-12-31, sesión 68)
 
 - **Estado Git**: PR #12 (`fix/audit-profile-performance`) fusionado en `main` con merge commit `3caaefa562c0168f6daefa0cae220287dbc6178d` (padres `1455ce0b432e95450f163e7e660fa8e2592c32fc` + `bfacbd5d8ef5436adcb5d4d1f7f234f0f3942cf0`), sin squash/rebase/force-push; la rama se conserva en `bfacbd5…`. Producción E `8f2e2d508d8af1239032eec7dc92987a69ea5e5f`; evidencia física `e967c5e` y `bfacbd5`. `main` local y remoto sincronizados; `v0.4.2-m22` sigue en `5088563917c1ede8b7ed6cf00436c108faf3fb50`.

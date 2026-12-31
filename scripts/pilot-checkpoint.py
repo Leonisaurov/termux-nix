@@ -44,9 +44,9 @@ class CheckpointError(Exception):
 def load_json(path: Path, what: str) -> dict:
     try:
         doc = json.loads(Path(path).read_text(encoding="utf-8"))
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         raise CheckpointError(f"no se pudo leer {what} {path}: {exc}") from exc
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, ValueError) as exc:
         raise CheckpointError(f"JSON inválido en {what} {path}: {exc}") from exc
     if not isinstance(doc, dict):
         raise CheckpointError(f"{what} no es un objeto JSON: {path}")

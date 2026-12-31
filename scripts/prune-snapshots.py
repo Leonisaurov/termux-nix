@@ -115,6 +115,9 @@ def prune(index_path: Path, arch: str, retention: int, snap: dict, sid: str,
                 or not isinstance(data.get("snapshots", []), list)):
             raise ValueError(f"snapshots-{arch}.json con formato inválido")
         entries = data.get("snapshots", [])
+        if any(not isinstance(e, dict) for e in entries):
+            raise ValueError(
+                f"snapshots-{arch}.json con entradas no objeto")
 
     existing_entry = next(
         (e for e in entries if isinstance(e, dict) and e.get("snapshot") == sid),
@@ -244,6 +247,10 @@ def main() -> int:
     except Exception as exc:
         print(f"prune-snapshots: snapshot.json ilegible: {exc}", file=sys.stderr)
         return 2
+    if not isinstance(snap, dict):
+        print("prune-snapshots: snapshot.json debe ser un objeto JSON",
+              file=sys.stderr)
+        return 2
 
     try:
         pin_paths = collect_pin_paths(args.pins_dir, args.pin_file)
@@ -260,7 +267,12 @@ def main() -> int:
             print("prune-snapshots: falta --assets-file con --verify-nars",
                   file=sys.stderr)
             return 5
-        assets = load_assets_file(args.assets_file)
+        try:
+            assets = load_assets_file(args.assets_file)
+        except (OSError, UnicodeDecodeError) as exc:
+            print(f"prune-snapshots: assets-file ilegible: {exc}",
+                  file=sys.stderr)
+            return 2
 
     try:
         rc, summary, pruned_assets = prune(
@@ -278,14 +290,26 @@ def main() -> int:
     except ValueError as exc:
         print(f"prune-snapshots: {exc}", file=sys.stderr)
         return 2
+    except OSError as exc:
+        print(f"prune-snapshots: error de sistema de archivos: {exc}",
+              file=sys.stderr)
+        return 2
 
+    try:
+        if rc == 3:
+            args.removed_out.write_text("", encoding="utf-8")
+        else:
+            args.removed_out.write_text(
+                "".join(name + "\n" for name in pruned_assets),
+                encoding="utf-8")
+    except OSError as exc:
+        print(f"prune-snapshots: no se pudo escribir {args.removed_out}: {exc}",
+              file=sys.stderr)
+        return 2
     if rc == 3:
-        args.removed_out.write_text("", encoding="utf-8")
         print(json.dumps({"action": "unchanged", "snapshot": args.sid},
                          sort_keys=True))
         return 3
-    args.removed_out.write_text(
-        "".join(name + "\n" for name in pruned_assets), encoding="utf-8")
     print(json.dumps({"action": "updated", **summary}, sort_keys=True))
     return 0
 

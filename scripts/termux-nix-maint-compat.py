@@ -44,6 +44,10 @@ DEFAULT_PREFIX = "/data/data/com.termux/files/usr"
 SHIM_DEF_MARKER = "termux-nix maint compat shim"
 
 
+class MaintError(Exception):
+    """Metadatos del inventario ilegibles/inválidos o fallo de inspección."""
+
+
 def prefix() -> str:
     return os.environ.get("PREFIX", DEFAULT_PREFIX).rstrip("/") or "/"
 
@@ -87,18 +91,20 @@ def log_event(action: str, pkg: str, detail: str) -> None:
 def meta_of(pkgdir: str) -> dict:
     meta = {"name": "", "version": "", "arch": ""}
     p = os.path.join(pkgdir, "nix-support", "termux-meta")
-    try:
-        with open(p, encoding="utf-8", errors="replace") as fh:
-            for line in fh:
-                line = line.rstrip("\n")
-                if line.startswith("pkg="):
-                    meta["name"] = line[4:]
-                elif line.startswith("version="):
-                    meta["version"] = line[8:]
-                elif line.startswith("arch="):
-                    meta["arch"] = line[5:]
-    except OSError:
-        pass
+    if os.path.lexists(p):
+        try:
+            with open(p, encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    line = line.rstrip("\n")
+                    if line.startswith("pkg="):
+                        meta["name"] = line[4:]
+                    elif line.startswith("version="):
+                        meta["version"] = line[8:]
+                    elif line.startswith("arch="):
+                        meta["arch"] = line[5:]
+        except OSError as exc:
+            raise MaintError(
+                f"no se pudo leer metadata de paquete {p}: {exc}") from exc
     if not meta["name"]:
         base = os.path.basename(pkgdir)
         if "-" in base:
@@ -154,29 +160,36 @@ def candidate_store_dirs() -> list[str]:
     # resolver (TN-001/H-003). Solo si falta (postinst de activación fresca)
     # se recurre al journal.
     manifest_ok = False
-    try:
-        gen = os.path.realpath(profile)
-        mf = os.path.join(gen, "manifest.json")
-        if os.path.isfile(mf):
-            with open(mf, encoding="utf-8", errors="replace") as fh:
+    gen = os.path.realpath(profile)
+    mf = os.path.join(gen, "manifest.json")
+    if os.path.lexists(mf):
+        try:
+            with open(mf, encoding="utf-8") as fh:
                 data = json.load(fh)
-            if isinstance(data, dict):
-                manifest_ok = True
-                elements = data.get("elements", {})
-                if isinstance(elements, dict):
-                    for el in elements.values():
-                        if not isinstance(el, dict):
-                            continue
-                        if el.get("active", True) is False:
-                            continue
-                        store_paths = el.get("storePaths")
-                        if not isinstance(store_paths, list):
-                            continue
-                        for p in store_paths:
-                            if isinstance(p, str):
-                                add(p)
-    except (OSError, ValueError):
-        pass
+        except (OSError, ValueError, UnicodeDecodeError) as exc:
+            raise MaintError(
+                f"manifest.json del perfil ilegible o JSON inválido ({mf}): {exc}")
+        if not isinstance(data, dict):
+            raise MaintError(
+                f"manifest.json del perfil no es un objeto JSON: {mf}")
+        elements = data.get("elements")
+        if not isinstance(elements, dict):
+            raise MaintError(
+                f"manifest.json del perfil sin 'elements' como objeto: {mf}")
+        manifest_ok = True
+        for el in elements.values():
+            # TN-001: se toleran elementos inválidos del manifiesto, pero el
+            # documento en sí debe ser JSON válido y legible.
+            if not isinstance(el, dict):
+                continue
+            if el.get("active", True) is False:
+                continue
+            store_paths = el.get("storePaths")
+            if not isinstance(store_paths, list):
+                continue
+            for p in store_paths:
+                if isinstance(p, str):
+                    add(p)
 
     # 2. Journal de activación (necesario durante el postinst de una
     #    activación fresca, antes de que el perfil/manifest esté disponible).
@@ -253,7 +266,13 @@ def all_packages() -> dict[str, dict]:
 def package_files(pkgdir: str) -> list[str]:
     """Rutas relativas (posix) de ficheros, directorios y enlaces (sin control)."""
     rels: list[str] = []
-    for root, dirs, files in os.walk(pkgdir, followlinks=False):
+
+    def walk_error(exc):
+        raise MaintError(
+            f"no se pudo recorrer el paquete {pkgdir}: {exc}")
+
+    for root, dirs, files in os.walk(pkgdir, followlinks=False,
+                                      onerror=walk_error):
         relroot = os.path.relpath(root, pkgdir)
         if relroot == ".":
             relroot = ""
@@ -594,8 +613,11 @@ def resolve_py_files(opts: dict, prog: str, for_clean: bool,
                 files = [base] if base.endswith(".py") else []
             elif os.path.isdir(base):
                 files = []
-                for root, dnames, fnames in os.walk(base,
-                                                     followlinks=False):
+                def walk_error(exc, _base=base):
+                    raise MaintError(
+                        f"no se pudo recorrer {_base}: {exc}")
+                for root, dnames, fnames in os.walk(
+                        base, followlinks=False, onerror=walk_error):
                     dnames[:] = sorted(
                         d for d in dnames
                         if not os.path.islink(os.path.join(root, d)))
@@ -1256,3 +1278,10 @@ if __name__ == "__main__":
         sys.exit(main())
     except BrokenPipeError:
         sys.exit(0)
+    except MaintError as exc:
+        print("termux-nix maint error: %s" % exc, file=sys.stderr)
+        sys.exit(1)
+    except OSError as exc:
+        print("termux-nix maint error: error de sistema de archivos: %s" % exc,
+              file=sys.stderr)
+        sys.exit(1)

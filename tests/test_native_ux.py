@@ -8,6 +8,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -607,6 +608,64 @@ class ReconcileTests(unittest.TestCase):
             self.assertFalse(report["ok"])
             self.assertTrue(any(i["code"] == "snapshot-sin-valido"
                                 for i in report["items"]))
+
+
+    def test_manifest_de_generacion_corrupto_y_registro_alternativas_ilegible(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            prefix = base / "usr"
+            etc = prefix / "nix" / "etc"
+            etc.mkdir(parents=True)
+            home = base / "home"
+            home.mkdir()
+            gen = prefix / "nix" / "store" / ("a" * 32 + "-gen")
+            gen.mkdir(parents=True)
+            (gen / "manifest.json").write_text("{truncado", encoding="utf-8")
+            profile = prefix / "nix/var/nix/profiles/default"
+            profile.parent.mkdir(parents=True)
+            profile.symlink_to(gen)
+            env = dict(
+                os.environ, PREFIX=str(prefix), HOME=str(home),
+                TERMUX_NIX_PROFILE=str(profile))
+            r = subprocess.run(
+                [sys.executable, str(RECONCILE),
+                 "--json", "--no-scan-home"],
+                capture_output=True, text=True, env=env, timeout=120)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertNotIn("Traceback", r.stderr)
+            report = json.loads(r.stdout)
+            self.assertFalse(report["ok"])
+            self.assertTrue(any(
+                i["code"] == "manifest-invalido" for i in report["items"]),
+                report["items"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            prefix, nix, etc, home, sid = self.make_legacy_install(base)
+            reg = prefix / "var/lib/termux-nix/alternatives.tsv"
+            reg.parent.mkdir(parents=True)
+            reg.write_text("editor\t/x\t/y\t10\n", encoding="utf-8")
+            if os.geteuid() != 0:
+                reg.chmod(0)
+                try:
+                    r = subprocess.run(
+                        [sys.executable, str(RECONCILE),
+                         "--json", "--no-scan-home"],
+                        capture_output=True, text=True,
+                        env=dict(os.environ, PREFIX=str(prefix),
+                                 HOME=str(home),
+                                 TERMUX_NIX_PROFILE=str(
+                                     prefix / "nix/var/nix/profiles/default"),
+                                 TERMUX_NIX_ARCH="x86_64"),
+                        timeout=120)
+                finally:
+                    reg.chmod(0o644)
+                self.assertNotEqual(r.returncode, 0)
+                self.assertNotIn("Traceback", r.stderr)
+                report = json.loads(r.stdout)
+                self.assertTrue(any(
+                    i["code"] == "alternatives-registro-ilegible"
+                    for i in report["items"]), report["items"])
 
 
 class DistributedNetworkConfigTests(unittest.TestCase):

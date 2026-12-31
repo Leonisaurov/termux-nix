@@ -118,5 +118,39 @@ class LinkTests(unittest.TestCase):
         self.assertFalse((target.parent / "foo.conf.dpkg-new").exists())
 
 
+    def test_rollback_rejects_malformed_journal_and_keeps_it(self):
+        for label, body in (
+                ("syntax", "{truncado\n"),
+                ("top-level", "[]\n"),
+                ("sin-path", '{"kind": "symlink"}\n'),
+                ("kind", '{"kind": "desconocido", "path": "/tmp/x"}\n'),
+                ("sha", '{"kind": "conffile", "path": "/tmp/x"}\n')):
+            with self.subTest(label=label):
+                journal = self.base / f"bad-{label}.journal"
+                journal.write_text(body, encoding="utf-8")
+                self.assertEqual(tl.rollback(journal), 1)
+                self.assertEqual(journal.read_text(), body)
+                self.assertFalse((self.prefix / "bin" / "hello").exists())
+
+    def test_rollback_oserror_reports_and_keeps_journal(self):
+        journal = self.base / "broken-backup.journal"
+        journal.write_text(
+            '{"kind": "conffile-replaced", "path": "/tmp/x", '
+            '"sha256": "0", "backup": "/no/existe"}\n',
+            encoding="utf-8")
+        target = self.base / "target"
+        target.write_text("user")
+        record = {
+            "kind": "conffile-replaced", "path": str(target),
+            "sha256": __import__("hashlib").sha256(b"user").hexdigest(),
+            "backup": str(self.base / "no-existe-backup"),
+        }
+        journal.write_text(__import__("json").dumps(record) + "\n",
+                            encoding="utf-8")
+        self.assertEqual(tl.rollback(journal), 1)
+        self.assertTrue(journal.is_file())
+        self.assertEqual(target.read_text(), "user")
+
+
 if __name__ == "__main__":
     unittest.main()

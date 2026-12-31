@@ -703,6 +703,37 @@ class ClosureQueryCacheTests(unittest.TestCase):
         self.assertEqual(stats2["mode"], "full")
         self.assertEqual(paths2, [str(a)])
 
+    def test_unreadable_catalog_disables_closure_cache(self):
+        if os.geteuid() == 0:
+            self.skipTest("chmod 0 no bloquea lecturas de root")
+        a = self.pkg("a-app-1.0-x86_64")
+        graph = {str(a): []}
+        self.run_closure([], [a], graph)
+        cache_files = list(self.cache.glob("closure-*.json"))
+        self.assertEqual(len(cache_files), 1)
+        self.catalog.chmod(0)
+        try:
+            self.clear_log()
+            proc, stats, paths = self.run_closure([], [a], graph)
+        finally:
+            self.catalog.chmod(0o644)
+        # La inspección del catálogo falló: no se acepta la caché existente
+        # como evidencia válida y se consulta el cierre completo.
+        self.assertEqual(stats["mode"], "full")
+        self.assertEqual(self.queries(), [[str(a)]])
+        self.assertEqual(paths, [str(a)])
+        # Tampoco se escribe una caché nueva con la huella 'unreadable'.
+        for f in self.cache.glob("closure-*.json"):
+            f.unlink()
+        self.catalog.chmod(0)
+        try:
+            proc2, stats2, paths2 = self.run_closure([], [a], graph)
+        finally:
+            self.catalog.chmod(0o644)
+        self.assertEqual(stats2["mode"], "full")
+        self.assertEqual(paths2, [str(a)])
+        self.assertEqual(list(self.cache.glob("closure-*.json")), [])
+
     def test_bounded_command_arguments_chunk_large_root_sets(self):
         roots = [self.pkg("%04d-pkg-1.0-x86_64" % i) for i in range(520)]
         graph = {str(p): [] for p in roots}
@@ -716,3 +747,168 @@ class ClosureQueryCacheTests(unittest.TestCase):
             self.assertLessEqual(len(call), 512)
         self.assertEqual([p for call in calls for p in call],
                          [str(p) for p in roots])
+
+
+class ClosureInputRobustnessTests(unittest.TestCase):
+    """TN-002/TN-004: manifest/snapshot ilegibles o malformados fallan
+    controladamente y nunca se sustituyen por un perfil vacío."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.base = Path(self._tmp.name)
+        self.store = self.base / "store"
+        self.store.mkdir()
+        self.catalog = self.base / "catalog.tsv"
+        self.catalog.write_text("")
+        self.out = self.base / "out"
+        self.pkg = self.store / ("a" * 32 + "-termux-demo-1.0-x86_64")
+        (self.pkg / "bin").mkdir(parents=True)
+        (self.pkg / "bin" / "demo").write_text("#!/bin/sh\n")
+        (self.pkg / "nix-support").mkdir()
+        (self.pkg / "nix-support" / "termux-meta").write_text(
+            "pkg=demo\nversion=1.0\narch=x86_64\n")
+
+    def run_cli(self, *args):
+        return subprocess.run(
+            [sys.executable, str(PLAN), *map(str, args)],
+            capture_output=True, text=True, check=False)
+
+    def test_snapshot_rejects_malformed_and_structurally_invalid_manifest(self):
+        cases = {
+            "malformed": "{truncado",
+            "top-level-list": "[]",
+            "missing-elements": "{}",
+            "elements-list": '{"elements": []}',
+            "element-not-object": '{"elements": {"demo": "x"}}',
+            "storePaths-string": (
+                '{"elements": {"demo": {"storePaths": "no-lista"}}}'),
+            "storePath-type": (
+                '{"elements": {"demo": {"storePaths": [123]}}}'),
+            "duplicate-key": (
+                '{"version": 3, "elements": {}, "elements": {}}'),
+            "nan": '{"version": 3, "elements": {}, "x": NaN}',
+            "version": '{"version": 2, "elements": {}}',
+            "version-bool": '{"version": true, "elements": {}}',
+            "missing-store-path": (
+                '{"version": 3, "elements": {"demo": {"storePaths": '
+                '["/no/existe"]}}}'),
+        }
+        for label, body in cases.items():
+            with self.subTest(label=label):
+                manifest = self.base / f"{label}.json"
+                manifest.write_text(body, encoding="utf-8")
+                out = self.base / f"out-{label}.txt"
+                r = self.run_cli("snapshot", "--manifest", manifest,
+                                  "--out", out)
+                self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertNotIn("Traceback", r.stderr)
+                self.assertFalse(out.exists())
+        # JSON válido con la estructura esperada sí se acepta.
+        good = self.base / "good.json"
+        good.write_text(json.dumps({"version": 3, "elements": {
+            "demo": {"active": True, "storePaths": [str(self.pkg)]}}}))
+        r = self.run_cli("snapshot", "--manifest", good, "--out", self.out)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn(str(self.pkg), self.out.read_text())
+
+    def test_snapshot_unreadable_manifest_rejected(self):
+        manifest = self.base / "unreadable.json"
+        manifest.write_text("{}")
+        manifest.chmod(0)
+        try:
+            r = self.run_cli("snapshot", "--manifest", manifest,
+                              "--out", self.out)
+        finally:
+            manifest.chmod(0o644)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertIn("no se pudo leer", r.stderr)
+        self.assertFalse(self.out.exists())
+
+    def test_plan_and_verify_reject_missing_or_malformed_snapshots(self):
+        req = self.base / "req.txt"
+        clo = self.base / "clo.txt"
+        req.write_text("")
+        clo.write_text("")
+        for label, content, expected in (
+                ("missing", None, "no existe"),
+                ("malformed", "linea\tincompleta\n", "formato inválido"),
+                ("unreadable", "ok\t1\t/x\n", "no se pudo leer")):
+            with self.subTest(label=label):
+                snap = self.base / f"snap-{label}.tsv"
+                if content is not None:
+                    snap.write_text(content)
+                if label == "unreadable":
+                    snap.chmod(0)
+                try:
+                    r = self.run_cli(
+                        "plan", "--prefix", self.base / "prefix",
+                        "--store", self.store, "--catalog", self.catalog,
+                        "--base", snap, "--requested-file", req,
+                        "--closure-file", clo, "--out", self.out)
+                finally:
+                    if label == "unreadable":
+                        snap.chmod(0o644)
+                self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertNotIn("Traceback", r.stderr)
+                self.assertIn(expected, r.stderr)
+
+    def test_unreadable_metadata_or_generation_dir_fails_plan(self):
+        base = self.base / "base.tsv"
+        req = self.base / "req.txt"
+        clo = self.base / "clo.txt"
+        base.write_text(f"demo\t1.0\t{self.pkg}\n")
+        req.write_text(f"{self.pkg}\n")
+        clo.write_text(f"{self.pkg}\n")
+        if os.geteuid() != 0:
+            secret_dir = self.pkg / "bin"
+            secret_dir.chmod(0)
+            try:
+                r = self.run_cli(
+                    "plan", "--prefix", self.base / "prefix",
+                    "--store", self.store, "--catalog", self.catalog,
+                    "--base", base, "--requested-file", req,
+                    "--closure-file", clo, "--out", self.out)
+            finally:
+                secret_dir.chmod(0o755)
+            self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertNotIn("Traceback", r.stderr)
+            self.assertIn("no se pudo recorrer", r.stderr)
+        self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+
+        good_dir = self.base / "goodgen"
+        good_dir.mkdir()
+        secret_dir = good_dir / "private"
+        secret_dir.mkdir()
+        (good_dir / "bin").mkdir()
+        (good_dir / "bin" / "tool").write_text("x")
+        secret_dir.chmod(0)
+        candidates = self.base / "candidates.txt"
+        candidates.write_text(f"{good_dir}\n")
+        prev = self.base / "prev.tsv"
+        prev.write_text("")
+        try:
+            r = self.run_cli(
+                "verify", "--prefix", self.base / "prefix",
+                "--store", self.store, "--catalog", self.catalog,
+                "--prev", prev, "--candidates-file", candidates)
+        finally:
+            secret_dir.chmod(0o755)
+        self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertIn("no se pudo recorrer", r.stderr)
+
+        meta = self.pkg / "nix-support" / "termux-meta"
+        meta.chmod(0)
+        try:
+            r = self.run_cli(
+                "plan", "--prefix", self.base / "prefix",
+                "--store", self.store, "--catalog", self.catalog,
+                "--base", base, "--requested-file", req,
+                "--closure-file", clo, "--out", self.out)
+        finally:
+            meta.chmod(0o644)
+        self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("no se pudo leer metadata", r.stderr)
