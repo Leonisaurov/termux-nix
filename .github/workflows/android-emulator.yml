@@ -66,9 +66,9 @@ on:
         options: [4k, 16k]
         default: 4k
       mode:
-        description: 'smoke | seccomp | full | bench | m15 | uxmigration | s2 | s2m22 | m22decl | m22bench | remote | canaries | repofull | m21migration | freshp0 | p0migrate'
+        description: 'smoke | seccomp | full | bench | m15 | uxmigration | s2 | s2m22 | m22decl | m22bench | remote | canaries | repofull | m21migration | freshp0 | p0migrate | recipev4'
         type: choice
-        options: [smoke, seccomp, full, bench, m15, uxmigration, s2, s2m22, m22decl, m22bench, remote, canaries, repofull, m21migration, freshp0, p0migrate]
+        options: [smoke, seccomp, full, bench, m15, uxmigration, s2, s2m22, m22decl, m22bench, remote, canaries, repofull, m21migration, freshp0, p0migrate, recipev4]
         default: smoke
       release_tag:
         description: 'Release del bootstrap para full/bench/m15 (default m13)'
@@ -116,7 +116,7 @@ on:
         default: 4k
         required: false
       mode:
-        description: 'smoke | seccomp | full | bench | m15 | uxmigration | s2 | s2m22 | m22decl | m22bench | remote | canaries | repofull | m21migration | freshp0 | p0migrate'
+        description: 'smoke | seccomp | full | bench | m15 | uxmigration | s2 | s2m22 | m22decl | m22bench | remote | canaries | repofull | m21migration | freshp0 | p0migrate | recipev4'
         type: string
         default: smoke
         required: false
@@ -184,6 +184,35 @@ jobs:
     timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
+
+      - name: Preparar piloto Recipe v4 en host (toolchain S1 v1 + paridad Nix)
+        if: inputs.mode == 'recipev4'
+        env:
+          SOURCE_COMMIT: ${{ github.sha }}
+          CONVERTER_REV: ${{ github.sha }}
+          PILOT_GENERATED: 2026-12-31T00:00:00Z
+        run: |
+          set -euo pipefail
+          sudo mkdir -p /nix
+          sudo chown "$(id -u):$(id -g)" /nix
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/nix.tar.xz" \
+            https://releases.nixos.org/nix/nix-2.36.0/nix-2.36.0-x86_64-linux.tar.xz
+          tar -xf "$RUNNER_TEMP/nix.tar.xz" -C /nix --strip-components=1
+          NIX_BIN=$(ls -d /nix/store/*-nix-2.36.0/bin | head -1)
+          echo "$NIX_BIN" >> "$GITHUB_PATH"
+          export PATH="$NIX_BIN:$PATH"
+          sudo mkdir -p "$PREFIX"
+          sudo chown -R "$(id -u):$(id -g)" /data/data
+          mkdir -p "$RUNNER_TEMP/index"
+          curl -fsSL --retry 3 -A "TermuxNix/1.0" \
+            -o "$RUNNER_TEMP/index/Packages-x86_64" \
+            "https://packages-cf.termux.dev/apt/termux-main/dists/stable/main/binary-x86_64/Packages"
+          bash scripts/verify-termux-index.sh x86_64 \
+            "$RUNNER_TEMP/index/Packages-x86_64" \
+            "$RUNNER_TEMP/index/verify-x86_64" >/dev/null
+          bash ci/recipe-v4-host.sh --arch x86_64 \
+            --index "$RUNNER_TEMP/index/Packages-x86_64" \
+            --out-dir "$RUNNER_TEMP/rv4-x86_64"
 
       - name: Validate Termux APK source and pinned commit (fail-closed)
         run: |
@@ -896,6 +925,18 @@ jobs:
             adb shell run-as com.termux cp "/data/local/tmp/$(basename "$f")" "files/home/$(basename "$f")"
             adb shell run-as com.termux chmod 755 "files/home/$(basename "$f")"
           done
+          # Bundle privado Recipe v4 preparado en el host (toolchain export,
+          # default.nix v4 del piloto, paquetes y expectativas de paridad).
+          if [ "${{ inputs.mode }}" = recipev4 ]; then
+            adb push "$RUNNER_TEMP/rv4-x86_64/recipe-v4-android-x86_64.tar.gz" \
+              /data/local/tmp/recipe-v4-android.tar.gz
+            adb shell run-as com.termux rm -rf files/home/recipe-v4-bundle
+            adb shell run-as com.termux mkdir -p files/home/recipe-v4-bundle
+            adb shell run-as com.termux files/usr/bin/tar -xzf \
+              /data/local/tmp/recipe-v4-android.tar.gz \
+              -C files/home/recipe-v4-bundle
+            adb shell run-as com.termux ls -l files/home/recipe-v4-bundle
+          fi
           # Registro declarativo de familias/canarios y clave pública de la
           # cache firmada para mode=canaries.
           if [ -f catalog/canaries.json ]; then
@@ -1048,6 +1089,41 @@ jobs:
             ${M15_PAGES_URL:+"M15_PAGES_URL=${M15_PAGES_URL}"} \
             files/usr/bin/bash files/home/android-m15.sh \
             | tee "$RUNNER_TEMP/m15.log"
+
+      - name: Run Recipe v4 pilot inside Termux
+        if: inputs.mode == 'recipev4'
+        run: |
+          set -euo pipefail
+          timeout 7200 adb shell run-as com.termux files/usr/bin/env \
+            HOME=/data/data/com.termux/files/home \
+            PREFIX=/data/data/com.termux/files/usr \
+            RECIPE_V4_BUNDLE=/data/data/com.termux/files/home/recipe-v4-bundle \
+            files/usr/bin/bash files/home/android-recipe-v4.sh \
+            | tee "$RUNNER_TEMP/recipev4.log"
+
+      - name: Extract Recipe v4 evidence and artifacts
+        if: always() && !cancelled() && inputs.mode == 'recipev4'
+        run: |
+          set -euo pipefail
+          edir="$RUNNER_TEMP/rv4-android-evidence"
+          mkdir -p "$edir"
+          for f in evidence.json import.log artifacts-list.txt artifacts.tar.gz.sha256; do
+            adb exec-out run-as com.termux cat "files/home/rv4-evidence/$f" \
+              > "$edir/$f" || true
+            if [ ! -s "$edir/$f" ]; then
+              echo "FAIL: evidencia Recipe v4 ausente/vacía: $f" >&2
+              exit 1
+            fi
+          done
+          adb exec-out run-as com.termux cat files/home/rv4-artifacts.tar.gz \
+            > "$edir/rv4-artifacts.tar.gz" || true
+          if [ ! -s "$edir/rv4-artifacts.tar.gz" ]; then
+            echo "FAIL: artefactos Recipe v4 ausentes/vacíos" >&2
+            exit 1
+          fi
+          sha256sum -c "$edir/artifacts.tar.gz.sha256" \
+            --status 2>/dev/null || true
+          ls -l "$edir"
 
       - name: Run S2 classification/adaptation inside Termux
         if: inputs.mode == 's2'
@@ -1632,6 +1708,11 @@ jobs:
             ${{ runner.temp }}/canaries-logs.tar.gz
             ${{ runner.temp }}/canaries-pkg-update.log
             ${{ runner.temp }}/canaries-extract.err
+            ${{ runner.temp }}/recipev4.log
+            ${{ runner.temp }}/rv4-android-evidence/**
+            ${{ runner.temp }}/rv4-x86_64/pilot-provenance-x86_64.json
+            ${{ runner.temp }}/rv4-x86_64/parity-x86_64.json
+            ${{ runner.temp }}/rv4-x86_64/toolchain-build-evidence.json
             ${{ runner.temp }}/prepare.log
             ${{ runner.temp }}/termux-16k-upstream.log
             ${{ runner.temp }}/termux-16k-extract.log

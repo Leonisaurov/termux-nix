@@ -90,6 +90,9 @@ def main() -> int:
     def nix_cmd(*cmd: str) -> subprocess.CompletedProcess:
         return run(["nix", *cmd])
 
+    def nix_inst(path: Path, name: str) -> subprocess.CompletedProcess:
+        return run(["nix-instantiate", str(path), "-A", name])
+
     report = {
         "schema": 1,
         "arch": args.arch,
@@ -104,9 +107,7 @@ def main() -> int:
     for name in sorted(packages):
         info = drvs[name]
         pname = packages[name]["pname"]
-        inst = nix_cmd(
-            "--extra-experimental-features", "nix-command",
-            "instantiate", str(args.default_nix), "-A", name)
+        inst = nix_inst(args.default_nix, name)
         if inst.returncode != 0:
             raise SystemExit(
                 f"nix-instantiate falló para {name}: {inst.stderr}")
@@ -143,12 +144,8 @@ def main() -> int:
                 nix_input_drvs[path] = list(val)
         nix_outputs = nix_entry.get("outputs") or {}
         nix_out = (nix_outputs.get("out") or {}).get("path", "")
-        refs_proc = nix_cmd(
-            "--extra-experimental-features", "nix-command",
-            "store", "query", "--references", actual_drv)
-        if refs_proc.returncode != 0:
-            refs_proc = run(["nix-store", "--query", "--references",
-                              actual_drv])
+        refs_proc = run(["nix-store", "--query", "--references",
+                          actual_drv])
         if refs_proc.returncode != 0:
             raise SystemExit(
                 f"nix-store --query --references falló para {name}: "
