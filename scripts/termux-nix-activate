@@ -484,7 +484,7 @@ def python_wrapper_source(prefix, real):
         '  fi\n'
         '  export PYTHONPATH\n'
         'fi\n'
-        'exec "' + real + '" "$@"\n').encode()
+        'exec -a "$0" "' + real + '" "$@"\n').encode()
     _write_wrapper_file(wpath, content)
     # sitecustomize en el directorio privado del wrapper: tras fijar
     # sys.prefix, retira PYTHONHOME/PYTHONPATH de os.environ para que los
@@ -4294,7 +4294,7 @@ python_wrapper_source() { # real-store-python -> imprime ruta del wrapper
         printf '%s\n' '  fi'
         printf '%s\n' '  export PYTHONPATH'
         printf '%s\n' 'fi'
-        printf 'exec "%s" "$@"\n' "$real"
+        printf 'exec -a "$0" "%s" "$@"\n' "$real"
     } > "$tmp" || die "no se pudo escribir el wrapper Python: $tmp"
     chmod 0755 "$tmp" || die "no se pudo marcar ejecutable $tmp"
     mv -Tf -- "$tmp" "$wpath" \
