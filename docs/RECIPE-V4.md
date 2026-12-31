@@ -202,18 +202,29 @@ Identidades x86_64 (aarch64 y log completo en el artefacto de CI
 
 La construcción nativa Android (artefactos reales, NAR hashes, segundo build
 independiente con `$PREFIX/bin/dpkg-deb` mutable oculto y fallos cerrados) se
-ejecuta con el workflow `android-emulator.yml` en modo `recipev4`; los
-resultados y run ID exactos se registran en `HANDOFF.md`/`PROGRESS.md` y en el
-artefacto de CI.
+ejecuta con **Termux Runtime Fast/PRoot** en GitHub Actions
+(`.github/workflows/recipe-v4-pilot.yml`, job `runtime`), adaptando la
+infraestructura de `m21-proot-matrix.yml` y `proot-termux/termux-runtime`.
+La cualificación final con SELinux enforcing real usa el MicroVM aarch64 del
+mismo workflow tras pasar los tests ligeros. El AVD Android completo se reserva
+para lo que exige framework/aplicación Android.
 
 ### Separación de planos
 
 - **Host Linux (Ubuntu)**: construcción del toolchain S1 v1 por extracción de
   `.deb`; instanciación y paridad de derivaciones con Nix 2.36 para x86_64 y
-  aarch64; evaluación offline del flake.
-- **Android/Termux (AVD x86_64)**: ejecución real del builder inmutable del
-  store, construcción de los 7 paquetes, verificación de payload/metadata/
-  symlinks y reconstrucción independiente.
+  aarch64; evaluación offline del flake; generación de artefactos que se
+  reutilizan en los jobs de runtime.
+- **Termux Runtime Fast/PRoot (x86_64)**: ejecución real del builder inmutable
+  del store, construcción de los 7 paquetes, verificación de payload/metadata/
+  symlinks, segundo build independiente con `$PREFIX/bin/dpkg-deb` oculto,
+  fallos cerrados y comparación cross-backend de `drvPath`/`outPath`/NAR hash/
+  referencias. `--selinux simulated` se registra explícitamente como
+  simulación, nunca como enforcement del kernel.
+- **Termux Runtime MicroVM (aarch64, SELinux enforcing)**: cualificación final
+  con policy AOSP aplicada por el kernel y seccomp del guest.
+- **AVD Android completo**: solo para comportamiento de framework/APK/Termux
+  app; no se usa para la iteración de Recipe v4.
 - **Runtime del payload**: distinto de la construcción. RV4-1 cualifica
   construcción y estructura; la ejecución funcional del payload en Android no
   es un gate de esta tarea y se reporta aparte.
@@ -283,11 +294,12 @@ python3 scripts/recipe-v4-toolchain.py verify \
   --manifest toolchains/recipe-v4/x86_64.json --arch x86_64
 
 # Preparación host + paridad Nix (requiere Nix 2.36 y /data/data escribible)
-bash ci/recipe-v4-host.sh --arch x86_64 --index Packages --out-dir /path/out
+bash ci/recipe-v4-host.sh --arch x86_64 \
+  --index pilot/recipe-v4/Packages-x86_64 --live-index Packages \
+  --out-dir /path/out
 
-# AVD Android (CI, no publicante)
-gh workflow run android-emulator.yml --repo Leonisaurov/termux-nix \
-  --ref feat/recipe-v4-immutable-builders \
-  -f mode=recipev4 -f api_level=33 -f page_size=4k \
-  -f release_tag=v0.4.2-m22
+# Cualificación completa Recipe v4 en CI (host x86_64/aarch64 + Fast/PRoot +
+# SELinux simulado + MicroVM aarch64 final; sin publicación)
+gh workflow run recipe-v4-pilot.yml --repo Leonisaurov/termux-nix \
+  --ref feat/recipe-v4-immutable-builders -f run_microvm=true
 ```

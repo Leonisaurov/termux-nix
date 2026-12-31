@@ -306,3 +306,179 @@ jobs:
             ${{ runner.temp }}/baseline-evidence-${{ matrix.name }}/**
           if-no-files-found: warn
           retention-days: 14
+
+  microvm-final:
+    name: Termux Runtime MicroVM aarch64 (SELinux enforcing) baseline final
+    needs: [baseline-repro, runtime]
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    env:
+      SELINUX_PREFIX: ${{ github.workspace }}/.ci/selinux-prefix
+      SELINUX_SOURCE_CACHE: ${{ github.workspace }}/.ci/selinux-src-cache
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: termux-nix
+
+      - uses: actions/checkout@v4
+        with:
+          repository: Leonisaurov/proot-termux
+          ref: 0317fa618432d7350f2f2d7a4bc941144cde5643
+          path: proot-termux
+
+      - name: Install microVM and Nix build dependencies
+        run: |
+          set -euo pipefail
+          sudo rm -f /etc/apt/sources.list.d/microsoft* /etc/apt/sources.list.d/azure* || true
+          sudo apt-get update
+          sudo apt-get install --yes build-essential flex bison bc libssl-dev \
+            libelf-dev m4 pkg-config libtalloc-dev jq curl ca-certificates \
+            xz-utils openssl qemu-system-arm qemu-utils e2fsprogs fakeroot \
+            clang lld
+
+      - name: Cache pinned kernel tarball and aarch64 Image
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/termux-runtime/microvm
+          key: m21-proot-kernel-6.6-aarch64-v1-${{ hashFiles('proot-termux/termux-runtime/microvm/build-microvm.sh') }}
+
+      - name: Cache pinned SELinux/SecComp policy sources
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/termux-runtime/policy-sources
+            ~/.cache/termux-runtime/aosp-selinux
+            .ci/selinux-prefix
+            .ci/selinux-src-cache
+          key: m21-proot-policy-cache-arm-v1-${{ hashFiles('proot-termux/termux-runtime/scripts/build-seccomp-policy-pack.py', 'proot-termux/termux-runtime/scripts/build-aosp-selinux-pack.py', 'proot-termux/termux-runtime/scripts/build-selinux-tools.sh') }}
+
+      - name: Build microVM image for aarch64 (Linux 6.6 + AOSP SELinux)
+        run: |
+          set -euo pipefail
+          TMPDIR="$RUNNER_TEMP" bash proot-termux/termux-runtime/microvm/build-microvm.sh \
+            --arch aarch64 --out "$RUNNER_TEMP/microvm-image" --jobs 4
+          python3 - "$RUNNER_TEMP/microvm-image/manifest.json" <<'PY'
+          import json, sys
+          m = json.load(open(sys.argv[1]))
+          assert m["arch"] == "aarch64", m
+          assert m["selinux_expected"] == "enforcing", m
+          assert m["kernel_version"] == "6.6", m
+          assert m["policy_sha256"], m
+          print("microVM manifest OK:", m["arch"], m["kernel_image"], m["policy_path"])
+          PY
+
+      - name: Build runtime helpers, SELinux evaluator and aarch64 rootfs
+        run: |
+          set -euo pipefail
+          TMPDIR="$RUNNER_TEMP" bash proot-termux/proot/scripts/build-native.sh --skip-package
+          SELINUX_PREFIX="$SELINUX_PREFIX" SELINUX_SOURCE_CACHE="$SELINUX_SOURCE_CACHE" \
+            bash proot-termux/termux-runtime/scripts/build-selinux-tools.sh
+          SELINUX_PREFIX="$SELINUX_PREFIX" bash proot-termux/termux-runtime/build.sh
+          test -x proot-termux/termux-runtime/src/termux-context
+          test -x proot-termux/termux-runtime/src/termux-selinux
+          bash proot-termux/termux-runtime/termux setup --arch aarch64
+          bash proot-termux/termux-runtime/termux env create baseline-final --arch aarch64
+
+      - name: Download and verify signed bootstrap aarch64
+        run: |
+          set -euo pipefail
+          cache="$HOME/.cache/termux-runtime/termux-nix"
+          mkdir -p "$cache"
+          base="https://github.com/Leonisaurov/termux-nix/releases/download/v0.4.2-m22"
+          sha=d253e93fde955f6b8dd4c6e59de099eca6701602ae9546f8f960593938ac4cbc
+          for f in bootstrap-aarch64.tar.gz bootstrap-aarch64.tar.gz.json bootstrap-aarch64.tar.gz.json.sig; do
+            [ -f "$cache/$f" ] || curl -fsSL --retry 3 --max-time 900 -o "$cache/$f" "$base/$f"
+          done
+          echo "$sha  $cache/bootstrap-aarch64.tar.gz" | sha256sum -c -
+          openssl pkeyutl -verify -pubin \
+            -inkey termux-nix/keys/catalog-metadata.pub.pem -rawin \
+            -in "$cache/bootstrap-aarch64.tar.gz.json" \
+            -sigfile "$cache/bootstrap-aarch64.tar.gz.json.sig" >/dev/null
+          grep -q "\"sha256\": \"$sha\"" "$cache/bootstrap-aarch64.tar.gz.json"
+
+      - name: Prepare aarch64 termux-nix rootfs
+        run: |
+          set -euo pipefail
+          python3 proot-termux/termux-runtime/scripts/prepare-nix-rootfs.py \
+            --base-rootfs "$HOME/.termux-runtime/rootfs" \
+            --bootstrap "$HOME/.cache/termux-runtime/termux-nix/bootstrap-aarch64.tar.gz" \
+            --out "$HOME/.termux-runtime/envs/aarch64/baseline-final/rootfs" \
+            --sha256 d253e93fde955f6b8dd4c6e59de099eca6701602ae9546f8f960593938ac4cbc \
+            --termux-nix-repo "$GITHUB_WORKSPACE/termux-nix"
+
+      - name: Build labeled aarch64 ext4 rootfs image with fixed tools
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          extra_args=()
+          for f in termux-nix termux-nix-activate termux-nix-profile-hook \
+                   termux-nix-bootstrap nix-bootstrap-init; do
+            extra_args+=(--extra "termux-nix/scripts/$f:/data/data/com.termux/files/usr/share/rv4-fixed-tools/$f")
+          done
+          extra_args+=(--extra "termux-nix/ci/baseline-regression-runtime.sh:/data/data/com.termux/files/usr/bin/rv4-baseline-runtime.sh")
+          python3 proot-termux/termux-runtime/microvm/build-rootfs-image.py \
+            --rootfs "$HOME/.termux-runtime/envs/aarch64/baseline-final/rootfs" \
+            --out "$RUNNER_TEMP/nix-rootfs.img" \
+            --init "$RUNNER_TEMP/microvm-image/microvm-init" \
+            --contexts proot-termux/termux-runtime/policies/selinux/aosp-android13-plat-vendor-ts28/contexts.bin \
+            --resolver proot-termux/termux-runtime/src/termux-context \
+            --seccomp-dir proot-termux/termux-runtime/policies/seccomp \
+            "${extra_args[@]}"
+
+      - name: Run baseline qualification inside enforcing aarch64 microVM
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          set -uo pipefail
+          set +e
+          python3 proot-termux/termux-runtime/microvm/run-microvm.py \
+            --image "$RUNNER_TEMP/microvm-image" --arch aarch64 \
+            --rootfs-image "$RUNNER_TEMP/nix-rootfs.img" \
+            --mode auto --timeout 3600 --network \
+            --json-out "$RUNNER_TEMP/baseline-microvm-exec.json" \
+            --env FIXED_TOOLS=/data/data/com.termux/files/usr/share/rv4-fixed-tools \
+            --env RV4_BACKEND_LABEL=microvm-aarch64-selinux-enforcing \
+            -- bash /data/data/com.termux/files/usr/bin/rv4-baseline-runtime.sh \
+            > "$RUNNER_TEMP/baseline-microvm.log" \
+            2> "$RUNNER_TEMP/baseline-microvm.err"
+          rc=$?
+          set -e
+          echo "microVM baseline rc=$rc"
+          tail -n 100 "$RUNNER_TEMP/baseline-microvm.log"
+          cat "$RUNNER_TEMP/baseline-microvm.err" >&2 || true
+          [ "$rc" -eq 0 ]
+          grep -q 'RESULTADO: FAILS=0' "$RUNNER_TEMP/baseline-microvm.log"
+          grep -q 'BASELINE_REGRESSION_SUMMARY_JSON=' "$RUNNER_TEMP/baseline-microvm.log"
+          python3 - "$RUNNER_TEMP/baseline-microvm.log" \
+            "$RUNNER_TEMP/baseline-microvm-exec.json" <<'PY'
+          import json, re, sys
+          log = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+          meta = json.load(open(sys.argv[2]))
+          assert meta.get("selinux_enforcing_verified") is True, meta
+          assert meta.get("context_check_ok") is True and meta.get("enforce_check_ok") is True, meta
+          assert (meta.get("context") or "").startswith("u:r:untrusted_app_27:s0:"), meta
+          m = re.search(r"^BASELINE_REGRESSION_SUMMARY_JSON=(\{.*\})$", log, re.M)
+          assert m, "falta BASELINE_REGRESSION_SUMMARY_JSON"
+          summary = json.loads(m.group(1))
+          assert summary.get("ok") is True, summary
+          assert summary.get("backend") == "microvm-aarch64-selinux-enforcing", summary
+          open("baseline-microvm-summary.json", "w").write(
+              json.dumps(summary, indent=2, sort_keys=True) + "\n")
+          print("RESULTADO: PASS baseline MicroVM aarch64 SELinux enforcing")
+          PY
+
+      - name: Upload microVM baseline evidence
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: baseline-microvm-aarch64-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/microvm-image/manifest.json
+            ${{ runner.temp }}/baseline-microvm.log
+            ${{ runner.temp }}/baseline-microvm.err
+            ${{ runner.temp }}/baseline-microvm-exec.json
+            baseline-microvm-summary.json
+          if-no-files-found: warn
+          retention-days: 14
