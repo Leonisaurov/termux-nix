@@ -1516,6 +1516,23 @@ class HookTests(ModernBase):
         self.assertIn("lockProfile(*locks.profileLock, profile);", lock_fn)
 
 
+    def test_patch_0008_preserva_fds_de_lock_al_invocar_hook(self):
+        # Nix cierra los descriptores ajenos al exec; el parche debe retener
+        # explícitamente ambos locks para que el hook y su Nix anidado puedan
+        # verificar la posesión heredada en vez de perderse al invocar el hook.
+        patch = (ROOT / "packages" / "nix" /
+                 "0008-termux-profile-hook.patch").read_text()
+        start = patch.index("static void termuxActivateProfile(")
+        end = patch.index("struct CmdProfileAdd")
+        fn = patch[start:end]
+        self.assertIn("std::vector<FdRedirection> lockFds{", fn)
+        self.assertIn("{.from = locks.extFd, .to = locks.extFd},", fn)
+        self.assertIn("{.from = locks.profileFd, .to = locks.profileFd},", fn)
+        self.assertIn("spawnProgram(", fn)
+        self.assertIn("int status = pid.wait();", fn)
+        self.assertIn("termuxInheritedLockFdIsValid", patch)
+        self.assertIn("flock(fd, LOCK_EX | LOCK_NB)", patch)
+
     def test_patch_0008_expone_remove_element_atomico(self):
         # PERF-005: el parche nativo retira y añade en una sola generación;
         # el hook y pkg (termux-nix) usan esa primitiva.
