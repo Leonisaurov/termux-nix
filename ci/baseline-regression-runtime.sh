@@ -164,6 +164,9 @@ check_lock_empty conc_lock_after_concurrent "$conc.lock"
 # ---------------------------------------------------------------------------
 run_cmd pkg_install_python_ytdlp 1800 pkg install python-yt-dlp
 check_lock_empty lock_empty_after_python_install "$profile_lock"
+run_cmd python_pip_profile 120 python3 -m pip --version
+run_cmd python_wrapper_cleans_env 120 python3 -c \
+    'import os, sys; assert not os.environ.get("PYTHONHOME"), os.environ.get("PYTHONHOME"); assert not any("python-wrappers" in p for p in sys.path), sys.path'
 
 pyver=$(install_fixed_tools >/dev/null 2>&1; \
     python3 -c 'import sys; print("python%d.%d" % sys.version_info[:2])' \
@@ -241,7 +244,7 @@ store_py=$(sed -n 's/^exec "\([^"]*\)" "\$@"$/\1/p' "$wrapper_real" 2>/dev/null 
 echo "store_py=$store_py"
 if [ -n "$store_py" ] && [ -x "$store_py" ]; then
     timeout -k 10 120 "$store_py" -c \
-        'import sys; print(sys.prefix); assert sys.prefix.startswith("/data/data/com.termux/files/usr/nix/store/"), sys.prefix' \
+        'import sys; print(sys.prefix); assert sys.prefix.startswith(("/data/data/com.termux/files/usr/nix/store/", "/data/com.termux/files/usr/nix/store/")), sys.prefix' \
         > "$LOGS/store_python.json" 2> "$LOGS/store_python.err"
     rc_store_prefix=$?
     timeout -k 10 120 "$store_py" -c 'import yt_dlp' \

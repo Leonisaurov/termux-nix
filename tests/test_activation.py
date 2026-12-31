@@ -2305,6 +2305,56 @@ class MaintenanceTests(ActivationBase):
         self.assertNotIn("failed-masked", log)
         self.assertEqual(leftovers, [], leftovers)
 
+    def _pip_generation(self, gen_name, postinst_delete=False):
+        pip_pkg = self.package("pip-pkg", {
+            "lib/python3.14/site-packages/pip/__init__.py": "PIP=1\n"}, {})
+        files = {"bin/tool": "tool\n"}
+        scripts = {}
+        if postinst_delete:
+            scripts["postinst"] = (
+                "#!/bin/sh\n"
+                "rm -rf \"$PREFIX/lib/python3.14/site-packages/pip\"\n")
+        py_pkg = self.package("py-pkg-" + gen_name, files, scripts)
+        gen = self.store / gen_name
+        (gen / "bin").mkdir(parents=True)
+        for p in py_pkg.rglob("*"):
+            if p.is_file() and "nix-support" not in p.parts:
+                rel = p.relative_to(py_pkg)
+                (gen / rel).parent.mkdir(parents=True, exist_ok=True)
+                (gen / rel).symlink_to(p)
+        sp = gen / "lib/python3.14/site-packages"
+        sp.mkdir(parents=True)
+        (sp / "pip").symlink_to(pip_pkg / "lib/python3.14/site-packages/pip")
+        return gen, pip_pkg
+
+    def test_postinst_que_borra_site_packages_pip_se_restaura(self):
+        # El postinst real de python borra $PREFIX/lib/python3.14/site-packages/pip
+        # si no detecta python-pip de APT. El perfil Nix debe conservar el enlace
+        # de la generación tras el mantenimiento.
+        gen, _pkg = self._pip_generation(
+            "gen-pip-a", postinst_delete=True)
+        self.run_engine(gen)
+        pip_init = (self.prefix / "lib/python3.14/site-packages/pip"
+                     / "__init__.py")
+        self.assertTrue(pip_init.is_file(), "pip no restaurado tras postinst")
+        self.assertEqual(pip_init.read_text(), "PIP=1\n")
+
+    def test_materialized_ausente_en_delta_se_recrea_sin_error(self):
+        gen_a, _pkg = self._pip_generation("gen-pip-b")
+        self.run_engine(gen_a)
+        target = self.prefix / "lib/python3.14/site-packages/pip"
+        self.assertTrue(target.is_symlink())
+        # Simula journal con directorio materializado cuyo contenido fue retirado
+        # por un postinst (caso real: python retira pip tras py3compile).
+        with self.journal.open("a", encoding="utf-8") as fh:
+            fh.write(f"materialized\t{target}\t{gen_a}/lib/python3.14/site-packages/pip\t-\t-\n")
+        target.unlink()
+        gen_b, _pkg2 = self._pip_generation("gen-pip-c")
+        r = self.run_engine(gen_b, "--upgrade-from", str(gen_a))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(target.is_symlink() or target.is_dir())
+        self.assertEqual((target / "__init__.py").read_text(), "PIP=1\n")
+
 
 class FastPathTests(unittest.TestCase):
     """Equivalencia fast path (python3) vs fallback bash puro."""
