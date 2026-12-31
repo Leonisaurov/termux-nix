@@ -149,6 +149,8 @@ jobs:
     name: Private bootstrap ${{ matrix.arch }} (CI artifact, no publish)
     runs-on: ubuntu-24.04
     timeout-minutes: 180
+    env:
+      PREFIX: /data/data/com.termux/files/usr
     strategy:
       fail-fast: false
       matrix:
