@@ -188,6 +188,7 @@ jobs:
       - name: Preparar piloto Recipe v4 en host (toolchain S1 v1 + paridad Nix)
         if: inputs.mode == 'recipev4'
         env:
+          PREFIX: /data/data/com.termux/files/usr
           SOURCE_COMMIT: ${{ github.sha }}
           CONVERTER_REV: ${{ github.sha }}
           PILOT_GENERATED: 2026-12-31T00:00:00Z
