@@ -224,6 +224,44 @@ def main() -> int:
         }
         print(f"{'PASS' if ok else 'FAIL'}: paridad Nix Recipe v4 "
               f"{name} drv={actual_drv} out={nix_out}")
+        if not ok:
+            print("  checks=" + json.dumps(
+                {k: v for k, v in checks.items() if not v},
+                sort_keys=True))
+            print("  expectedDrv=" + expected_drv)
+            print("  expectedOut=" + info["out_path"])
+            print("  builder=" + str(nix_entry.get("builder"))
+                  + " pyBuilder=" + py_entry["builder"])
+            print("  argsEqual=" + str(
+                nix_entry.get("args") == py_entry["args"]))
+            if nix_entry.get("args") != py_entry["args"]:
+                na = nix_entry.get("args") or []
+                pa = py_entry["args"]
+                for idx in range(max(len(na), len(pa))):
+                    a = na[idx] if idx < len(na) else "<none>"
+                    b = pa[idx] if idx < len(pa) else "<none>"
+                    if a != b:
+                        print(f"  arg[{idx}] nix={a!r}")
+                        print(f"  arg[{idx}] py ={b!r}")
+                        break
+            print("  envEqual=" + str(
+                (nix_entry.get("env") or {}) == py_entry["env"]))
+            if (nix_entry.get("env") or {}) != py_entry["env"]:
+                ne = nix_entry.get("env") or {}
+                pe = py_entry["env"]
+                for k in sorted(set(ne) | set(pe)):
+                    if ne.get(k) != pe.get(k):
+                        print(f"  env[{k}] nix={str(ne.get(k))[:200]!r}")
+                        print(f"  env[{k}] py ={str(pe.get(k))[:200]!r}")
+            print("  inputDrvsEqual=" + str(
+                nix_input_drvs == py_entry["inputDrvs"]))
+            if nix_input_drvs != py_entry["inputDrvs"]:
+                print("  onlyNix=" + json.dumps(
+                    sorted(set(nix_input_drvs) - set(py_entry["inputDrvs"])))[:1000])
+                print("  onlyPy=" + json.dumps(
+                    sorted(set(py_entry["inputDrvs"]) - set(nix_input_drvs)))[:1000])
+            print("  inputSrcsEqual=" + str(
+                sorted(nix_input_srcs) == sorted(py_entry["inputSrcs"])))
     report["ok"] = not failures
     report["failures"] = failures
     args.report.parent.mkdir(parents=True, exist_ok=True)
