@@ -332,6 +332,41 @@ def _load_recipe_v3():
     return mod
 
 
+def _load_recipe_v4():
+    path = Path(__file__).resolve().with_name("termux-recipe-v4.py")
+    spec = importlib.util.spec_from_file_location("termux_recipe_v4", path)
+    if spec is None or spec.loader is None:
+        raise SystemExit(f"gen-flake: no se pudo cargar la receta v4: {path}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def load_recipe_v4_toolchain(path: Path | None, system: str) -> dict:
+    """Carga/valida el toolchain Recipe v4 para un sistema dado."""
+    mod = _load_recipe_v4()
+    arch = system[:-len("-android")] if system.endswith("-android") else system
+    try:
+        return mod.load_toolchain(path, arch=arch, system=system)
+    except mod.RecipeV4Error as exc:
+        raise SystemExit(f"gen-flake: Recipe v4 toolchain inválido: {exc}")
+
+
+def _validate_v4_pkg(pkg: dict, toolchain: dict) -> None:
+    if pkg.get("recipe_version") != 4:
+        return
+    if pkg.get("toolchainDigest") \
+            and pkg.get("toolchainDigest") != toolchain.get("toolchainDigest"):
+        raise SystemExit(
+            "gen-flake: toolchainDigest del paquete no coincide con el "
+            "manifiesto Recipe v4")
+    if pkg.get("toolchainId") \
+            and pkg.get("toolchainId") != toolchain.get("toolchainId"):
+        raise SystemExit(
+            "gen-flake: toolchainId del paquete no coincide con el "
+            "manifiesto Recipe v4")
+
+
 def derivation_script_v3(pkg: dict, deb_path: str, dep_paths: list[str]) -> str:
     """Receta v3: script v2 + bloque determinista de normalización de symlinks.
 
@@ -346,9 +381,31 @@ def derivation_script_v3(pkg: dict, deb_path: str, dep_paths: list[str]) -> str:
     return script.replace(marker, marker + "\n" + norm, 1)
 
 
-def derivation_script(pkg: dict, deb_path: str, dep_paths: list[str]) -> str:
+def derivation_script_v4(pkg: dict, deb_path: str, dep_paths: list[str],
+                           toolchain: dict) -> str:
+    """Receta v4: builder inmutable del store (ver scripts/termux-recipe-v4.py).
+
+    Debe coincidir exactamente con el script de default_nix_v4 del conversor
+    para que drvPath/outPath reconstruidos sean idénticos a los construidos.
+    """
+    mod = _load_recipe_v4()
+    try:
+        _validate_v4_pkg(pkg, toolchain)
+        return mod.builder_script(pkg, deb_path, dep_paths, toolchain)
+    except mod.RecipeV4Error as exc:
+        raise SystemExit(f"gen-flake: Recipe v4 inválida: {exc}")
+
+
+def derivation_script(pkg: dict, deb_path: str, dep_paths: list[str],
+                        toolchain: dict | None = None) -> str:
     """Emula la cadena indentada ''...'' de default.nix (indentación 10)."""
     rv = pkg.get("recipe_version", 1)
+    if rv == 4:
+        if toolchain is None:
+            raise SystemExit(
+                "gen-flake: Recipe v4 requiere --recipe-v4-toolchain / "
+                "manifiesto de toolchain")
+        return derivation_script_v4(pkg, deb_path, dep_paths, toolchain)
     if rv == 3:
         return derivation_script_v3(pkg, deb_path, dep_paths)
     if rv == 2:
@@ -433,15 +490,20 @@ def derivation_script_v2(pkg: dict, deb_path: str, dep_paths: list[str]) -> str:
 
 def aterm_drv(*, drv_name: str, system: str, out_path: str, out_env: str,
               input_drvs: list[tuple[str, list[str]]], input_srcs: list[str],
-              args: list[str]) -> str:
+              args: list[str], builder: str | None = None,
+              path_env: str | None = None,
+              extra_env: dict[str, str] | None = None) -> str:
     """Serialización ATerm idéntica a Derivation::unparse de Nix 2.36."""
+    builder_value = builder or f"{PREFIX}/bin/bash"
     env = {
-        "PATH": f"{PREFIX}/bin",
-        "builder": f"{PREFIX}/bin/bash",
+        "PATH": path_env or f"{PREFIX}/bin",
+        "builder": builder_value,
         "name": drv_name,
         "out": out_env,
         "system": system,
     }
+    for key, value in sorted((extra_env or {}).items()):
+        env[key] = value
     outputs = aterm_list([f"({aterm_unquoted('out')},{aterm_unquoted(out_path)},"
                           f"{aterm_unquoted('')},{aterm_unquoted('')})"])
     drvs = aterm_list([
@@ -455,7 +517,7 @@ def aterm_drv(*, drv_name: str, system: str, out_path: str, out_env: str,
     ])
     return ("Derive(" + outputs + "," + drvs + "," + srcs + ","
             + aterm_unquoted(system) + ","
-            + aterm_string(f"{PREFIX}/bin/bash") + ","
+            + aterm_string(builder_value) + ","
             + aterm_list([aterm_string(a) for a in args]) + ","
             + env_s + ")")
 
@@ -567,10 +629,39 @@ def _build_dependency_names(pkg: dict) -> list[str]:
     return names
 
 
-def reconstruct(packages: dict, system: str) -> dict:
+def _dedupe_drv_inputs(
+        inputs: list[tuple[str, list[str]]]) -> list[tuple[str, list[str]]]:
+    merged: dict[str, list[str]] = {}
+    for path, outs in inputs:
+        bucket = merged.setdefault(path, [])
+        for out in outs:
+            if out not in bucket:
+                bucket.append(out)
+    return [(path, merged[path]) for path in sorted(merged)]
+
+
+def reconstruct(packages: dict, system: str,
+                 toolchain: dict | None = None) -> dict:
     """Reconstruye el .drv y la salida de cada paquete del manifiesto."""
     drvs: dict[str, dict] = {}
     state: dict[str, int] = {}
+    rv4_any = any(isinstance(p, dict)
+                   and p.get("recipe_version") == 4
+                   for p in packages.values())
+    rv4_mod = _load_recipe_v4() if rv4_any else None
+    if rv4_any:
+        if toolchain is None:
+            raise SystemExit(
+                "gen-flake: hay paquetes Recipe v4 y falta el manifiesto "
+                "de toolchain")
+        try:
+            rv4_mod.validate_toolchain(toolchain, system=system)
+        except rv4_mod.RecipeV4Error as exc:
+            raise SystemExit(
+                f"gen-flake: Recipe v4 toolchain inválido: {exc}") from exc
+        for name, p in sorted(packages.items()):
+            if isinstance(p, dict) and p.get("recipe_version") == 4:
+                _validate_v4_pkg(p, toolchain)
 
     # NPS-013: ``depends`` es el grafo runtime (puede tener ciclos válidos de
     # metadatos Debian). Los ``inputDrvs`` de Nix deben ser acíclicos: se
@@ -654,31 +745,60 @@ def reconstruct(packages: dict, system: str) -> dict:
                     f"gen-flake: {name} depende de {dep}, ausente del manifiesto")
             deps.append((dep, compute(dep)))
         dep_paths = [di["out_path"] for _d, di in deps]
-        args = ["-c", derivation_script(pkg, fixed_flat_path(
-            f"termux-{pname}-{safe}-{arch}.deb", pkg["sha256"]), dep_paths)]
+        is_v4 = pkg.get("recipe_version") == 4
         deb = fixed_flat_path(
             f"termux-{pname}-{safe}-{arch}.deb", pkg["sha256"])
+        if is_v4:
+            script = derivation_script_v4(pkg, deb, dep_paths, toolchain)
+            builder = rv4_mod.bash_path(toolchain)
+            path_env = rv4_mod.path_env(toolchain)
+            extra_env = {"LD_LIBRARY_PATH": rv4_mod.lib_path_env(toolchain)}
+            args = ["--noprofile", "--norc", "-e", "-o", "pipefail",
+                    "-c", script]
+        else:
+            script = derivation_script(pkg, deb, dep_paths)
+            builder = None
+            path_env = None
+            extra_env = None
+            args = ["-c", script]
         masked_inputs = [(di["hash_input"], ["out"]) for _d, di in deps]
+        if is_v4:
+            masked_inputs += rv4_mod.toolchain_hash_inputs(toolchain)
+        masked_inputs = _dedupe_drv_inputs(masked_inputs)
         # Hash de la derivación con outputs enmascarados (Nix 2.36).
         masked = aterm_drv(
             drv_name=drv_name, system=system, out_path="", out_env="",
-            input_drvs=masked_inputs, input_srcs=[deb], args=args)
+            input_drvs=masked_inputs, input_srcs=[deb], args=args,
+            builder=builder, path_env=path_env, extra_env=extra_env)
         drv_hash = sha256_hex(masked.encode())
         out_path = make_output_path(drv_hash, drv_name)
         # hashInput: salida presente; lo usan los derivados como clave.
         preserved = aterm_drv(
             drv_name=drv_name, system=system, out_path=out_path,
             out_env=out_path, input_drvs=masked_inputs, input_srcs=[deb],
-            args=args)
+            args=args, builder=builder, path_env=path_env,
+            extra_env=extra_env)
         hash_input = sha256_hex(preserved.encode())
         # Derivación original publicada (referencias = inputs base; su
         # store path es el Deriver del narinfo). Solo se usa para verificar.
+        published_inputs = [(di["published_drv_path"], ["out"])
+                             for _d, di in deps]
+        if is_v4:
+            published_inputs += rv4_mod.toolchain_input_drvs(toolchain)
+        published_inputs = _dedupe_drv_inputs(published_inputs)
         full_published = aterm_drv(
             drv_name=drv_name, system=system, out_path=out_path,
-            out_env=out_path,
-            input_drvs=[(di["published_drv_path"], ["out"]) for _d, di in deps],
-            input_srcs=[deb], args=args)
-        refs = sorted({deb} | {di["published_drv_path"] for _d, di in deps})
+            out_env=out_path, input_drvs=published_inputs, input_srcs=[deb],
+            args=args, builder=builder, path_env=path_env,
+            extra_env=extra_env)
+        if is_v4:
+            refs = sorted(set(re.findall(
+                r'/data/data/com\.termux/files/usr/nix/store/'
+                r'[0-9a-df-np-sv-z]{32}-[A-Za-z0-9+._?=-]+',
+                full_published)))
+        else:
+            refs = sorted({deb} | {di["published_drv_path"]
+                                   for _d, di in deps})
         typ = "text" + "".join(":" + r for r in refs)
         published_drv_path = make_store_path(
             typ, "sha256:" + sha256_hex(full_published.encode()),
@@ -689,10 +809,14 @@ def reconstruct(packages: dict, system: str) -> dict:
         # output path no cambia: el hash enmascarado sustituye cada path de
         # inputDrv por el hashInput de su derivación.
         facade_inputs = [(di["drv_path"], ["out"]) for _d, di in deps]
+        if is_v4:
+            facade_inputs += rv4_mod.toolchain_facade_input_drvs(toolchain)
+        facade_inputs = _dedupe_drv_inputs(facade_inputs)
         full = aterm_drv(
             drv_name=drv_name, system=system, out_path=out_path,
             out_env=out_path, input_drvs=facade_inputs,
-            input_srcs=[deb], args=args)
+            input_srcs=[deb], args=args, builder=builder,
+            path_env=path_env, extra_env=extra_env)
         facade_drv_path = make_store_path(
             "text", "sha256:" + sha256_hex(full.encode()), drv_name + ".drv")
         result = {
@@ -707,6 +831,15 @@ def reconstruct(packages: dict, system: str) -> dict:
             "declared_deps": list(declared[name]),
             "dropped_cycle_deps": list(dropped_by_pkg.get(name, [])),
         }
+        if is_v4:
+            result["recipe_version"] = 4
+            result["toolchain_id"] = toolchain["toolchainId"]
+            result["toolchain_digest"] = toolchain["toolchainDigest"]
+            result["hidden_inputs"] = sorted(
+                c["facadeDrvPath"]
+                for c in toolchain["components"].values())
+            result["published_drv_content"] = full_published
+            result["published_drv_refs"] = list(refs)
         drvs[name] = result
         state[name] = 2
         return result
@@ -2998,6 +3131,10 @@ def catalog_provenance(catalog_data: dict, converter_rev: str = "",
             "hiddenInputs": p.get("hiddenInputs") or [],
             "logicalReferences": p.get("logicalReferences") or {},
         }
+        if p.get("recipeVersion") == 4:
+            identity[attr]["recipeVersion"] = p.get("recipeVersion")
+            identity[attr]["toolchainId"] = p.get("toolchainId")
+            identity[attr]["toolchainDigest"] = p.get("toolchainDigest")
         # NPS-013: solo los paquetes con ciclo runtime cortado añaden estos
         # campos; los catálogos acíclicos conservan metadata/identity/closure
         # y por tanto catalogId byte-idénticos.
@@ -3046,7 +3183,8 @@ def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
              checkpoint_tsv: Path | None = None,
              converter_rev: str = "",
              recipe_version: str = "",
-             candidate_v2: bool = False) -> dict:
+             candidate_v2: bool = False,
+             recipe_v4_toolchain: Path | None = None) -> dict:
     # source_flake (M21): flake de UNA fuente opt-in. Solo se exponen los
     # paquetes del catalog.tsv por fuente; las dependencias hacia
     # termux-main (presentes en el manifiesto combinado pero fuera de ese
@@ -3054,6 +3192,23 @@ def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
     # pero su .drv reconstruido sí viaja como extDeps para que
     # checkInvariants resuelva los inputDrvs del paquete de la fuente.
     # Sin este modo el comportamiento es idéntico al histórico de main.
+    packages_preview = json.loads(packages_json.read_text())
+    rv4_any = any(isinstance(p, dict) and p.get("recipe_version") == 4
+                   for p in packages_preview.values())
+    toolchain = None
+    if rv4_any:
+        if recipe_v4_toolchain is None:
+            raise SystemExit(
+                "gen-flake: hay paquetes Recipe v4 y falta --recipe-v4-toolchain")
+        toolchain = load_recipe_v4_toolchain(
+            recipe_v4_toolchain, f"{arch}-android")
+    elif recipe_v4_toolchain is not None:
+        raise SystemExit(
+            "gen-flake: --recipe-v4-toolchain exige paquetes recipe_version=4")
+    if rv4_any and (reuse_flake_tar is not None or checkpoint_tsv is not None):
+        raise SystemExit(
+            "gen-flake: Recipe v4 solo está soportado en la generación directa; "
+            "la integración de catálogo/checkpoint es RV4-2")
     if reuse_flake_tar is not None and checkpoint_tsv is not None:
         return _generate_snapshot(packages_json, arch, catalog_tsv, out_dir,
                                   generated, autonomy, reuse_flake_tar,
@@ -3068,9 +3223,9 @@ def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
                                converter_rev=converter_rev,
                                recipe_version=recipe_version,
                                candidate_v2=candidate_v2)
-    packages = json.loads(packages_json.read_text())
+    packages = packages_preview
     system = f"{arch}-android"
-    drvs = reconstruct(packages, system)
+    drvs = reconstruct(packages, system, toolchain=toolchain)
     catalog = load_catalog(catalog_tsv) if catalog_tsv else None
     autonomy_entries, autonomy_problems = _coerce_autonomy(autonomy)
     autonomy_ignored: dict[str, str] = dict(autonomy_problems)
@@ -3220,6 +3375,13 @@ def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
         prov_meta = _provides_names(pkg)
         if prov_meta:
             exposed[attr]["provides"] = prov_meta
+        if info.get("recipe_version") == 4:
+            # Identidad explícita Recipe v4: solo los paquetes v4 la llevan;
+            # ningún paquete histórico la hereda ni puede reinterpretarse.
+            exposed[attr]["recipeVersion"] = 4
+            exposed[attr]["toolchainId"] = info["toolchain_id"]
+            exposed[attr]["toolchainDigest"] = info["toolchain_digest"]
+            exposed[attr]["hiddenInputs"] = info["hidden_inputs"]
     for name in sorted(autonomy_entries):
         if name not in packages:
             autonomy_ignored.setdefault(
@@ -3299,6 +3461,11 @@ def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
     }
     if source_flake and ext_table:
         catalog_data["extDeps"] = ext_table
+    if toolchain is not None and any(
+            p.get("recipeVersion") == 4 for p in exposed.values()):
+        rv4_mod = _load_recipe_v4()
+        catalog_data["recipeV4Contract"] = rv4_mod.recipe_contract(toolchain)
+        catalog_data["hiddenDrvs"] = rv4_mod.hidden_toolchain_drvs(toolchain)
     catalog_data["provenance"] = catalog_provenance(
         catalog_data, converter_rev, recipe_version)
     (out_dir / "catalog.json").write_text(
@@ -3369,6 +3536,9 @@ def main() -> int:
     ap.add_argument("--candidate-adapter-v2", action="store_true",
                     help="candidato privado: construye S2 con s2-adapt-v2.py "
                          "(no modifica la v1 pública)")
+    ap.add_argument("--recipe-v4-toolchain", type=Path, default=None,
+                    help="manifiesto JSON del toolchain inmutable de Recipe v4 "
+                         "(obligatorio si el manifiesto tiene recipe_version=4)")
     args = ap.parse_args()
 
     autonomy = None
@@ -3382,7 +3552,8 @@ def main() -> int:
                       checkpoint_tsv=args.checkpoint_tsv,
                       converter_rev=args.converter_rev,
                       recipe_version=args.recipe_version,
-                      candidate_v2=args.candidate_adapter_v2)
+                      candidate_v2=args.candidate_adapter_v2,
+                      recipe_v4_toolchain=args.recipe_v4_toolchain)
     summary = {k: v for k, v in report.items() if k != "skipped_detail"}
     print(json.dumps(summary, indent=2, sort_keys=True))
     if report["skipped"]:

@@ -58,6 +58,7 @@ compression=xz
 compression_level=''
 parallel_compression=''
 recipe_version=1
+toolchain_manifest=
 metrics_out=
 done_file=
 failed_file=
@@ -122,9 +123,13 @@ uso: build-catalog.sh --arch ARCH --index PACKAGES --out-dir DIR [opciones]
   --parallel-compression true|false
                      parallel-compression de Nix 2.36 para zstd/xz
   --metrics-out FILE escribe métricas estructuradas JSON del lote
-  --recipe-version 1|2|3
+  --recipe-version 1|2|3|4
                      receta del conversor (default 1 histórica; 2 mueve en
-                     vez de copiar y cambia store paths: solo catálogos nuevos)
+                     vez de copiar y cambia store paths: solo catálogos nuevos;
+                     4 es el piloto privado con builder inmutable)
+  --toolchain-manifest FILE
+                     manifiesto del toolchain inmutable (obligatorio con
+                     --recipe-version 4)
   --only-names-file FILE
                      limitar el lote a estos nombres (p. ej. cierre del plan)
   --done-file FILE   checkpoint TSV (default DIR/catalog-done.tsv); cada
@@ -182,6 +187,7 @@ while [ $# -gt 0 ]; do
     --compression-level) compression_level=${2-}; shift 2 ;;
     --parallel-compression) parallel_compression=${2-}; shift 2 ;;
     --recipe-version) recipe_version=${2-}; shift 2 ;;
+    --toolchain-manifest) toolchain_manifest=${2-}; shift 2 ;;
     --only-names-file) only_names_file=${2-}; shift 2 ;;
     --metrics-out) metrics_out=${2-}; shift 2 ;;
     --done-file) done_file=${2-}; shift 2 ;;
@@ -232,7 +238,19 @@ fi
 [[ "$max_bytes" =~ ^[0-9]+$ ]] || die "--max-bytes debe ser un entero >= 0"
 [[ "$max_jobs" =~ ^[1-9][0-9]*$ ]] || die "--max-jobs debe ser un entero positivo"
 [[ "$prefetch_jobs" =~ ^[0-9]+$ ]] || die "--prefetch-jobs debe ser un entero >= 0"
-case "$recipe_version" in 1|2|3) ;; *) die "--recipe-version debe ser 1, 2 o 3" ;; esac
+case "$recipe_version" in 1|2|3|4) ;; *) die "--recipe-version debe ser 1, 2, 3 o 4" ;; esac
+if [ "$recipe_version" = 4 ]; then
+  [ -n "$toolchain_manifest" ] && [ -f "$toolchain_manifest" ] \
+    || die "--recipe-version 4 requiere --toolchain-manifest FILE existente"
+elif [ -n "$toolchain_manifest" ]; then
+  die "--toolchain-manifest solo se admite con --recipe-version 4"
+fi
+toolchain_args=()
+checkpoint_toolchain_args=()
+if [ -n "$toolchain_manifest" ]; then
+  toolchain_args=(--toolchain-manifest "$toolchain_manifest")
+  checkpoint_toolchain_args=(--toolchain-manifest "$toolchain_manifest")
+fi
 case "$compression" in xz|zstd) ;; *) die "--compression debe ser xz o zstd" ;; esac
 if [ -n "$compression_level" ] && ! [[ "$compression_level" =~ ^-?[0-9]+$ ]]; then
   die "--compression-level debe ser un entero"
@@ -538,7 +556,7 @@ else
   echo "== catálogo completo ($arch)"
   python3 "$repo_root/scripts/termux-apt-to-nix.py" \
     --index "$index" --arch "$arch" --all --recipe-version "$recipe_version" \
-    --out-dir "$catalog_dir"
+    "${toolchain_args[@]}" --out-dir "$catalog_dir"
 fi
 phase_mark convert
 
@@ -626,6 +644,7 @@ else
     --store-dir "$prefix/nix/store" \
     --recipe-version "$recipe_version" \
     --abi "$abi" \
+    "${checkpoint_toolchain_args[@]}" \
     --max-packages "$max_packages" --offset "$offset" \
     --max-seconds "$max_seconds" --max-bytes "$max_bytes" \
     --failed-file "$failed_file" \

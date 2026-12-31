@@ -213,10 +213,19 @@ def load_failure_policy():
     return mod
 
 
-def mismatched_outputs(spec: dict, entries: dict, arch: str) -> set[str]:
+def mismatched_outputs(spec: dict, entries: dict, arch: str,
+                         toolchain_path: str | None = None) -> set[str]:
     """Nombres cuyo store path registrado difiere del reconstruido actual."""
     gen = load_gen_flake()
-    drvs = gen.reconstruct(spec, f"{arch}-android")
+    toolchain = None
+    if any(isinstance(p, dict) and p.get("recipe_version") == 4
+           for p in spec.values()):
+        if not toolchain_path:
+            raise CheckpointError(
+                "hay paquetes Recipe v4 y falta --toolchain-manifest")
+        toolchain = gen.load_recipe_v4_toolchain(
+            Path(toolchain_path), f"{arch}-android")
+    drvs = gen.reconstruct(spec, f"{arch}-android", toolchain=toolchain)
     bad: set[str] = set()
     for name in sorted(spec):
         entry = entries.get((name, arch))
@@ -295,7 +304,9 @@ def cmd_select(args: argparse.Namespace) -> int:
     # entradas legacy cuyo outPath ya no coincide con el catálogo actual.
     mismatched: set[str] = set()
     if args.verify_outputs:
-        mismatched = mismatched_outputs(spec, entries, args.arch)
+        mismatched = mismatched_outputs(
+            spec, entries, args.arch,
+            toolchain_path=getattr(args, "toolchain_manifest", None))
 
     # Huella actual de cada paquete y motivo de reconstrucción.
     reasons: dict[str, str] = {}
@@ -586,6 +597,7 @@ def main(argv: list[str] | None = None) -> int:
     sel.add_argument("--batch-out", required=True)
     sel.add_argument("--reasons-out")
     sel.add_argument("--recipe-version", default="1")
+    sel.add_argument("--toolchain-manifest", default=None)
     sel.add_argument("--only-names-file",
                      help="limitar el lote a estos nombres (cierre del plan)")
     sel.add_argument("--abi", default="")

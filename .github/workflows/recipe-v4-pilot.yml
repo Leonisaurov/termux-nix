@@ -1,0 +1,128 @@
+name: recipe-v4-pilot-host
+
+# Cualificación de host del piloto privado Recipe v4 (sin publicación):
+# construye el toolchain inmutable con S1 v1, genera el piloto privado,
+# compara las derivaciones Python con Nix 2.36 real y evalúa el flake offline.
+# No toca main, Releases, tags, Pages ni binary cache públicos.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feat/recipe-v4-immutable-builders
+    paths:
+      - 'scripts/termux-recipe-v4.py'
+      - 'scripts/recipe-v4-toolchain*.py'
+      - 'scripts/verify-recipe-v4-parity.py'
+      - 'scripts/termux-apt-to-nix.py'
+      - 'scripts/gen-flake.py'
+      - 'scripts/build-catalog.sh'
+      - 'scripts/catalog-checkpoint.py'
+      - 'toolchains/recipe-v4/**'
+      - 'ci/recipe-v4-host.sh'
+      - 'ci/android-recipe-v4.sh'
+      - 'tests/test_recipe_v4.py'
+      - '.github/workflows/recipe-v4-pilot.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: recipe-v4-pilot-host-${{ github.ref }}-${{ github.sha }}
+  cancel-in-progress: false
+
+env:
+  PREFIX: /data/data/com.termux/files/usr
+
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, aarch64]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Tests unitarios Recipe v4 y contratos S1
+        run: |
+          set -euo pipefail
+          python3 -m py_compile scripts/termux-recipe-v4.py \
+            scripts/recipe-v4-toolchain.py scripts/recipe-v4-toolchain-build.py \
+            scripts/verify-recipe-v4-parity.py scripts/termux-apt-to-nix.py \
+            scripts/gen-flake.py scripts/catalog-checkpoint.py \
+            tests/test_recipe_v4.py
+          bash -n ci/recipe-v4-host.sh ci/android-recipe-v4.sh \
+            scripts/build-catalog.sh
+          python3 -m unittest tests.test_recipe_v4 tests.test_recipe_v3 \
+            tests.test_converter tests.test_gen_flake -v
+
+      - name: Instalar Nix 2.36.0 oficial
+        run: |
+          set -euo pipefail
+          sudo mkdir -p /nix
+          sudo chown "$(id -u):$(id -g)" /nix
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/nix.tar.xz" \
+            https://releases.nixos.org/nix/nix-2.36.0/nix-2.36.0-x86_64-linux.tar.xz
+          tar -xf "$RUNNER_TEMP/nix.tar.xz" -C /nix --strip-components=1
+          NIX_BIN=$(ls -d /nix/store/*-nix-2.36.0/bin | head -1)
+          echo "$NIX_BIN" >> "$GITHUB_PATH"
+          "$NIX_BIN/nix" --version
+
+      - name: Preparar prefijo lógico de Termux
+        run: |
+          set -euo pipefail
+          sudo mkdir -p "$PREFIX"
+          sudo chown -R "$(id -u):$(id -g)" /data/data
+
+      - name: Descargar y verificar índice APT de Termux
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/index"
+          curl -fsSL --retry 3 -A "TermuxNix/1.0" \
+            -o "$RUNNER_TEMP/index/Packages-${{ matrix.arch }}" \
+            "https://packages-cf.termux.dev/apt/termux-main/dists/stable/main/binary-${{ matrix.arch }}/Packages"
+          bash scripts/verify-termux-index.sh "${{ matrix.arch }}" \
+            "$RUNNER_TEMP/index/Packages-${{ matrix.arch }}" \
+            "$RUNNER_TEMP/index/verify-${{ matrix.arch }}" >/dev/null
+
+      - name: Preparar y cualificar piloto Recipe v4 en host
+        env:
+          SOURCE_COMMIT: ${{ github.sha }}
+          CONVERTER_REV: ${{ github.sha }}
+          PILOT_GENERATED: 2026-12-31T00:00:00Z
+        run: |
+          set -euo pipefail
+          bash ci/recipe-v4-host.sh \
+            --arch "${{ matrix.arch }}" \
+            --index "$RUNNER_TEMP/index/Packages-${{ matrix.arch }}" \
+            --out-dir "$RUNNER_TEMP/rv4-${{ matrix.arch }}"
+
+      - name: Evidencia y bundle del piloto
+        uses: actions/upload-artifact@v4
+        with:
+          name: recipe-v4-host-${{ matrix.arch }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/rv4-${{ matrix.arch }}/manifest-verify-${{ matrix.arch }}.json
+            ${{ runner.temp }}/rv4-${{ matrix.arch }}/toolchain-build.log
+            ${{ runner.temp }}/rv4-${{ matrix.arch }}/toolchain-build-evidence.json
+            ${{ runner.temp }}/rv4-${{ matrix.arch }}/toolchain-export.nar
+            ${{ runner.temp }}/rv4-${{ matrix.arch }}/pilot-convert/default.nix
+            ${{ runner.temp }}/rv4-${{ matrix.arch }}/pilot-convert/packages.json
+            ${{ runner.temp }}/rv4-${{ matrix.arch }}/pilot-convert/recipe-v4-toolchain.json
+            ${{ runner.temp }}/rv4-${{ matrix.arch }}/pilot-convert/report.json
+            ${{ runner.temp }}/rv4-${{ matrix.arch }}/pilot-flake/flake.nix
+            ${{ runner.temp }}/rv4-${{ matrix.arch }}/pilot-flake/catalog.json
+            ${{ runner.temp }}/rv4-${{ matrix.arch }}/parity-${{ matrix.arch }}.json
+            ${{ runner.temp }}/rv4-${{ matrix.arch }}/parity-${{ matrix.arch }}.log
+            ${{ runner.temp }}/rv4-${{ matrix.arch }}/flake-show-${{ matrix.arch }}.log
+            ${{ runner.temp }}/rv4-${{ matrix.arch }}/flake-eval-hello-description-${{ matrix.arch }}.txt
+            ${{ runner.temp }}/rv4-${{ matrix.arch }}/flake-eval-hello-drvPath-${{ matrix.arch }}.txt
+            ${{ runner.temp }}/rv4-${{ matrix.arch }}/flake-eval-hello-outPath-${{ matrix.arch }}.txt
+            ${{ runner.temp }}/rv4-${{ matrix.arch }}/pilot-provenance-${{ matrix.arch }}.json
+            ${{ runner.temp }}/rv4-${{ matrix.arch }}/recipe-v4-android-${{ matrix.arch }}.tar.gz
+            ${{ runner.temp }}/rv4-${{ matrix.arch }}/recipe-v4-android-${{ matrix.arch }}.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 14

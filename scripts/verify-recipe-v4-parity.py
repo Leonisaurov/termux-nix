@@ -1,0 +1,214 @@
+#!/usr/bin/env python3
+"""Verifica paridad real entre las derivaciones Recipe v4 de Python y Nix 2.36.
+
+Para cada paquete del manifiesto:
+  - instancia default.nix con el Nix real (`nix-instantiate`);
+  - compara builder, args, env, inputDrvs, inputSrcs, name, system, drvPath,
+    outPath y el contenido ATerm byte a byte con la reconstrucción Python
+    (scripts/gen-flake.py + scripts/termux-recipe-v4.py);
+  - compara referencias registradas en Nix (`nix-store --query --references`);
+  - escribe un informe JSON con todos los campos comparados.
+
+Uso:
+  scripts/verify-recipe-v4-parity.py --packages-json packages.json \
+      --toolchain-manifest toolchain.json --arch x86_64 \
+      --default-nix default.nix --report parity.json
+"""
+from __future__ import annotations
+
+import argparse
+import ast
+import hashlib
+import importlib.util
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+GEN_FLAKE = ROOT / "scripts" / "gen-flake.py"
+RECIPE_V4 = ROOT / "scripts" / "termux-recipe-v4.py"
+
+
+def load_module(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        raise SystemExit(f"no se pudo cargar {path}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def parse_aterm(content: str) -> dict:
+    tree = ast.parse(content, mode="eval")
+    call = tree.body
+    if not isinstance(call, ast.Call) or len(call.args) != 7:
+        raise SystemExit("ATerm Derive() inválido")
+    outputs = ast.literal_eval(call.args[0])
+    input_drvs = ast.literal_eval(call.args[1])
+    input_srcs = ast.literal_eval(call.args[2])
+    system = ast.literal_eval(call.args[3])
+    builder = ast.literal_eval(call.args[4])
+    args = ast.literal_eval(call.args[5])
+    env = dict(ast.literal_eval(call.args[6]))
+    return {
+        "outputs": [{"name": o[0], "path": o[1], "hashAlgo": o[2],
+                      "hash": o[3]} for o in outputs],
+        "inputDrvs": {p: list(outs) for p, outs in input_drvs},
+        "inputSrcs": [str(p) for p in input_srcs],
+        "system": str(system),
+        "builder": str(builder),
+        "args": [str(a) for a in args],
+        "env": {str(k): str(v) for k, v in env.items()},
+    }
+
+
+def run(cmd: list[str], env: dict | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run(cmd, env=env, capture_output=True, text=True)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--packages-json", required=True, type=Path)
+    ap.add_argument("--toolchain-manifest", required=True, type=Path)
+    ap.add_argument("--arch", required=True, choices=("x86_64", "aarch64"))
+    ap.add_argument("--default-nix", required=True, type=Path)
+    ap.add_argument("--report", required=True, type=Path)
+    ap.add_argument("--store-dir",
+                    default="/data/data/com.termux/files/usr/nix/store")
+    args = ap.parse_args()
+
+    gen = load_module("gen_flake_parity", GEN_FLAKE)
+    system = f"{args.arch}-android"
+    toolchain = gen.load_recipe_v4_toolchain(
+        args.toolchain_manifest, system)
+    packages = json.loads(args.packages_json.read_text())
+    drvs = gen.reconstruct(packages, system, toolchain=toolchain)
+
+    def nix_cmd(*cmd: str) -> subprocess.CompletedProcess:
+        return run(["nix", *cmd])
+
+    report = {
+        "schema": 1,
+        "arch": args.arch,
+        "system": system,
+        "toolchainId": toolchain["toolchainId"],
+        "toolchainDigest": toolchain["toolchainDigest"],
+        "recipeVersion": 4,
+        "nixVersion": nix_cmd("--version").stdout.strip(),
+        "packages": {},
+    }
+    failures = []
+    for name in sorted(packages):
+        info = drvs[name]
+        pname = packages[name]["pname"]
+        inst = nix_cmd(
+            "--extra-experimental-features", "nix-command",
+            "instantiate", str(args.default_nix), "-A", name)
+        if inst.returncode != 0:
+            raise SystemExit(
+                f"nix-instantiate falló para {name}: {inst.stderr}")
+        actual_drv = inst.stdout.strip().splitlines()[-1].strip()
+        expected_drv = info["published_drv_path"]
+        physical_drv = os.path.join(
+            args.store_dir, actual_drv.rsplit("/", 1)[-1])
+        content_path = Path(physical_drv)
+        if not content_path.is_file():
+            raise SystemExit(f"falta el .drv materializado: {content_path}")
+        actual_content = content_path.read_text()
+        expected_content = info["published_drv_content"]
+        show = nix_cmd(
+            "--extra-experimental-features", "nix-command",
+            "derivation", "show", actual_drv)
+        if show.returncode != 0:
+            raise SystemExit(
+                f"nix derivation show falló para {name}: {show.stderr}")
+        show_data = json.loads(show.stdout)
+        if actual_drv in show_data:
+            nix_entry = show_data[actual_drv]
+        elif len(show_data) == 1:
+            nix_entry = next(iter(show_data.values()))
+        else:
+            raise SystemExit(
+                f"nix derivation show sin entrada para {actual_drv}")
+        py_entry = parse_aterm(expected_content)
+        py_nix = parse_aterm(actual_content)
+        nix_input_drvs = {}
+        for path, val in (nix_entry.get("inputDrvs") or {}).items():
+            if isinstance(val, dict):
+                nix_input_drvs[path] = list(val.get("outputs") or [])
+            else:
+                nix_input_drvs[path] = list(val)
+        nix_outputs = nix_entry.get("outputs") or {}
+        nix_out = (nix_outputs.get("out") or {}).get("path", "")
+        refs_proc = nix_cmd(
+            "--extra-experimental-features", "nix-command",
+            "store", "query", "--references", actual_drv)
+        if refs_proc.returncode != 0:
+            refs_proc = run(["nix-store", "--query", "--references",
+                              actual_drv])
+        if refs_proc.returncode != 0:
+            raise SystemExit(
+                f"nix-store --query --references falló para {name}: "
+                f"{refs_proc.stderr}")
+        actual_refs = sorted(
+            line.strip() for line in refs_proc.stdout.splitlines()
+            if line.strip())
+        expected_refs = info["published_drv_refs"]
+        checks = {
+            "builder": nix_entry.get("builder") == py_entry["builder"],
+            "args": nix_entry.get("args") == py_entry["args"],
+            "env": (nix_entry.get("env") or {}) == py_entry["env"],
+            "inputDrvs": nix_input_drvs == py_entry["inputDrvs"],
+            "inputSrcs": sorted(nix_entry.get("inputSrcs") or [])
+            == sorted(py_entry["inputSrcs"]),
+            "name": nix_entry.get("name") == py_entry["env"].get("name"),
+            "system": nix_entry.get("system") == system
+            == py_entry["system"],
+            "drvPath": actual_drv == expected_drv
+            and py_nix["outputs"] == py_entry["outputs"],
+            "outPath": nix_out == info["out_path"]
+            == py_entry["outputs"][0]["path"],
+            "atermBytes": actual_content == expected_content,
+            "registeredReferences": actual_refs
+            == sorted(expected_refs),
+        }
+        ok = all(checks.values())
+        if not ok:
+            failures.append(name)
+        report["packages"][name] = {
+            "ok": ok,
+            "checks": checks,
+            "drvPath": actual_drv,
+            "expectedDrvPath": expected_drv,
+            "outPath": nix_out,
+            "expectedOutPath": info["out_path"],
+            "derivationSha256": hashlib.sha256(
+                actual_content.encode()).hexdigest(),
+            "expectedDerivationSha256": hashlib.sha256(
+                expected_content.encode()).hexdigest(),
+            "builder": nix_entry.get("builder"),
+            "args": nix_entry.get("args"),
+            "env": nix_entry.get("env"),
+            "inputDrvs": nix_input_drvs,
+            "inputSrcs": sorted(nix_entry.get("inputSrcs") or []),
+            "registeredReferences": actual_refs,
+            "expectedReferences": sorted(expected_refs),
+            "pname": pname,
+        }
+        print(f"{'PASS' if ok else 'FAIL'}: paridad Nix Recipe v4 "
+              f"{name} drv={actual_drv} out={nix_out}")
+    report["ok"] = not failures
+    report["failures"] = failures
+    args.report.parent.mkdir(parents=True, exist_ok=True)
+    args.report.write_text(
+        json.dumps(report, indent=2, sort_keys=True) + "\n")
+    print(f"RESULTADO: {'PASS' if not failures else 'FAIL'} "
+          f"(paquetes={len(packages)}, fallos={len(failures)})")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
