@@ -5331,3 +5331,107 @@ remoto (`result/bin/hello`) funcionan.
   - La primera invocación directa del helper `capture` sin redirección de stdin quedó esperando EOF del puente; se ejecutó con `< input.txt`, obteniendo la medición determinista.
 - **CI no publicante**: pré-merge producción `8f2e2d5`: lint push `52860593770` success, lint PR `52860768103` success, build push `52860593766` success, build PR `52860767972` success, bootstrap-parity-qual `52862277856` success; head final rama `bfacbd5`: lint push `52881854509` success, lint PR `52881860906` success, build PR `52881860859` success; post-merge `3caaefa`: lint push `52884337707` success, build push `52884337630` success. Todos no publicantes; sin cambios en releases, snapshots, bindings, tags, Pages o caché públicos.
 - **Evidencia**: `docs/evidence/workstream-e-2026-12-30.md` y `docs/evidence/workstream-e-physical-2026-12-31/` (27 ficheros de logs crudos). Límites preservados: NPS-006 STAGED/Recipe v4, hueco 16 KiB Android, elegibilidad de release estable no concedida. Baseline de código para Workstream G en `main`: `3caaefa562c0168f6daefa0cae220287dbc6178d` (más este bloque documental).
+
+### Workstream G — robustez general y manejo de errores (sesión 69, 2026-12-30)
+
+- **Objetivo**: cerrar los tres hallazgos restantes de la auditoría consolidada
+  (TN-002 JSON malformado/entrada inválida, TN-004 propagación de errores de
+  filesystem, GEN-001 expansión no intencional de pathname en PATH) sin
+  reabrir workstreams A-F, NPS-006, H-006 ni el hueco 16 KiB.
+- **Estado Git**: rama `fix/audit-general-robustness`, worktree
+  `/home/leonisauro/Develop/Termux/wt-workstream-g`; código
+  `be97432c5388e6f13ca9d6d7f3d2818f2c53fa6d`; PR #13
+  (<https://github.com/Leonisaurov/termux-nix/pull/13>) abierto sin fusionar.
+  Baseline remoto `main`
+  `8f922218c86af3a87806e5967f984dadd5adbe44`; `v0.4.2-m22`
+  `5088563917c1ede8b7ed6cf00436c108faf3fb50` intactos.
+- **Fallos y causa raíz**:
+  - `scripts/termux-nix` `profile_load` ejecutaba el parser JSON en sustitución
+    de proceso (se perdía su rc) y hacía `except Exception: data = {}`; los
+    llamadores usaban `profile_load || true`. JSON inválido equivalía a perfil
+    vacío, podía saltar el guard `Essential` y hacer creer que no había paquetes
+    instalados.
+  - `scripts/termux-nix-closure.py` `snapshot_manifest` capturaba toda excepción
+    y escribía un snapshot vacío con rc 0; las lecturas/walks de snapshot y
+    metadata podían ocultar errores, y `_closure_catalog_fingerprint` usaba el
+    literal `"unreadable"` como huella de caché.
+  - `scripts/termux-nix-env.py`: `_read_json_snapshot` devolvía `None`,
+    `_recover_transaction` borraba un `tx.json` corrupto, `cmd_show` lo
+    presentaba como `(sin spec)` y `cmd_list` como lista vacía; el spec no
+    rechazaba UTF-8 inválido, claves duplicadas ni `schema: true`.
+  - `scripts/termux-nix-bootstrap` `freshness_classify` clasificaba un
+    `bootstrap-artifact.json` instalado corrupto como `initial`, y
+    `cmd_prepare` hacía `2>/dev/null || printf 'initial'`, pudiendo autorizar un
+    downgrade.
+  - `scripts/termux-nix-migrate-profile.py` asumía objeto JSON sin comprobarlo
+    y fallaba con `AttributeError` en elementos no-dict; `termux-nix-maint-compat.py`
+    caía al journal ante manifest malformado; `termux-nix-reconcile.py`,
+    `termux-nix-profile-hook`, `termux-link.py` y los lectores de metadata
+    (`repo-sources.py`, `repo-sync.py`, `candidate-provenance.py`,
+    `candidate-manifest.py`, `release-policy.py`, `catalog-checkpoint.py`,
+    `pilot-checkpoint.py`, `site-data.py`, `validate-pages-cache.py`,
+    `prune-snapshots.py`, `gen-remote-flake.py`) tenían lecturas JSON/UTF-8
+    sin diagnóstico controlado o fallbacks silenciosos.
+  - `termux-nix-activate` `_iter_find` ignoraba el rc de `find`; `_load_manifest_map`
+    devolvía `{}` ante `OSError`; `iter_gen_files` ignoraba `OSError`; el shim
+    de alternativas trataba un registro ilegible como vacío.
+  - `termux-nix-bootstrap` `check_links`/tipos especiales/setuid usaban
+    `2>/dev/null`/`|| true`; `profile_current_path` y `resolve_link` del hook
+    no acotaban la cadena de enlaces.
+  - `scripts/profile-d-zz-termux-nix.sh` hacía `IFS=:; for _d in ${PATH-}`: la
+    expansión de pathname seguía activa y expandía `*`, `?`, `[...]` literales
+    de PATH contra el filesystem.
+- **Cambios**:
+  - TN-002: JSON estricto local (sin claves duplicadas ni NaN/Infinity) y
+    validación de tipo/estructura en los lectores indicados; `profile_load`
+    valida `nix profile list --json` y `profile_load_or_empty` solo permite
+    perfil vacío si el fichero de perfil no existe; los caminos post-mutación
+    revierten el perfil si la relectura falla. `termux-nix-bootstrap` distingue
+    `missing`/`corrupt`/`unknown` y rechaza `corrupt` incluso con
+    `--allow-downgrade`. `termux-nix-env` conserva `tx.json`, valida
+    spec/historial antes de mutar y hace visibles los errores en `show`/`list`.
+    Se preservan el manifiesto firmado A, la validación de fuentes B/GEN-006 y
+    los schemas de procedencia/cualificación F.
+  - TN-004: `os.walk(..., onerror=...)` fail-closed en closure, maint-compat,
+    reconcile y validate-pages-cache; `_iter_find` y `find` bash de activación
+    fallan ante error de recorrido; bootstrap falla si `find` falla; lecturas de
+    metadata/control/journal/registro de alternativas fallan con diagnóstico;
+    escrituras atómicas/comprobadas en snapshot de cierre, registry, reconcile
+    y site-data; fallos de restauración/limpieza conservan evidencia de
+    transacción. `closure_query` desactiva lectura/escritura de caché si la
+    inspección del catálogo falla (`None`), y mantiene como best-effort
+    explícito las cachés derivadas no autoritativas. Resolución de enlaces
+    acotada a 40 saltos.
+  - GEN-001: bucle con parameter expansion (`_rest=${PATH-}`, `%%:*`, `#*:`)
+    sin globbing, sin modificar `IFS` ni opciones, sin procesos externos;
+    preserva orden, filtros, espacios, duplicados, comodines literales, PATH
+    ausente y descarte de entradas vacías.
+- **Pruebas locales**:
+  - Suite completa:
+    `TMPDIR=/home/leonisauro/Develop/.tmp/wt-workstream-g-tests tcr -r 128M -c 4 -m 3G python3 -m unittest discover -s tests -q`
+    → **Ran 1493 tests in 923.311s, OK (skipped=1)**.
+  - Batería focalizada G (65 tests: PATH, closure malformed/unreadable, env,
+    hook, maint, reconcile, link, repo-sources, pages-cache, activación):
+    **Ran 65 tests in 29.139s, OK**.
+  - `python3 -m py_compile scripts/*.py tests/*.py`, `bash -n` de scripts
+    shell modificados, `sh -n scripts/profile-d-zz-termux-nix.sh` y
+    `git diff --check`: OK.
+  - Nota: con `TMPDIR` en el tmpfs `/tmp` del host, una ejecución previa falló
+    solo por `OSError: [Errno 122] Disk quota exceeded` en el fixture de
+    15 000 ficheros de `test_activation_perf`; repetida en disco pasó completa.
+    En una ejecución competitiva de 2 hilos el umbral de tiempo de ese test
+    tampoco se cumplió; aislado pasó (`Ran 1 test in 23.705s OK`) y la suite
+    final con 4 hilos pasó.
+- **CI no publicante sobre `be97432c5388e6f13ca9d6d7f3d2818f2c53fa6d`**:
+  - `lint` push `52903519311`: **success**.
+  - `lint` pull_request `52903567096`: **success**.
+  - `catalog` push `52903519380`: **success** (`validate`/`check` success,
+    `catalog`/`release` skipped; sin publicación).
+  - `bootstrap-parity-qual` dispatch `52905361830`: **success** (qualify
+    x86_64 y aarch64).
+- **Límites**: no se tocó el dispositivo Android físico ni se ejecutaron
+  Docker/QEMU/MicroVM/AVD/emulador local; no se requirió rebuild nativo de Nix
+  (sin cambios en `packages/nix` ni parches C++). NPS-006 sigue STAGED/Recipe
+  v4; hueco 16 KiB abierto; no se concedió elegibilidad de release estable. PR
+  #13 abierto para revisión del propietario, sin merge ni promoción automática.
+- **Evidencia**: `docs/evidence/workstream-g-general-robustness-2026-12-30.md`.
