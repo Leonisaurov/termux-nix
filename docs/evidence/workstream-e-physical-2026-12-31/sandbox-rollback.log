@@ -1,0 +1,26 @@
+LINKS_BEFORE=default-1-link: default-2-link: default-3-link: default-4-link: default-5-link: default-7-link: include include include include lib lib lib lib manifest.json manifest.json manifest.json manifest.json manifest.json manifest.json share share share share share
+PROFILE_BEFORE=default-7-link TARGET_BEFORE=/data/data/com.termux/files/usr/nix/store/apnw12862hipisn01xasiylk3p9b2y5d-profile
+ACTIVATION_CURRENT_BEFORE=/data/data/com.termux/files/usr/nix/store/apnw12862hipisn01xasiylk3p9b2y5d-profile
+ROLLBACK_RC=0 WALL_NS=15095538275
+PROFILE_AFTER=default-5-link TARGET_AFTER=/data/data/com.termux/files/usr/nix/store/bqvrv3v1fnsmiy00vwpxck0lj0mpjv3g-profile
+ACTIVATION_CURRENT_AFTER=/data/data/com.termux/files/usr/nix/store/bqvrv3v1fnsmiy00vwpxck0lj0mpjv3g-profile
+LINKS_AFTER=default-1-link: default-2-link: default-3-link: default-4-link: default-5-link: default-7-link: include include include include lib lib lib lib manifest.json manifest.json manifest.json manifest.json manifest.json manifest.json share share share share share
+--- nixcalls
+NIXCALL profile rollback --profile /data/data/com.termux/files/home/we-qual/sandbox/usr/nix/var/nix/profiles/default
+--- stderr
+switching profile from version 7 to 5
+termux-nix-activate: aviso: falta termux-nix-maint-compat.py; sin adaptador nativo de mantenimiento
+timing: plan 1.975
+timing: delta_scan 1.978
+timing: maint_pre 0.011
+timing: unlink 1.758
+timing: link 1.787
+timing: maint_post 0.010
+termux-nix-activate: upgrade registrado en /data/data/com.termux/files/home/we-qual/sandbox/usr/nix/var/lib/termux-nix/activation.tsv (colisiones conservadas: 0)
+timing: compact 1.757
+timing: total 11.031
+elements 23
+dep1_present True
+dep2_present False
+app_present False
+newroot_present True

@@ -1,0 +1,33 @@
+1 store paths deleted, 8.0 KiB freed
+DELETED_PROFILE
+DELETED /data/data/com.termux/files/usr/nix/store/1gipdmjibqylgg5wlcmwrs5qnfhpyp85-termux-weperf-base-04-1.0-aarch64
+DELETED /data/data/com.termux/files/usr/nix/store/1wyxcjixbxwx5jmh4mjlkccnlsw0z3qp-termux-weperf-base-08-1.0-aarch64
+DELETED /data/data/com.termux/files/usr/nix/store/209g9snk0x6d925qda57fwng7yihd80l-termux-weperf-base-14-1.0-aarch64
+DELETED /data/data/com.termux/files/usr/nix/store/46k3ibb6p5apm4kljdriajaa87sd13z3-termux-weperf-base-11-1.0-aarch64
+DELETED /data/data/com.termux/files/usr/nix/store/5iw9b24z7p4lywzz2v27p8fbf7vz9cb7-termux-weperf-app-1.0-aarch64
+DELETED /data/data/com.termux/files/usr/nix/store/5mk6rbi58ndjik3v0960vfjc0a6ya8di-termux-weperf-base-17-1.0-aarch64
+DELETED /data/data/com.termux/files/usr/nix/store/5n9qgrr3hwpvlh4z036svnmi5wkm6vaj-termux-weperf-base-09-1.0-aarch64
+DELETED /data/data/com.termux/files/usr/nix/store/6kk2j3f15gkwmjqjmlxsjglzkfr2d4kh-termux-weperf-base-19-1.0-aarch64
+DELETED /data/data/com.termux/files/usr/nix/store/8395gkjk7kdb4khkmgng5b9vqik17q5f-termux-weperf-base-18-1.0-aarch64
+DELETED /data/data/com.termux/files/usr/nix/store/8r1aa025qm7jcjyh1skhralzl45iz0xm-termux-weperf-base-01-1.0-aarch64
+DELETED /data/data/com.termux/files/usr/nix/store/9rbl46wi599q6rz56ii5ar71wp7wz4q9-termux-weperf-base-07-1.0-aarch64
+DELETED /data/data/com.termux/files/usr/nix/store/dlimm4y5z02j92vm45lj81k6xl37zljj-termux-weperf-base-16-1.0-aarch64
+DELETED /data/data/com.termux/files/usr/nix/store/dxp3adjsj9nminxv31gkkfb09fqwcjl9-termux-weperf-base-06-1.0-aarch64
+DELETED /data/data/com.termux/files/usr/nix/store/f74r01db9lv5yzjk85pcigmz15l5m152-termux-weperf-base-15-1.0-aarch64
+DELETED /data/data/com.termux/files/usr/nix/store/fbnv2av8s4lnlycs65hi2lgp9bjqwbgp-termux-weperf-base-13-1.0-aarch64
+DELETED /data/data/com.termux/files/usr/nix/store/hkffgmfwcqz78csayklr2xjcyaqa9cav-termux-weperf-base-03-1.0-aarch64
+DELETED /data/data/com.termux/files/usr/nix/store/jjbdzg1qf7f1vz0zs3irvb1yxqgfi76p-termux-weperf-base-00-1.0-aarch64
+DELETED /data/data/com.termux/files/usr/nix/store/mvvy228hl27q61vdrvygi8vshh9jxhsa-termux-weperf-base-10-1.0-aarch64
+DELETED /data/data/com.termux/files/usr/nix/store/r3bmc5bbdffqc98ifzqxflk2m0f1bn86-termux-weperf-dep-2.0-aarch64
+DELETED /data/data/com.termux/files/usr/nix/store/rpx581hn8mhkcbkqidwk6610v5l3ydck-termux-weperf-base-12-1.0-aarch64
+DELETED /data/data/com.termux/files/usr/nix/store/spk7483i2gdk44a7clhhzm1fs5wvi1r2-termux-weperf-newroot-1.0-aarch64
+DELETED /data/data/com.termux/files/usr/nix/store/szqidfh3anvjfw63vd4r9qyqi90b00jm-termux-weperf-dep-1.0-aarch64
+DELETED /data/data/com.termux/files/usr/nix/store/v82vga6bndnq51ipkyv3di2q6g3jfz28-termux-weperf-base-02-1.0-aarch64
+DELETED /data/data/com.termux/files/usr/nix/store/zm4mrqghfmipm7is9gl39xr9qmr6xpwn-termux-weperf-base-05-1.0-aarch64
+REMAINING
+NONE
+finding garbage collector roots...
+deleting specified paths...
+deleting '/data/data/com.termux/files/usr/nix/store/bpcs4ci6sf905ay7vbv1zmmns68kg1kw-profile'
+deleting unused links...
+note: hard linking is currently saving -3.5 KiB

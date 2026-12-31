@@ -1,0 +1,33 @@
+SHIM_SHA=94655021170fdabd37246e497b439f797dcb921fe939db0c4dc5efaf78464af1
+# termux-nix update-alternatives (prefijo sin dpkg).
+AUTO_MASTER=/data/data/com.termux/files/home/we-qual/sandbox/usr/bin/wequal-alt-b
+AUTO_PUBLIC=/data/data/com.termux/files/home/we-qual/sandbox/usr/etc/alternatives/wequal-editor
+AUTO_SLAVE=/data/data/com.termux/files/home/we-qual/sandbox/usr/share/wequal-man/b.1.gz
+SET_MASTER=/data/data/com.termux/files/home/we-qual/sandbox/usr/bin/wequal-alt-a
+SET_SLAVE=/data/data/com.termux/files/home/we-qual/sandbox/usr/share/wequal-man/a.1.gz
+BACKAUTO_MASTER=/data/data/com.termux/files/home/we-qual/sandbox/usr/bin/wequal-alt-b
+--- QUERY
+Name: wequal-editor
+Link: /data/data/com.termux/files/home/we-qual/sandbox/usr/bin/wequal-editor
+Slaves:
+ wequal-editor.1.gz /data/data/com.termux/files/home/we-qual/sandbox/usr/share/wequal-man/wequal-editor.1.gz /data/data/com.termux/files/home/we-qual/sandbox/usr/share/wequal-man/b.1.gz
+Status: auto
+Best: /data/data/com.termux/files/home/we-qual/sandbox/usr/bin/wequal-alt-b
+Value: /data/data/com.termux/files/home/we-qual/sandbox/usr/bin/wequal-alt-b
+
+Alternative: /data/data/com.termux/files/home/we-qual/sandbox/usr/bin/wequal-alt-a
+Priority: 10
+
+Alternative: /data/data/com.termux/files/home/we-qual/sandbox/usr/bin/wequal-alt-b
+Priority: 20
+Slaves:
+ wequal-editor.1.gz /data/data/com.termux/files/home/we-qual/sandbox/usr/share/wequal-man/wequal-editor.1.gz /data/data/com.termux/files/home/we-qual/sandbox/usr/share/wequal-man/b.1.gz
+--- REMOVE_ACTIVE_FALLBACK
+FALLBACK_MASTER=/data/data/com.termux/files/home/we-qual/sandbox/usr/bin/wequal-alt-a
+FALLBACK_SLAVE=/data/data/com.termux/files/home/we-qual/sandbox/usr/share/wequal-man/a.1.gz
+--- REMOVE_ALL_ORPHAN_CLEANUP
+--- PRESERVE_USER_OWNED
+USER_FILE=user-owned-content
+--- REGISTRY_AFTER
+CURRENT_AFTER:
+PERF2_OK

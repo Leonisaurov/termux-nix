@@ -1,0 +1,24 @@
+WARM_RC=0 WALL=28.917612
+--- stats
+{"cache_hit": false, "duration_s": 0.138485, "mode": "full", "ok": true, "paths_total": 22, "query_invocations": 1, "roots_submitted": 22, "roots_total": 22, "schema": 1}
+--- links
+default-1-link:
+manifest.json
+default-2-link:
+manifest.json
+share
+default-3-link:
+include
+lib
+manifest.json
+share
+default-4-link:
+include
+lib
+manifest.json
+share
+--- nixcalls
+NIXCALL profile add --profile /data/data/com.termux/files/home/we-qual/sandbox/usr/nix/var/nix/profiles/default /data/data/com.termux/files/usr/nix/store/szqidfh3anvjfw63vd4r9qyqi90b00jm-termux-weperf-dep-1.0-aarch64
+NIXCALL profile list --profile /data/data/com.termux/files/home/we-qual/sandbox/usr/nix/var/nix/profiles/default --json
+--- stderr tail
+tx: exec agotó el timeout; los procesos hijos pueden sobrevivir

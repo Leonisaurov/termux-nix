@@ -1,0 +1,45 @@
+prof=default-8-link
+act=/data/data/com.termux/files/usr/nix/store/dcikg23qsls81q92rz07bgh3z6238w4b-profile
+default-1-link:
+manifest.json
+default-2-link:
+manifest.json
+share
+default-3-link:
+include
+lib
+manifest.json
+share
+default-4-link:
+include
+lib
+manifest.json
+share
+default-5-link:
+include
+lib
+manifest.json
+share
+default-7-link:
+include
+lib
+manifest.json
+share
+default-8-link:
+include
+lib
+manifest.json
+share
+---stats
+{"cache_hit": false, "duration_s": 0.138332, "mode": "full", "ok": true, "paths_total": 23, "query_invocations": 1, "roots_submitted": 23, "roots_total": 23, "schema": 1}
+---nixcalls
+NIXCALL profile add --profile /data/data/com.termux/files/home/we-qual/sandbox/usr/nix/var/nix/profiles/default --remove-element /data/data/com.termux/files/usr/nix/store/spk7483i2gdk44a7clhhzm1fs5wvi1r2-termux-weperf-newroot-1.0-aarch64 -- /data/data/com.termux/files/usr/nix/store/kvc06f0lf2j428fzn247pjhsi2iyikym-termux-weperf-replacement-1.0-aarch64
+NIXCALL profile list --profile /data/data/com.termux/files/home/we-qual/sandbox/usr/nix/var/nix/profiles/default --json
+---err
+removing 'termux-weperf-newroot'
+termux-nix-activate: aviso: falta termux-nix-maint-compat.py; sin adaptador nativo de mantenimiento
+termux-nix-activate: upgrade registrado en /data/data/com.termux/files/home/we-qual/sandbox/usr/nix/var/lib/termux-nix/activation.tsv (colisiones conservadas: 0)
+elements 23
+newroot_present False
+replacement_present True
+dep1_present True

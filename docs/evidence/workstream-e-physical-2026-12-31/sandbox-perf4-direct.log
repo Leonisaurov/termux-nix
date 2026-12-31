@@ -1,0 +1,28 @@
+--- case longline_masked
+RC_FILE_MAINTLOG=2026-12-31T01:46:15Z	failed-masked	longline_masked	/data/data/com.termux/files/home/we-qual/perf4/longline_masked/prefix/nix/store/longline_maskedpkg	postinst	configure	1.0	7c31b2238acb9171999b3c0d8c37c3208deb30b1e18c812295418bc8eefda7f0
+STDERR_BYTES=1819
+TRUNCATED=1
+MASKED=1
+LEFTOVER=0
+--- case longline_ok_nonl
+MAINTLOG=2026-12-31T01:46:33Z	ok	longline_ok_nonl	/data/data/com.termux/files/home/we-qual/perf4/longline_ok_nonl/prefix/nix/store/longline_ok_nonlpkg	postinst	configure	1.0	7b8521c869a09a976d6c74e7676468d55d17c4f4aa49cf9005f97540a10695e3
+STDERR_BYTES=1501
+TRUNCATED=1
+MASKED=0
+LEFTOVER=0
+PREFIX_FILE=x
+--- direct capture extraction
+DIRECT_OUT_BYTES=1167
+DIRECT_STATUS_BYTES=83
+DIRECT_MARKER_BYTES=120
+DIRECT_HEAD_BYTES=512
+DIRECT_TAIL_BYTES=512
+DIRECT_MARKER=[termux-nix-activate: salida de mantenimiento truncada: 8192 bytes totales, presupuesto 1024 bytes; se conservan 512 iniciales y 512 finales]
+--- direct status
+masked=0
+truncated=1
+total_bytes=8192
+retained_bytes=1024
+budget=1024
+first_match=
+PERF4_DIRECT_OK
