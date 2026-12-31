@@ -13,11 +13,13 @@ set -euo pipefail
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 arch=
 index=
+live_index=
 out_dir=
 while [ $# -gt 0 ]; do
   case "$1" in
     --arch) arch=${2-}; shift 2 ;;
     --index) index=${2-}; shift 2 ;;
+    --live-index) live_index=${2-}; shift 2 ;;
     --out-dir) out_dir=${2-}; shift 2 ;;
     *) echo "argumento desconocido: $1" >&2; exit 2 ;;
   esac
@@ -39,18 +41,17 @@ python3 "$repo_root/scripts/recipe-v4-toolchain.py" verify \
   > "$out_dir/manifest-verify-$arch.json"
 cat "$out_dir/manifest-verify-$arch.json"
 
-echo "== verificar índice APT fijado en el manifiesto"
-python3 - "$manifest" "$index" <<'PY'
-import hashlib, json, sys
-m = json.load(open(sys.argv[1]))
-actual = hashlib.sha256(open(sys.argv[2], "rb").read()).hexdigest()
-expected = m["bootstrapBoundary"]["indexSha256"]
-if actual != expected:
-    raise SystemExit(
-        f"índice APT cambiado: {actual} != {expected} (regenerar manifiesto "
-        "con scripts/recipe-v4-toolchain.py generate)")
-print(f"índice APT verificado: sha256={actual}")
-PY
+echo "== verificar índice congelado del piloto"
+if [ -n "$live_index" ]; then
+  [ -f "$live_index" ] || {
+    echo "no existe --live-index: $live_index" >&2; exit 2; }
+  python3 "$repo_root/scripts/recipe-v4-toolchain.py" verify-pilot-index \
+    --arch "$arch" --frozen "$index" --live "$live_index" \
+    > "$out_dir/pilot-index-verify-$arch.json"
+  cat "$out_dir/pilot-index-verify-$arch.json"
+else
+  echo "AVISO: sin --live-index; se usa el índice congelado tal cual" >&2
+fi
 
 echo "== prefijo Termux falso para el bootstrap S1 v1"
 fake_tools=(bash sh dpkg-deb mkdir cp rm find head printf cat sed grep tar xz
@@ -151,11 +152,12 @@ if [ "$deb_after" -ne "$deb_before" ]; then
 fi
 
 echo "== procedencia del piloto y bundle Android"
-python3 - "$repo_root" "$arch" "$manifest" "$out_dir" <<'PY'
+python3 - "$repo_root" "$arch" "$manifest" "$out_dir" "$index" <<'PY'
 import hashlib, importlib.util, json, os, sys
 from pathlib import Path
 repo_root = Path(sys.argv[1]); arch = sys.argv[2]
 manifest_path = Path(sys.argv[3]); out_dir = Path(sys.argv[4])
+pilot_index_path = Path(sys.argv[5])
 def load(name, path):
     spec = importlib.util.spec_from_file_location(name, path)
     mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
@@ -200,6 +202,8 @@ for name in sorted(packages):
 provenance = {
     "schema": 1,
     "classification": "private-pilot-host-qualified",
+    "pilotIndexSha256": hashlib.sha256(
+        pilot_index_path.read_bytes()).hexdigest(),
     "sourceCommit": source_commit,
     "recipeVersion": 4,
     "arch": arch,

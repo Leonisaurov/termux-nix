@@ -108,7 +108,8 @@ jobs:
           set -euo pipefail
           bash ci/recipe-v4-host.sh \
             --arch "${{ matrix.arch }}" \
-            --index "$RUNNER_TEMP/index/Packages-${{ matrix.arch }}" \
+            --index "pilot/recipe-v4/Packages-${{ matrix.arch }}" \
+            --live-index "$RUNNER_TEMP/index/Packages-${{ matrix.arch }}" \
             --out-dir "$RUNNER_TEMP/rv4-${{ matrix.arch }}"
 
       - name: Evidencia y bundle del piloto
@@ -117,6 +118,7 @@ jobs:
           name: recipe-v4-host-${{ matrix.arch }}-${{ github.run_id }}
           path: |
             ${{ runner.temp }}/rv4-${{ matrix.arch }}/manifest-verify-${{ matrix.arch }}.json
+            ${{ runner.temp }}/rv4-${{ matrix.arch }}/pilot-index-verify-${{ matrix.arch }}.json
             ${{ runner.temp }}/rv4-${{ matrix.arch }}/toolchain-build.log
             ${{ runner.temp }}/rv4-${{ matrix.arch }}/toolchain-build-evidence.json
             ${{ runner.temp }}/rv4-${{ matrix.arch }}/toolchain-export.nar

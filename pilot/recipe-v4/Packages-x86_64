@@ -1,0 +1,111 @@
+Package: bzip2
+Essential: yes
+Installed-Size: 120
+Maintainer: @termux
+Architecture: x86_64
+Version: 1.0.8-8
+Depends: libbz2 (= 1.0.8-8)
+Filename: pool/main/b/bzip2/bzip2_1.0.8-8_x86_64.deb
+Size: 26872
+MD5sum: cc2d931abbbdd3fd41af0dafc299b7dc
+SHA1: 503b409c1b38c78be571629ed56f2df31b32eb46
+SHA256: 1a44821b7573ab8e1df88a517e7201954b77eb99f9368af0ba05d2cdf9a23b3e
+SHA512: 75474626342490c28ebb070b4c1ebba39f0b8b163cc7751006db22f046f042ab0369aa537729b1bdd6358984362f050a7b6a2be0a41b859035301483a14ffce3
+Description: Tools for working with bzip2 compression
+Homepage: http://www.bzip.org/
+
+Package: hello
+Installed-Size: 148
+Maintainer: @termux
+Architecture: x86_64
+Version: 2.12.3-1
+Depends: libiconv
+Filename: pool/main/h/hello/hello_2.12.3-1_x86_64.deb
+Size: 31996
+MD5sum: 05fdab18e2509fba7cd69c22a7fc1a47
+SHA1: 1a32ee3e7bb9525d6e9190d817bd4952efb83a5c
+SHA256: 9d791f5ccbf94328c2080a899f15ea91e3f8554314ca4a23de18267b0bebf6ae
+SHA512: fc6b2d62af7647db7656d09c58522b773cdb3b0bfd121e255c8435dc556fb5b0f52e8616d7a256e7e6865506f1fbe829f9e4724b305102c297913144e7951748
+Description: Prints a friendly greeting
+Homepage: https://www.gnu.org/software/hello/
+
+Package: libandroid-support
+Essential: yes
+Installed-Size: 76
+Maintainer: @termux
+Architecture: x86_64
+Version: 29-1
+Filename: pool/main/liba/libandroid-support/libandroid-support_29-1_x86_64.deb
+Size: 10968
+MD5sum: 26ce736a2c617f9489269a2bea7d7645
+SHA1: fe2e5a047746e972c91e3d8dc76d5d665026c85d
+SHA256: 665900760c05959ec076082a0941f05bd452f301e5a70bdfa7383fd3404d44d5
+SHA512: fd88a18c5e5f9d5b5aa5d3b630264fd354dfddc49ce64586b518434571ddd639d73a23f027e855064b997cf123dd17f3486afe04dc27051862fec92a6442928e
+Description: Library extending the Android C library (Bionic) for additional multibyte, locale and math support
+Homepage: https://github.com/termux/libandroid-support
+
+Package: libbz2
+Essential: yes
+Installed-Size: 112
+Maintainer: @termux
+Architecture: x86_64
+Version: 1.0.8-8
+Replaces: libbz2-dev
+Breaks: libbz2-dev
+Filename: pool/main/libb/libbz2/libbz2_1.0.8-8_x86_64.deb
+Size: 27564
+MD5sum: 941baf0c005e3cd0d7cefbb89ef518e7
+SHA1: ed559e9573774b260fb079174f22245e0fa17554
+SHA256: f6f81d38a40c1626202da1e87727e5a3e6de296b1c0eb252af8948646b164ca0
+SHA512: f581f91a4e542fd9c6c29f0f94bc5c8031459980802381e93ede8e38352f298a00936e93ea891d76495f2c798acb29fdc0a61ba930eaaec970d05ec4212e7520
+Description: BZ2 format compression library
+Homepage: http://www.bzip.org/
+
+Package: libiconv
+Installed-Size: 1224
+Maintainer: @termux
+Architecture: x86_64
+Version: 1.19.1
+Replaces: libandroid-support (<= 24), libiconv-dev, libandroid-support-dev
+Breaks: libandroid-support (<= 24), libiconv-dev, libandroid-support-dev
+Filename: pool/main/libi/libiconv/libiconv_1.19.1_x86_64.deb
+Size: 564832
+MD5sum: 7e77cb6102e14d243732cfb1510ad407
+SHA1: 289eeee57bdb9825c41b815808ff4c3079273952
+SHA256: 3eb0c454676ad24d26c79601721b2eb3f9485c611ad0179fb86b17229344f46d
+SHA512: 84f8c88606c6423779f0d8d3fda4e786045b5c5a8400dfa827942c36b6371aca2a5438e4f53f4bf623ff9731cd69d4692cc09b6feef157e9d3a7d17448ef63b5
+Description: An implementation of iconv()
+Homepage: https://www.gnu.org/software/libiconv/
+
+Package: ncurses
+Installed-Size: 1604
+Maintainer: @termux
+Architecture: x86_64
+Version: 6.6.20260307+really6.5.20250830-1
+Replaces: ncurses-dev, ncurses-utils (<< 6.1.20190511-4)
+Breaks: ncurses-dev, ncurses-utils (<< 6.1.20190511-4)
+Filename: pool/main/n/ncurses/ncurses_6.6.20260307+really6.5.20250830-1_x86_64.deb
+Size: 569860
+MD5sum: c97e67ae2262af8661b49f5358698407
+SHA1: 7e0cb38de540660851874dc9e12e1ae771ff1ff4
+SHA256: 2e7c0d535c343f235eac5a6df627fba7907525018def0af76354716f6f25d0ba
+SHA512: bee5d1e0a6c84da72d26c18b3c138bd44eb580de2ff4a335daad499209518acb59d64eb42bce338a3bd4ce310011c110e2a60752d092d8d4c0a25771a75aca0a
+Description: Library for text-based user interfaces in a terminal-independent manner
+Homepage: https://invisible-island.net/ncurses/
+
+Package: readline
+Installed-Size: 1920
+Maintainer: @termux
+Architecture: x86_64
+Version: 8.3.6
+Replaces: readline-dev
+Depends: libandroid-support, ncurses
+Breaks: bash (<< 5.0), readline-dev
+Filename: pool/main/r/readline/readline_8.3.6_x86_64.deb
+Size: 302176
+MD5sum: 4af6815417ee3d14a04a7027046bd3f9
+SHA1: 438778a864c5b595851e9622af9aaef81692916c
+SHA256: e9684798d13ede05f785315f68d3ff739563db2abef0e73db4dc9b8e17ded368
+SHA512: 039fdbc4be35a940da0d4dcc6228c0c5d6d9bb05e72ab0e49161bb4ae98afcfe1031d6e4bbb7dae16cf4a28bc3ae956db8c10d90b96859ddb136bf74784d313f
+Description: Library that allow users to edit command lines as they are typed in
+Homepage: https://tiswww.case.edu/php/chet/readline/rltop.html

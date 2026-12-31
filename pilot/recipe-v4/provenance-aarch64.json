@@ -1,0 +1,71 @@
+{
+  "arch": "aarch64",
+  "frozenIndex": "Packages-aarch64",
+  "frozenIndexSha256": "990dc3c0ed6742b111ef1351a91f3a1acd5e746b5dacff28e07cb676696e8ce7",
+  "packages": {
+    "bzip2": {
+      "Architecture": "aarch64",
+      "Depends": "libbz2 (= 1.0.8-8)",
+      "Filename": "pool/main/b/bzip2/bzip2_1.0.8-8_aarch64.deb",
+      "Package": "bzip2",
+      "SHA256": "7b904d820c34b6c043067ca3c8cb67465413ea5eae3f529a0e05a9ae0df2b89a",
+      "Version": "1.0.8-8"
+    },
+    "hello": {
+      "Architecture": "aarch64",
+      "Depends": "libiconv",
+      "Filename": "pool/main/h/hello/hello_2.12.3-1_aarch64.deb",
+      "Package": "hello",
+      "SHA256": "133d7f1233f451f1a2e8081aa05632471ed41c8bc36d3373a47834bf91b822a9",
+      "Version": "2.12.3-1"
+    },
+    "libandroid-support": {
+      "Architecture": "aarch64",
+      "Depends": "",
+      "Filename": "pool/main/liba/libandroid-support/libandroid-support_29-1_aarch64.deb",
+      "Package": "libandroid-support",
+      "SHA256": "f2f145d6135ad4843ac9670153be3e3944dc1e6f1736d46d2306c28f2b86f517",
+      "Version": "29-1"
+    },
+    "libbz2": {
+      "Architecture": "aarch64",
+      "Depends": "",
+      "Filename": "pool/main/libb/libbz2/libbz2_1.0.8-8_aarch64.deb",
+      "Package": "libbz2",
+      "SHA256": "4335d7f060650b0aabef545d1334c2f9f280223d5962e13c24a00ec934b794ba",
+      "Version": "1.0.8-8"
+    },
+    "libiconv": {
+      "Architecture": "aarch64",
+      "Depends": "",
+      "Filename": "pool/main/libi/libiconv/libiconv_1.19.1_aarch64.deb",
+      "Package": "libiconv",
+      "SHA256": "a1c6323eff4f660e16ae6f5832356444b3269c19a4f61146355a49e7c4be5ed1",
+      "Version": "1.19.1"
+    },
+    "ncurses": {
+      "Architecture": "aarch64",
+      "Depends": "",
+      "Filename": "pool/main/n/ncurses/ncurses_6.6.20260307+really6.5.20250830-1_aarch64.deb",
+      "Package": "ncurses",
+      "SHA256": "117239b4b6c9b759c558ef59951084213645a247d6cb3069288e3d76d8a61d57",
+      "Version": "6.6.20260307+really6.5.20250830-1"
+    },
+    "readline": {
+      "Architecture": "aarch64",
+      "Depends": "libandroid-support, ncurses",
+      "Filename": "pool/main/r/readline/readline_8.3.6_aarch64.deb",
+      "Package": "readline",
+      "SHA256": "616cc73009bc0223f61caed8dd09455714455aa5ea5e180126e2f69c4c775136",
+      "Version": "8.3.6"
+    }
+  },
+  "schema": 1,
+  "seeds": [
+    "hello",
+    "bzip2",
+    "readline"
+  ],
+  "sourceIndexSha256": "7d7c8166d062db13ba04a549725c50fc08d9187eca837cdc6bb53191d66f67d4",
+  "sourceIndexUrl": "https://packages-cf.termux.dev/apt/termux-main/dists/stable/main/binary-aarch64/Packages"
+}

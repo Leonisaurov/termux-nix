@@ -212,7 +212,8 @@ jobs:
             "$RUNNER_TEMP/index/Packages-x86_64" \
             "$RUNNER_TEMP/index/verify-x86_64" >/dev/null
           bash ci/recipe-v4-host.sh --arch x86_64 \
-            --index "$RUNNER_TEMP/index/Packages-x86_64" \
+            --index "pilot/recipe-v4/Packages-x86_64" \
+            --live-index "$RUNNER_TEMP/index/Packages-x86_64" \
             --out-dir "$RUNNER_TEMP/rv4-x86_64"
 
       - name: Validate Termux APK source and pinned commit (fail-closed)
