@@ -121,8 +121,20 @@ def main() -> int:
     all_paths = sorted(
         {c["outPath"] for c in comps.values()}
         | {c["drvPath"] for c in comps.values()})
+    # nix-store --export de Nix 2.36 no incluye por sí solo todos los
+    # inputSrcs (los .deb fijados) si solo se le pasan outputs+drvs:
+    # exportar la lista explícita de requisitos completos (drvs, outputs y sus
+    # inputSrcs/debs) para que el import en Android sea autocontenido.
+    requisites: set[str] = set()
+    for path in all_paths:
+        req = run(["nix-store", "--query", "--requisites", path]).stdout
+        for line in req.splitlines():
+            line = line.strip()
+            if line:
+                requisites.add(line)
+    export_paths = sorted(requisites)
     export_file = args.out_dir / "toolchain-export.nar"
-    proc = subprocess.run(["nix-store", "--export", *all_paths],
+    proc = subprocess.run(["nix-store", "--export", *export_paths],
                            capture_output=True)
     if proc.returncode != 0:
         raise SystemExit(
@@ -133,7 +145,7 @@ def main() -> int:
         "file": export_file.name,
         "size": len(proc.stdout),
         "sha256": export_sha,
-        "paths": all_paths,
+        "paths": export_paths,
     }
     ev_path = args.out_dir / "toolchain-build-evidence.json"
     ev_path.write_text(json.dumps(evidence, indent=2, sort_keys=True) + "\n")
