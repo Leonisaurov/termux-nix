@@ -48,16 +48,31 @@ def main() -> int:
     args = ap.parse_args()
     repo = args.repo.resolve()
     rootfs = args.rootfs.resolve()
-    store = rootfs / "data/com/termux/files/usr/nix/store"
-    if not store.is_dir():
-        raise SystemExit(f"store ausente en rootfs: {store}")
-    tp = load_tools_payload(repo)
+    candidates = [
+        rootfs / "data/com.termux/files/usr/nix/store",
+        rootfs / "data/data/com.termux/files/usr/nix/store",
+    ]
+    store = next((c for c in candidates if c.is_dir()), None)
     payloads = []
-    for entry in sorted(store.iterdir()):
-        if (entry / "nix/bin/termux-nix").is_file():
-            payloads.append(entry)
+    if store is not None:
+        for entry in sorted(store.iterdir()):
+            if (entry / "nix/bin/termux-nix").is_file():
+                payloads.append(entry)
+    if not payloads:
+        # Fallback: localizar el payload por contenido sin asumir el layout de
+        # symlinks /data/data -> /data/com.termux.
+        for dp, _dns, _fns in os.walk(rootfs):
+            if os.path.basename(dp) == "nix" \
+                    and os.path.isfile(os.path.join(dp, "bin", "termux-nix")):
+                payloads.append(Path(dp).parent)
+        if store is None and payloads:
+            store = payloads[0].parent
+    if store is None:
+        raise SystemExit(f"store ausente en rootfs: {candidates[0]}")
     if not payloads:
         raise SystemExit(f"no se encontró payload termux-nix en {store}")
+    tp = load_tools_payload(repo)
+    print(f"store de prueba: {store}")
     for payload in payloads:
         for dp, _dns, _fns in os.walk(payload):
             try:
