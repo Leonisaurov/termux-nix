@@ -3885,6 +3885,10 @@ class PythonProfileWrapperTests(ActivationBase):
                 self.assertIn("termux-nix python profile wrapper", text)
                 self.assertIn(f'PYTHONHOME="{b.prefix}"', text)
                 self.assertIn(f'exec "{gen}/bin/python3.14" "$@"', text)
+                sc = wrapper.parent / "sitecustomize.py"
+                self.assertTrue(sc.is_file(), tag)
+                self.assertIn('os.environ.pop("PYTHONHOME", None)',
+                              sc.read_text())
                 r = subprocess.run(
                     [str(b.prefix / "bin" / "python3"), "-c", "demo"],
                     env={"PATH": "/usr/bin:/bin"},
@@ -3892,6 +3896,15 @@ class PythonProfileWrapperTests(ActivationBase):
                 self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertEqual(r.stdout.strip(),
                                  f"PYHOME={b.prefix} ARGS=-c demo", tag)
+                # -I no inyecta variables: el intérprete recibe el entorno
+                # limpio (sin PYTHONHOME) y el argumento intacto.
+                r_iso = subprocess.run(
+                    [str(b.prefix / "bin" / "python3"), "-I", "-c", "demo"],
+                    env={"PATH": "/usr/bin:/bin"},
+                    capture_output=True, text=True)
+                self.assertEqual(r_iso.returncode, 0, r_iso.stderr)
+                self.assertEqual(r_iso.stdout.strip(),
+                                 "PYHOME= ARGS=-I -c demo", tag)
                 journal = b.journal.read_text()
                 self.assertNotIn(f"symlink\t{b.prefix}/bin/python3\t"
                                  f"{gen}/bin/python3.14", journal)

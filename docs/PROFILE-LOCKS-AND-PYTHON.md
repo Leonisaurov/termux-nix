@@ -45,9 +45,12 @@ saltaba la adquisición real del lock.
   exclusivo ya adquirido y volviendo a verificar tamaño/inodo. Nunca se borra
   un lock activo.
 - El parche 0008 adquiere primero el lock real y solo después fija
-  `TERMUX_NIX_PROFILE_LOCKED=1` para que `switchGeneration`/`lockProfile` no
-  vuelva a bloquear el mismo proceso; restaura el valor anterior en éxito y
-  excepción.
+  `TERMUX_NIX_PROFILE_LOCKED=1` (y `TERMUX_NIX_PROFILE_LOCKED_PATH=<profile>`)
+  para que `switchGeneration`/`lockProfile` no vuelva a bloquear el mismo
+  proceso; restaura los valores anteriores en éxito y excepción. El patch
+  solo acepta el flag heredado si
+  `TERMUX_NIX_PROFILE_LOCKED_PATH` coincide con el perfil que se está
+  protegiendo (`termuxLockProfile` y `lockProfile`).
 - Orden de adquisición consistente en los cuatro helpers y la activación:
   `EXT_LOCK` -> `<profile>.lock` -> `lock.flock` -> `activate.lock`.
 - Tests corregidos: `tests/test_m13_profile.py` ya no espera un PID dentro de
