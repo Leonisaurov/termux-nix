@@ -126,6 +126,20 @@ ssl_line=""
 if [ -f "$PREFIX/etc/tls/cert.pem" ]; then
   ssl_line="ssl-cert-file = $PREFIX/etc/tls/cert.pem"
 fi
+arch_guest=$(python3 - "$BUNDLE/expected.json" <<'PY' 2>/dev/null || true
+import json, sys
+print(json.load(open(sys.argv[1]))["arch"])
+PY
+)
+case "$arch_guest" in
+  x86_64|aarch64) ;;
+  *) arch_guest=$(uname -m) ;;
+esac
+case "$arch_guest" in
+  x86_64|aarch64) ;;
+  *) echo "FAIL: arquitectura no soportada: $arch_guest" >&2; exit 1 ;;
+esac
+echo "== sistema Nix del piloto: ${arch_guest}-android"
 cat > "$NIX_CONF_DIR/nix.conf" <<EOF
 experimental-features = nix-command flakes
 build-users-group =
@@ -133,7 +147,7 @@ sandbox = false
 filter-syscalls = false
 allow-symlinked-store = true
 auto-optimise-store = false
-system = x86_64-android
+system = ${arch_guest}-android
 max-jobs = 1
 substituters =
 require-sigs = true
