@@ -102,8 +102,8 @@ se preserva.
      GEN-006..008.
    - **C (10)**: REL-003, H-001..005, H-007, H-008, TN-001 y PERF-005
      (diferido a E).
-   - **D (17)**: NPS-006..012/014/015, AND-001..009; NPS-006 queda STAGED,
-     NPS-007 preservado de PR #3 y AND-003..008 corregidos solo en el
+   - **D (17)**: NPS-006..008/010..012/014/015, AND-001..009; NPS-006 queda
+     STAGED, NPS-007 preservado de PR #3 y AND-003..008 corregidos solo en el
      adaptador v2 privado.
    - **E (4)**: PERF-001/002/004/005, incluido el rebuild nativo revisión 4
      del parche 0008.
