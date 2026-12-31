@@ -21,6 +21,7 @@ on:
       - 'scripts/termux-nix-bootstrap'
       - 'packages/nix/0008-termux-profile-hook.patch'
       - 'ci/baseline-*.sh'
+      - 'ci/patch-test-bootstrap-payload.py'
       - 'tests/test_profile_lock_contract.py'
       - '.github/workflows/baseline-regressions.yml'
 
