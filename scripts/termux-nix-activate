@@ -4964,7 +4964,11 @@ restore_missing_generation_links() { # listfile
     [ "$DRY_RUN" -eq 0 ] || return 0
     while IFS= read -r -d '' source; do
         rel=${source#"$GENERATION"/}
-        case "$rel" in nix-support/control/*) continue ;; esac
+        # Solo el árbol site-packages de Python: el postinst de python borra
+        # pip (paquete separado python-pip) al no ver el estado de dpkg de
+        # APT. No se resucitan paths de alternatives ni otros efectos
+        # deliberados de scripts de mantenimiento.
+        case "$rel" in lib/python*/site-packages/*) ;; *) continue ;; esac
         [ -z "${CONFFILES[$rel]+x}" ] || continue
         target=$PREFIX/$rel
         if [ -e "$target" ] || [ -L "$target" ]; then
