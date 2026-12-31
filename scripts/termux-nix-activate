@@ -418,6 +418,55 @@ def canonical_source(source, store, cstore, dcache=None, lcache=None):
     return source, real, False
 
 
+def is_python_interpreter_rel(rel):
+    """True para bin/python, bin/python3 y bin/python3.<minor>."""
+    import re
+    return re.match(r'^bin/python(?:3(?:\.[0-9]+)?)?$', rel) is not None
+
+
+def python_wrapper_source(prefix, real):
+    """Crea (si falta) el wrapper que fija PYTHONHOME al prefijo fusionado y
+    devuelve su ruta inmutable en el estado de termux-nix. El nombre depende
+    del store path real del intérprete, de modo que una actualización de
+    Python usa un wrapper distinto sin sobrescribir el de la generación
+    anterior (rollback seguro)."""
+    store_base = os.path.basename(os.path.dirname(os.path.dirname(real)))
+    if not store_base:
+        store_base = 'unknown'
+    wdir = (prefix + '/nix/var/lib/termux-nix/python-wrappers/'
+            + store_base)
+    wpath = wdir + '/' + os.path.basename(real)
+    content = (
+        '#!' + prefix + '/bin/bash\n'
+        '# termux-nix python profile wrapper (managed; no editar)\n'
+        '# sys.prefix/site-packages = prefijo fusionado del perfil activo.\n'
+        'if [ -z "${PYTHONHOME:-}" ]; then\n'
+        '  PYTHONHOME="' + prefix + '"\n'
+        '  export PYTHONHOME\n'
+        'fi\n'
+        'exec "' + real + '" "$@"\n').encode()
+    try:
+        with open(wpath, 'rb') as f:
+            if f.read() == content:
+                return wpath
+    except OSError:
+        pass
+    os.makedirs(wdir, exist_ok=True)
+    tmp = wpath + '.tmp.%d' % os.getpid()
+    try:
+        with open(tmp, 'wb') as f:
+            f.write(content)
+        os.chmod(tmp, 0o755)
+        os.replace(tmp, wpath)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    return wpath
+
+
 def link_is_equivalent(path, canon, canon_real, canon_store, store, cstore,
                        dcache=None, lcache=None):
     if not path:
@@ -696,6 +745,12 @@ def common_link_file(ctx, source, rel):
     target = ctx.prefix + '/' + rel
     if ctx.is_protected(target):
         return False
+    # Python: el intérprete del store no debe resolver su propio prefijo
+    # inmutable; un wrapper en el estado de termux-nix fija PYTHONHOME al
+    # prefijo fusionado del perfil. El enlace del perfil apunta al wrapper.
+    if is_python_interpreter_rel(rel) \
+            and in_store_path(source, ctx.store, ctx.cstore):
+        source = python_wrapper_source(ctx.prefix, source)
     parent_rel = os.path.dirname(rel)
     if not ctx.check_parent(parent_rel):
         return False
@@ -867,6 +922,11 @@ def mode_link_delta(argv):
             if rel in conffiles:
                 special.append(rel)
                 continue
+            if is_python_interpreter_rel(rel) \
+                    and in_store_path(canon, store, ctx.cstore):
+                canon = python_wrapper_source(prefix, canon)
+                canon_real = None
+                canon_store = False
             st = state.get(rel)
             if st == 'link':
                 old = srcs.get(rel, '')
@@ -4138,6 +4198,39 @@ in_store() { # path: ¿está dentro del store (forma lógica o canónica)?
     return 1
 }
 
+# Recipe/Python: el intérprete del store no debe usar su propio prefijo
+# inmutable como sys.prefix. Se enlaza el path público a un wrapper gestionado
+# en el estado de termux-nix que fija PYTHONHOME al prefijo fusionado del
+# perfil activo (donde viven los site-packages de todos los paquetes activados).
+is_python_wrapper_rel() { # rel
+    [[ "$1" =~ ^bin/python(3(\.[0-9]+)?)?$ ]]
+}
+
+python_wrapper_source() { # real-store-python -> imprime ruta del wrapper
+    local real=$1 sp base wdir wpath tmp
+    sp=${real%/*/*}
+    base=${sp##*/}
+    [ -n "$base" ] || base=unknown
+    wdir="$PREFIX/nix/var/lib/termux-nix/python-wrappers/$base"
+    wpath="$wdir/${real##*/}"
+    mkdir -p -- "$wdir" || die "no se pudo crear $wdir"
+    tmp="$wpath.tmp.$$"
+    {
+        printf '#!%s/bin/bash\n' "$PREFIX"
+        printf '%s\n' '# termux-nix python profile wrapper (managed; no editar)'
+        printf '%s\n' '# sys.prefix/site-packages = prefijo fusionado del perfil activo.'
+        printf '%s\n' 'if [ -z "${PYTHONHOME:-}" ]; then'
+        printf '  PYTHONHOME="%s"\n' "$PREFIX"
+        printf '%s\n' '  export PYTHONHOME'
+        printf '%s\n' 'fi'
+        printf 'exec "%s" "$@"\n' "$real"
+    } > "$tmp" || die "no se pudo escribir el wrapper Python: $tmp"
+    chmod 0755 "$tmp" || die "no se pudo marcar ejecutable $tmp"
+    mv -Tf -- "$tmp" "$wpath" \
+        || die "no se pudo publicar el wrapper Python: $wpath"
+    printf '%s\n' "$wpath"
+}
+
 # Fija PACKAGE_DIR al store path del paquete que aporta $1 (target real), o
 # al fallback $2 si no está dentro del store. Sin subshell: lo llaman bucles
 # por fichero, así que $3 (store lógico) y $4 (su forma canónica) se
@@ -4689,6 +4782,9 @@ link_file() { # source rel: enlaza un archivo de la generación al prefijo
     local source=$1 rel=$2 target=$PREFIX/$2 backup real_source real_target old stale=0
     local store=${STORE:-$PREFIX/nix/store} cstore old_in_store=0
     source=$(canonical_source "$1")
+    if is_python_wrapper_rel "$rel" && in_store "$source"; then
+        source=$(python_wrapper_source "$source") || return 1
+    fi
     if is_protected "$target"; then
         record collision "$target" "$source" - -
         COLLISIONS=$((COLLISIONS + 1))
@@ -5221,6 +5317,12 @@ delta_link_one() { # source rel
     canon_real=$(readlink -f "$source" 2>/dev/null || true)
     if [ -n "$canon_real" ] && in_store "$canon_real"; then
         canon_store=1
+    fi
+    if is_python_wrapper_rel "$rel" && in_store "$source"; then
+        source=$(python_wrapper_source "$source") || return 1
+        canon=$source
+        canon_real=''
+        canon_store=0
     fi
     if [ "${a_state[$rel]:-}" = diverted ]; then
         # Ya desviado en una tx anterior: solo falta el symlink de B

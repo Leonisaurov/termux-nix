@@ -3785,3 +3785,121 @@ class JournalIntegrityTests(ActivationBase):
                              f"shim reescrito: {name}")
             self.assertIn(f"termux-nix maint compat shim: {name}",
                           pub.read_text())
+
+
+class PythonProfileWrapperTests(ActivationBase):
+    """Recipe v4/baseline: el intérprete Python del store debe usar el prefijo
+    fusionado del perfil activo como sys.prefix (site-packages del perfil)."""
+
+    def make_python_gen(self, name, tag):
+        gen = self.generation(name, {
+            "lib/python3.14/site-packages/demo.py":
+                f"VALUE = {tag!r}\n",
+            "bin/python3.14":
+                "#!/bin/sh\nprintf 'PYHOME=%s ARGS=%s\\n' "
+                "\"${PYTHONHOME:-}\" \"$*\"\n",
+        })
+        py = gen / "bin" / "python3.14"
+        py.chmod(0o755)
+        (gen / "bin" / "python3").symlink_to("python3.14")
+        (gen / "bin" / "python").symlink_to("python3")
+        return gen
+
+    def expected_wrapper(self, gen):
+        return (self.prefix / "nix/var/lib/termux-nix/python-wrappers"
+                / gen.name / "python3.14")
+
+    def test_fresh_wrapper_fast_y_fallback_equivalen_y_ejecuta(self):
+        results = {}
+        for tag, extra in (("fast", {"TERMUX_NIX_ACTIVATE_PYTHON": "1"}),
+                            ("slow", {"TERMUX_NIX_ACTIVATE_PYTHON": "0"})):
+            b = PythonProfileWrapperTests("run")
+            b.setUp()
+            try:
+                # bash del prefijo para el shebang del wrapper (fixture host)
+                bash = b.prefix / "bin" / "bash"
+                bash.symlink_to("/bin/bash")
+                env = {**b.env, **extra}
+                gen = b.make_python_gen("abc-python-3.14.11", 1)
+                b.run_engine(gen, env=env)
+                wrapper = b.expected_wrapper(gen)
+                self.assertTrue(wrapper.is_file(), tag)
+                self.assertTrue(wrapper.stat().st_mode & 0o111, tag)
+                for rel in ("bin/python3.14", "bin/python3", "bin/python"):
+                    target = b.prefix / rel
+                    self.assertTrue(target.is_symlink(), (tag, rel))
+                    self.assertEqual(os.readlink(target), str(wrapper),
+                                     (tag, rel))
+                text = wrapper.read_text()
+                self.assertIn(f"#!{b.prefix}/bin/bash", text)
+                self.assertIn("termux-nix python profile wrapper", text)
+                self.assertIn(f'PYTHONHOME="{b.prefix}"', text)
+                self.assertIn(f'exec "{gen}/bin/python3.14" "$@"', text)
+                r = subprocess.run(
+                    [str(b.prefix / "bin" / "python3"), "-c", "demo"],
+                    env={"PATH": "/usr/bin:/bin"},
+                    capture_output=True, text=True)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(r.stdout.strip(),
+                                 f"PYHOME={b.prefix} ARGS=-c demo", tag)
+                journal = b.journal.read_text()
+                self.assertNotIn(f"symlink\t{b.prefix}/bin/python3\t"
+                                 f"{gen}/bin/python3.14", journal)
+                self.assertIn(str(wrapper), journal)
+                results[tag] = (
+                    text.replace(str(b.prefix), "<PREFIX>"),
+                    sorted(
+                        (p.name,
+                         os.readlink(p).replace(str(b.prefix), "<PREFIX>"))
+                        for p in (b.prefix / "bin").iterdir()
+                        if p.name.startswith("python")))
+                b.run_engine(rollback=True, env=env)
+                for rel in ("bin/python3.14", "bin/python3", "bin/python"):
+                    self.assertFalse((b.prefix / rel).exists()
+                                     or (b.prefix / rel).is_symlink(),
+                                     (tag, rel))
+            finally:
+                b.tearDown()
+        self.assertEqual(results["fast"], results["slow"])
+
+    def test_delta_anade_actualiza_y_retira_wrapper(self):
+        b = PythonProfileWrapperTests("run")
+        b.setUp()
+        try:
+            a = b.generation("aaa-tool", {"bin/tool": "a"})
+            b.run_engine(a)
+            pb = b.make_python_gen("bbb-python-3.14.11", 1)
+            b.run_engine(pb, "--upgrade-from", str(a))
+            wb = b.expected_wrapper(pb)
+            self.assertEqual(os.readlink(b.prefix / "bin/python3"), str(wb))
+            ptext = b.prefix / "bin/python3"
+            self.assertTrue(ptext.is_symlink())
+            pc = b.make_python_gen("ccc-python-3.14.12", 2)
+            b.run_engine(pc, "--upgrade-from", str(pb))
+            wc = b.expected_wrapper(pc)
+            self.assertNotEqual(str(wb), str(wc))
+            self.assertEqual(os.readlink(b.prefix / "bin/python3"), str(wc))
+            self.assertIn(f'exec "{pc}/bin/python3.14" "$@"',
+                          wc.read_text())
+            # Volver a la generación anterior (equivalente a rollback de perfil)
+            b.run_engine(pb, "--upgrade-from", str(pc))
+            self.assertEqual(os.readlink(b.prefix / "bin/python3"), str(wb))
+            # Retirada de Python: desaparecen los enlaces del intérprete
+            pd = b.generation("ddd-tool", {"bin/tool": "d"})
+            b.run_engine(pd, "--upgrade-from", str(pb))
+            for rel in ("bin/python3.14", "bin/python3", "bin/python"):
+                self.assertFalse((b.prefix / rel).exists()
+                                  or (b.prefix / rel).is_symlink(), rel)
+            self.assertEqual(
+                (b.prefix / "bin/tool").read_text(), "d")
+        finally:
+            b.tearDown()
+
+    def test_rollback_completo_retira_wrapper(self):
+        gen = self.make_python_gen("abc-python-3.14.11", 1)
+        self.run_engine(gen)
+        self.assertTrue((self.prefix / "bin/python3").is_symlink())
+        self.run_engine(rollback=True)
+        for rel in ("bin/python3.14", "bin/python3", "bin/python"):
+            self.assertFalse((self.prefix / rel).exists()
+                              or (self.prefix / rel).is_symlink(), rel)
