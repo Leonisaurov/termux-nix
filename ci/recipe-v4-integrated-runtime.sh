@@ -281,7 +281,7 @@ run_cmd python_version 60 python3 --version
 run_cmd python_pip_version 120 python3 -m pip --version
 run_cmd ytdlp_version 120 yt-dlp --version
 run_cmd python_imports 120 python3 -c \
-  'import yt_dlp, msgpack, ssl, sqlite3, zlib, bz2, lzma; print(yt_dlp.__version__, msgpack.version)'
+  'import importlib.metadata, yt_dlp, msgpack, ssl, sqlite3, zlib, bz2, lzma; print(importlib.metadata.version("yt-dlp"), msgpack.version)'
 run_cmd python_sys_prefix 120 python3 -c \
   'import sys; print(sys.prefix); assert sys.prefix == "/data/data/com.termux/files/usr", sys.prefix'
 run_cmd git_version 60 git --version
@@ -375,22 +375,35 @@ assert got == want, (got, want)
 print("sl outPath coincide con catálogo v4:", got)
 PY
 
-# Cache privada alterada (narinfo sin firma): Nix rechaza la sustitución.
-run_cmd tamper_private_cache 120 bash -c '
-set -e
-rm -rf "$HOME/rv4-tampered-cache"
-cp -a "$1" "$HOME/rv4-tampered-cache"
-found=0
-for f in "$HOME/rv4-tampered-cache"/*.narinfo; do
-  [ -f "$f" ] || continue
-  if grep -q "^Sig:" "$f"; then
-    grep -v "^Sig:" "$f" > "$f.tmp" && mv "$f.tmp" "$f"
-    found=$((found+1))
-  fi
-done
-[ "$found" -gt 0 ]
-echo "narinfos sin firma: $found"
-' _ "$CACHE_DIR"
+# Cache privada alterada (narinfos sin firma y sin el .deb de sl): Nix no
+# acepta la sustitución no firmada y la construcción no puede completarse.
+run_cmd tamper_private_cache 120 "$PREFIX/bin/python3" - \
+  "$CACHE_DIR" "$HOME/rv4-tampered-cache" "$EXPECTED" <<'PY'
+import json, os, shutil, sys
+from pathlib import Path
+cache, tampered, expected_path = map(Path, sys.argv[1:4])
+if tampered.exists():
+    shutil.rmtree(tampered)
+shutil.copytree(cache, tampered)
+found = 0
+for f in sorted(tampered.glob("*.narinfo")):
+    lines = f.read_text(encoding="utf-8").splitlines()
+    if any(l.startswith("Sig:") for l in lines):
+        f.write_text("\n".join(
+            l for l in lines if not l.startswith("Sig:")) + "\n",
+            encoding="utf-8")
+        found += 1
+assert found > 0
+exp = json.load(open(expected_path, encoding="utf-8"))
+deb = exp["packages"]["sl"]["debPath"]
+deb_hash = os.path.basename(deb)[:32]
+deb_info = tampered / f"{deb_hash}.narinfo"
+removed = 0
+if deb_info.exists():
+    deb_info.unlink()
+    removed = 1
+print(f"narinfos sin firma: {found}; narinfo .deb sl retirado: {removed}")
+PY
 ( cd "$HOME/rv4-tampered-cache" && exec "$PREFIX/bin/python3" -m http.server 18081 \
     --bind 127.0.0.1 ) > "$LOGS/tampered-cache-server.log" 2>&1 &
 TAMPER_PID=$!

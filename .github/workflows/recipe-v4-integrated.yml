@@ -609,9 +609,12 @@ jobs:
             "$home/rv4-v1-flake.tar.gz"
           cp termux-nix/ci/recipe-v4-integrated-runtime.sh \
             "$home/recipe-v4-integrated-runtime.sh"
+          cp termux-nix/ci/android-neovim-functional-gate.sh \
+            "$home/android-neovim-functional-gate.sh"
           cp termux-nix/ci/recipe-v4-migration-runtime.sh \
             "$home/recipe-v4-migration-runtime.sh"
           chmod 755 "$home/recipe-v4-integrated-runtime.sh" \
+            "$home/android-neovim-functional-gate.sh" \
             "$home/recipe-v4-migration-runtime.sh"
 
       - name: Build labeled aarch64 ext4 rootfs image with integrated v4 candidate
