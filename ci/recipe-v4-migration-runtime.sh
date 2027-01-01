@@ -152,6 +152,15 @@ assert len(own) == 3, own
 print("perfil mixto v1/v4 OK:", sorted(by_attr), "own=", sorted(own))
 PY
 
+# Activar la generación pre-v4 del perfil alternativo para que el estado de
+# activación del prefijo corresponda al perfil que se va a migrar (igual que
+# en una instalación real, donde perfil y activación son coherentes).
+alt_gen=$(readlink -f "$ALT_PROFILE" 2>/dev/null || true)
+[ -n "$alt_gen" ] || { bad "alt_profile_generation"; exit 1; }
+run_cmd activate_prev4_profile 900 env TERMUX_NIX_PROFILE="$ALT_PROFILE" \
+  "$PREFIX/bin/termux-nix" activate --generation "$alt_gen" \
+  --on-collision keep
+
 # Dry-run explícito: solo hello/bzip2/readline/sl. sl ya es v4 y se conserva.
 timeout -k 15 300 env TERMUX_NIX_PROFILE="$ALT_PROFILE" \
   "$PREFIX/bin/termux-nix" migrate-profile --dry-run --json \

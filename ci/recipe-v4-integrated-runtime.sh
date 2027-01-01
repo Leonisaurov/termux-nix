@@ -28,9 +28,11 @@ RESULTS="$EVID/results.tsv"
 printf 'id\trc\tdetail\n' > "$RESULTS"
 PASS=0
 FAIL=0
+SKIPPED=0
 
 ok() { PASS=$((PASS + 1)); printf 'PASS: %s\n' "$1"; }
 bad() { FAIL=$((FAIL + 1)); printf 'FAIL: %s\n' "$1"; }
+skip() { SKIPPED=$((SKIPPED + 1)); printf 'SKIP: %s (%s)\n' "$1" "$2"; printf '%s\t0\tSKIP:%s\n' "$1" "$2" >> "$RESULTS"; }
 record() { printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> "$RESULTS"; }
 check() { # id condition_cmd_desc?
   local id=$1
@@ -90,6 +92,27 @@ else
   bad "private_cache_http_server_ready"
   record private_cache_http_server_ready 1 "no responde"
   cat "$LOGS/cache-server.log" 2>/dev/null || true
+fi
+
+# Algunos backends (PRoot) no permiten a Nix crear su socket GC local; en ese
+# caso se marca SKIP explícito para las pruebas que dependen de borrar/GC y no
+# se falsea el resultado. El resto de la cualificación sigue siendo obligatoria.
+GC_SUPPORTED=1
+GC_UNSUPPORTED_REASON=''
+if timeout 60 nix-store --gc --print-dead > "$LOGS/gc_probe.log" 2>&1; then
+  ok "gc_socket_probe"
+  record gc_socket_probe 0 "available"
+else
+  if grep -q 'cannot bind to socket' "$LOGS/gc_probe.log"; then
+    GC_SUPPORTED=0
+    GC_UNSUPPORTED_REASON=$(tail -n 1 "$LOGS/gc_probe.log")
+    skip gc_socket_probe "backend sin socket GC: $GC_UNSUPPORTED_REASON"
+  else
+    bad "gc_socket_probe (fallo inesperado)"
+    printf -- '--- tail gc_probe ---\n'
+    tail -n 20 "$LOGS/gc_probe.log" || true
+    record gc_socket_probe 1 "$(tail -n 1 "$LOGS/gc_probe.log")"
+  fi
 fi
 
 # ---------------------------------------------------------------------------
@@ -375,10 +398,11 @@ assert got == want, (got, want)
 print("sl outPath coincide con catálogo v4:", got)
 PY
 
-# Cache privada alterada (narinfos sin firma y sin el .deb de sl): Nix no
-# acepta la sustitución no firmada y la construcción no puede completarse.
-run_cmd tamper_private_cache 120 "$PREFIX/bin/python3" - \
-  "$CACHE_DIR" "$HOME/rv4-tampered-cache" "$EXPECTED" <<'PY'
+run_unsigned_cache_negative() {
+  # Cache privada alterada (narinfos sin firma y sin el .deb de sl): Nix no
+  # acepta la sustitución no firmada y la construcción no puede completarse.
+  run_cmd tamper_private_cache 120 "$PREFIX/bin/python3" - \
+    "$CACHE_DIR" "$HOME/rv4-tampered-cache" "$EXPECTED" <<'PY'
 import json, os, shutil, sys
 from pathlib import Path
 cache, tampered, expected_path = map(Path, sys.argv[1:4])
@@ -404,41 +428,50 @@ if deb_info.exists():
     removed = 1
 print(f"narinfos sin firma: {found}; narinfo .deb sl retirado: {removed}")
 PY
-( cd "$HOME/rv4-tampered-cache" && exec "$PREFIX/bin/python3" -m http.server 18081 \
-    --bind 127.0.0.1 ) > "$LOGS/tampered-cache-server.log" 2>&1 &
-TAMPER_PID=$!
-trap 'kill "$CACHE_PID" "$TAMPER_PID" 2>/dev/null || true' EXIT
-for _i in $(seq 1 100); do
-  if "$PREFIX/bin/python3" -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:18081/nix-cache-info', timeout=2).read()" \
-      >/dev/null 2>&1; then break; fi
-  sleep 0.2
-done
-nix-store --delete --ignore-liveness "$sl_out" > "$LOGS/delete_sl.log" 2>&1 || true
-if [ -e "$sl_out" ]; then
-  bad "sl output no se pudo retirar para prueba negativa"
-  record unsigned_cache_precondition 1 "sl output sigue presente"
+  ( cd "$HOME/rv4-tampered-cache" && exec "$PREFIX/bin/python3" -m http.server 18081 \
+      --bind 127.0.0.1 ) > "$LOGS/tampered-cache-server.log" 2>&1 &
+  TAMPER_PID=$!
+  trap 'kill "$CACHE_PID" "${TAMPER_PID:-}" 2>/dev/null || true' EXIT
+  for _i in $(seq 1 100); do
+    if "$PREFIX/bin/python3" -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:18081/nix-cache-info', timeout=2).read()" \
+        >/dev/null 2>&1; then break; fi
+    sleep 0.2
+  done
+  nix-store --delete --ignore-liveness "$sl_out" > "$LOGS/delete_sl.log" 2>&1 || true
+  if [ -e "$sl_out" ]; then
+    bad "sl output no se pudo retirar para prueba negativa"
+    record unsigned_cache_precondition 1 "sl output sigue presente"
+  else
+    ok "sl output retirado para prueba negativa"
+    record unsigned_cache_precondition 0 "absent"
+  fi
+  timeout -k 15 600 nix --extra-experimental-features 'nix-command flakes' \
+    build --no-link --print-out-paths \
+    --option substituters "http://127.0.0.1:18081" \
+    --option require-sigs true termux#sl \
+    > "$LOGS/unsigned_cache_rejected.log" 2>&1
+  unsigned_rc=$?
+  if [ "$unsigned_rc" != 0 ] \
+      && [ ! -e "$sl_out" ] \
+      && grep -Eqi 'signature|not signed|trusted public key' "$LOGS/unsigned_cache_rejected.log"; then
+    ok "unsigned_private_cache_rejected"
+    record unsigned_private_cache_rejected 0 "rc=$unsigned_rc"
+  else
+    bad "unsigned_private_cache_rejected (rc=$unsigned_rc)"
+    record unsigned_private_cache_rejected 1 "rc=$unsigned_rc"
+    tail -n 30 "$LOGS/unsigned_cache_rejected.log" 2>/dev/null || true
+  fi
+  kill "$TAMPER_PID" 2>/dev/null || true
+  trap 'kill "$CACHE_PID" 2>/dev/null || true' EXIT
+}
+
+if [ "$GC_SUPPORTED" = 1 ]; then
+  run_unsigned_cache_negative
 else
-  ok "sl output retirado para prueba negativa"
-  record unsigned_cache_precondition 0 "absent"
+  skip tamper_private_cache "$GC_UNSUPPORTED_REASON"
+  skip unsigned_cache_precondition "$GC_UNSUPPORTED_REASON"
+  skip unsigned_private_cache_rejected "$GC_UNSUPPORTED_REASON"
 fi
-timeout -k 15 600 nix --extra-experimental-features 'nix-command flakes' \
-  build --no-link --print-out-paths \
-  --option substituters "http://127.0.0.1:18081" \
-  --option require-sigs true termux#sl \
-  > "$LOGS/unsigned_cache_rejected.log" 2>&1
-unsigned_rc=$?
-if [ "$unsigned_rc" != 0 ] \
-    && [ ! -e "$sl_out" ] \
-    && grep -Eqi 'signature|not signed|trusted public key' "$LOGS/unsigned_cache_rejected.log"; then
-  ok "unsigned_private_cache_rejected"
-  record unsigned_private_cache_rejected 0 "rc=$unsigned_rc"
-else
-  bad "unsigned_private_cache_rejected (rc=$unsigned_rc)"
-  record unsigned_private_cache_rejected 1 "rc=$unsigned_rc"
-  tail -n 30 "$LOGS/unsigned_cache_rejected.log" 2>/dev/null || true
-fi
-kill "$TAMPER_PID" 2>/dev/null || true
-trap 'kill "$CACHE_PID" 2>/dev/null || true' EXIT
 
 # ---------------------------------------------------------------------------
 # 5. Ejecución REAL de una derivación v4 (figlet) con solo su .deb en la cache.
@@ -527,10 +560,11 @@ PY
 # ---------------------------------------------------------------------------
 # 7. Raíces GC: los inputs inmutables del builder sobreviven a la recolección.
 # ---------------------------------------------------------------------------
-run_cmd nix_collect_garbage 600 nix-collect-garbage -d
-run_cmd verify_toolchain_after_gc 300 "$PREFIX/bin/python3" - \
-  "$PREFIX/nix/etc/recipe-v4-toolchain.json" "$PREFIX/nix/store" \
-  "$PREFIX/nix/var/nix/gcroots/recipe-v4-toolchain" <<'PY'
+if [ "$GC_SUPPORTED" = 1 ]; then
+  run_cmd nix_collect_garbage 600 nix-collect-garbage -d
+  run_cmd verify_toolchain_after_gc 300 "$PREFIX/bin/python3" - \
+    "$PREFIX/nix/etc/recipe-v4-toolchain.json" "$PREFIX/nix/store" \
+    "$PREFIX/nix/var/nix/gcroots/recipe-v4-toolchain" <<'PY'
 import json, os, subprocess, sys
 manifest = json.load(open(sys.argv[1], encoding="utf-8"))
 store = sys.argv[2]
@@ -550,6 +584,10 @@ for p in paths[:10] + paths[-10:]:
     assert r.returncode == 0, (p, r.stderr[-300:])
 print(f"inputs inmutables tras GC={len(paths)} roots={len(os.listdir(roots_dir))}")
 PY
+else
+  skip nix_collect_garbage "$GC_UNSUPPORTED_REASON"
+  skip verify_toolchain_after_gc "$GC_UNSUPPORTED_REASON"
+fi
 run_cmd hello_after_gc 60 "$PREFIX/bin/hello"
 run_cmd python_after_gc 120 python3 -c \
   'import yt_dlp, msgpack; print("python-after-gc-ok")'
@@ -583,6 +621,7 @@ doc = {
     "bootstrapSubstituter": expected.get("configCacheUrl"),
     "ok": all(r["rc"] == 0 for r in rows) and bool(rows),
     "failures": [r for r in rows if r["rc"] != 0],
+    "skipped": [r["id"] for r in rows if r["detail"].startswith("SKIP:")],
     "results": rows,
     "testedIdentities": json.load(open(tested_path))
     if os.path.isfile(tested_path) else {},
@@ -590,12 +629,15 @@ doc = {
 }
 open(os.path.join(evid, "evidence.json"), "w", encoding="utf-8").write(
     json.dumps(doc, indent=2, sort_keys=True) + "\n")
-print("RESULTADO: FAILS=%d PASS=%d" % (
-    len(doc["failures"]), len(rows) - len(doc["failures"])))
+print("RESULTADO: FAILS=%d PASS=%d SKIPPED=%d" % (
+    len(doc["failures"]),
+    len(rows) - len(doc["failures"]) - len(doc["skipped"]),
+    len(doc["skipped"])))
 print("RV4_INTEGRATED_SUMMARY_JSON=" + json.dumps({
     "ok": doc["ok"], "backend": doc["backend"],
     "failed": [r["id"] for r in doc["failures"]],
-    "passed": len(rows) - len(doc["failures"]),
+    "skipped": doc["skipped"],
+    "passed": len(rows) - len(doc["failures"]) - len(doc["skipped"]),
     "total": len(rows),
 }, sort_keys=True, separators=(",", ":")))
 sys.exit(0 if doc["ok"] else 1)
