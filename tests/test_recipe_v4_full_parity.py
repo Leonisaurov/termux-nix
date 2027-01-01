@@ -25,7 +25,11 @@ if "eval" in sys.argv:
     for name, content in json.loads(
             Path(os.environ["FAKE_DRVS_JSON"]).read_text()).items():
         (store / name).write_text(content)
-    sys.stdout.write(Path(os.environ["FAKE_EVAL_JSON"]).read_text())
+    doc = json.loads(Path(os.environ["FAKE_EVAL_JSON"]).read_text())
+    if any("#checks." in a for a in sys.argv):
+        sys.stdout.write(json.dumps(doc.get("checks") or {}))
+    else:
+        sys.stdout.write(json.dumps(doc.get("packages") or {}))
     sys.exit(0)
 sys.exit("fake nix: orden no soportada")
 '''
@@ -139,7 +143,7 @@ class FullParityTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
         self.assertIsNotNone(report)
         self.assertTrue(report["ok"])
-        self.assertEqual(report["evaluationProcesses"], 1)
+        self.assertEqual(report["evaluationProcesses"], 2)
         self.assertEqual(report["catalogPackages"], 3)
         self.assertEqual(report["evaluatedPackages"], 4)
         self.assertEqual(report["matchedPackages"], 3)
@@ -149,7 +153,7 @@ class FullParityTests(unittest.TestCase):
         self.assertTrue(report["repairWrappers"]["vim"]["wrapperDiffersFromBase"])
         invocations = self.log.read_text().splitlines()
         eval_calls = [l for l in invocations if '"eval"' in l]
-        self.assertEqual(len(eval_calls), 1)
+        self.assertEqual(len(eval_calls), 2)
         rec = report["reconciliation"]
         self.assertEqual(rec["aptStanzas"], 3)
         self.assertEqual(rec["uniquePackageNames"], 2)

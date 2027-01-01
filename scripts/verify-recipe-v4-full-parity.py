@@ -143,34 +143,32 @@ def main(argv: list[str] | None = None) -> int:
             raise ParityError(
                 f"no se pudo ejecutar {args.nix}: {nix_version.stderr.strip()}")
         apply_expr = (
-            'f: { '
-            'packages = builtins.mapAttrs (n: p: { '
+            'ps: builtins.mapAttrs (n: p: { '
             'drvPath = p.drvPath; outPath = p.outPath; '
-            '}) f.packages.' + system + '; '
-            'checks = builtins.mapAttrs (n: p: { '
-            'drvPath = p.drvPath; outPath = p.outPath; '
-            '}) (f.checks.' + system + ' or { }); '
-            '}')
-        cmd = [
-            args.nix, "--extra-experimental-features", "nix-command flakes",
-            "eval", "--json", flake,
-            "--apply", apply_expr,
-        ]
-        proc = run(cmd)
-        if proc.returncode != 0:
-            raise ParityError(
-                "nix eval batcheado falló (rc=%s): %s"
-                % (proc.returncode, proc.stderr.strip()[-3000:]))
-        try:
-            evaluated = json.loads(proc.stdout)
-        except json.JSONDecodeError as exc:
-            raise ParityError(f"salida JSON de nix eval inválida: {exc}") from exc
-        if not isinstance(evaluated, dict):
-            raise ParityError("nix eval no devolvió un objeto")
-        eval_packages = evaluated.get("packages")
-        eval_checks = evaluated.get("checks") or {}
-        if not isinstance(eval_packages, dict):
-            raise ParityError("nix eval sin packages")
+            '}) ps')
+        def eval_attrs(selector: str) -> tuple[dict, list[str]]:
+            cmd = [
+                args.nix, "--extra-experimental-features",
+                "nix-command flakes", "eval", "--json",
+                "--apply", apply_expr, f"{flake}#{selector}",
+            ]
+            proc = run(cmd)
+            if proc.returncode != 0:
+                raise ParityError(
+                    "nix eval batcheado falló (rc=%s): %s"
+                    % (proc.returncode, proc.stderr.strip()[-3000:]))
+            try:
+                data = json.loads(proc.stdout)
+            except json.JSONDecodeError as exc:
+                raise ParityError(
+                    f"salida JSON de nix eval inválida: {exc}") from exc
+            if not isinstance(data, dict):
+                raise ParityError("nix eval no devolvió un objeto")
+            return data, cmd
+        eval_packages, cmd_packages = eval_attrs(f"packages.{system}")
+        eval_checks, cmd_checks = eval_attrs(f"checks.{system}")
+        evaluated = {"packages": eval_packages, "checks": eval_checks}
+        commands = [cmd_packages, cmd_checks]
 
         mismatches = []
         missing = []
@@ -308,8 +306,8 @@ def main(argv: list[str] | None = None) -> int:
             "arch": args.arch,
             "system": system,
             "nixVersion": nix_version.stdout.strip(),
-            "evaluationProcesses": 1,
-            "command": cmd,
+            "evaluationProcesses": len(commands),
+            "commands": commands,
             "catalogPackages": len(packages),
             "evaluatedPackages": len(eval_packages),
             "matchedPackages": matched,

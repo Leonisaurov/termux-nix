@@ -202,7 +202,7 @@ jobs:
               (out / "nix-eval-parity.json").read_text())
           assert parity["ok"] is True, parity.get("mismatches")
           assert parity["matchedPackages"] == parity["catalogPackages"]
-          assert parity["evaluationProcesses"] == 1
+          assert parity["evaluationProcesses"] == 2
           assert parity["installabilityClaimed"] is False
           PY
 
