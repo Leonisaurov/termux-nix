@@ -155,7 +155,7 @@ python3 "$repo_root/scripts/termux-apt-to-nix.py" \
   --recipe-version 1 --out-dir "$v1_out/convert" \
   > "$v1_out/convert.stdout"
 mapfile -t v1_attrs < <(python3 -c \
-  'import json,sys; print("\\n".join(sorted(json.load(open(sys.argv[1])))))' \
+  'import json,sys; sys.stdout.write(chr(10).join(sorted(json.load(open(sys.argv[1])))) + chr(10))' \
   "$v1_out/convert/packages.json")
 v1_drvs=()
 for attr in "${v1_attrs[@]}"; do
