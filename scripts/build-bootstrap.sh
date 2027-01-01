@@ -284,6 +284,65 @@ else
   note "AVISO: sin flake publicado; se usa el flujo legacy de semillas por conversor"
 fi
 
+# Atadura Recipe v4 <-> toolchain autenticado. Un catálogo que declara Recipe
+# v4 exige el seed firmado, y un seed presente con un catálogo no-v4 es un
+# desajuste de generación: ambos casos fallan cerrados.
+if [ -f "$flake_dir/catalog.json" ]; then
+  recipe_v4_catalog_verdict=$(python3 - "$flake_dir/catalog.json" \
+      "$recipe_v4_manifest" "$recipe_v4_seed" <<'PYV4'
+import json, sys
+catalog = json.load(open(sys.argv[1], encoding="utf-8"))
+manifest_path, seed_path = sys.argv[2], sys.argv[3]
+packages = catalog.get("packages") or {}
+v4 = [a for a, p in packages.items()
+      if isinstance(p, dict) and p.get("recipeVersion") == 4]
+contract = catalog.get("recipeV4Contract")
+has_v4 = bool(v4) or isinstance(contract, dict)
+if not has_v4:
+    print("no-v4")
+    raise SystemExit(0)
+if not manifest_path or not seed_path:
+    sys.stderr.write(
+        "el catálogo requiere Recipe v4 y falta el seed autenticado del "
+        "toolchain (RECIPE_V4_TOOLCHAIN_SEED/MANIFEST/EXPORT)\n")
+    raise SystemExit(1)
+manifest = json.load(open(manifest_path, encoding="utf-8"))
+if not isinstance(contract, dict) or not contract:
+    sys.stderr.write("catalog.json Recipe v4 sin recipeV4Contract\n")
+    raise SystemExit(1)
+if contract.get("toolchainId") != manifest.get("toolchainId") \
+        or contract.get("toolchainDigest") != manifest.get("toolchainDigest"):
+    sys.stderr.write(
+        "recipeV4Contract no coincide con el manifiesto del toolchain\n")
+    raise SystemExit(1)
+for attr in sorted(v4):
+    p = packages[attr]
+    if p.get("toolchainId") != manifest.get("toolchainId") \
+            or p.get("toolchainDigest") != manifest.get("toolchainDigest"):
+        sys.stderr.write(
+            f"paquete Recipe v4 {attr} no coincide con el toolchain activo\n")
+        raise SystemExit(1)
+print("v4")
+PYV4
+  ) || die "catálogo/toolchain Recipe v4 incoherente o sin autenticación"
+  if [ "$recipe_v4_catalog_verdict" = v4 ]; then
+    [ -n "$recipe_v4_seed" ] && [ -n "$recipe_v4_manifest" ] \
+        && [ -n "$recipe_v4_export" ] \
+      || die "el catálogo requiere Recipe v4 y falta el seed autenticado del toolchain"
+    python3 "$REPO_ROOT/scripts/recipe-v4-toolchain-seed.py" verify \
+      --manifest "$recipe_v4_manifest" \
+      --export "$recipe_v4_export" \
+      --descriptor "$recipe_v4_seed" \
+      --pubkey "$recipe_v4_pubkey" --require-signature \
+      > "$WORK/recipe-v4-toolchain-seed-verify.json" \
+      || die "seed del toolchain Recipe v4 no autenticado"
+    note "catálogo Recipe v4 atado al toolchain autenticado"
+  elif [ -n "$recipe_v4_seed" ] || [ -n "$recipe_v4_manifest" ] \
+      || [ -n "$recipe_v4_export" ]; then
+    die "seed Recipe v4 presente pero el catálogo publicado no requiere Recipe v4"
+  fi
+fi
+
 echo "== catálogo de semillas y coherencia"
 if [ -n "${SEEDS:-}" ]; then
   read -r -a seeds <<< "$SEEDS"

@@ -8,8 +8,13 @@
 #   --manifest FILE     manifiesto del toolchain (default toolchains/recipe-v4/ARCH.json)
 #   --toolchain-export FILE  export NAR del cierre del toolchain (opcional;
 #                         si existe se verifican/empaquetan seed y manifiesto)
-#   --key-file FILE     clave ed25519 de metadatos para firmar (opcional)
+#   --key-file FILE     clave ed25519 de metadatos para firmar (OBLIGATORIA)
+#   --pubkey FILE       clave pública Ed25519 de verificación (default
+#                         keys/catalog-metadata.pub.pem)
 #   --generated TS     timestamp del catálogo (default: fecha UTC actual)
+#   --source-commit SHA  commit fuente de la procedencia del candidato
+#   --source-ref REF     referencia fuente (default: git describe)
+#   --nix-parity       ejecuta la comparación Nix batcheada completa
 #
 # Salida:
 #   convert/              packages.json + default.nix + report.json
@@ -17,9 +22,11 @@
 #   catalog.tsv          catálogo canónico (name<TAB>version<TAB>outPath)
 #   catalog-summary.json inventario, reconstrucción, exclusiones y motivos
 #   termux-flake.tar.gz  flake empaquetado
-#   snapshot.json         snapshot firmable de flake + catalog.tsv
-#   recipe-v4-toolchain-seed.json  descriptor firmable del toolchain
-#   *.sig                 firmas Ed25519 si --key-file
+#   snapshot.json         snapshot firmado con TODOS los componentes (.sig)
+#   candidate-info.json  procedencia schema 2 firmada
+#   recipe-v4-toolchain-seed.json  descriptor firmado del toolchain
+#   *.sig                 firmas Ed25519
+#   nix-eval-parity.json comparación Nix completa (con --nix-parity)
 #   SHA256SUMS           hashes de los artefactos de salida
 # No escribe en main, Releases, tags, Pages, S2 bindings ni binary cache públicas.
 set -euo pipefail
@@ -30,7 +37,11 @@ out_dir=
 manifest=
 toolchain_export=
 key_file=
+pubkey=
 generated=
+source_commit=
+source_ref=
+nix_parity=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --arch) arch=${2-}; shift 2 ;;
@@ -39,18 +50,25 @@ while [ $# -gt 0 ]; do
     --manifest) manifest=${2-}; shift 2 ;;
     --toolchain-export) toolchain_export=${2-}; shift 2 ;;
     --key-file) key_file=${2-}; shift 2 ;;
+    --pubkey) pubkey=${2-}; shift 2 ;;
     --generated) generated=${2-}; shift 2 ;;
+    --source-commit) source_commit=${2-}; shift 2 ;;
+    --source-ref) source_ref=${2-}; shift 2 ;;
+    --nix-parity) nix_parity=1; shift ;;
     *) echo "argumento desconocido: $1" >&2; exit 2 ;;
   esac
 done
 case "$arch" in x86_64|aarch64) ;; *) echo "falta/arquitectura inválida: ${arch:-}" >&2; exit 2 ;; esac
 [ -n "$index" ] && [ -f "$index" ] || { echo "falta --index Packages" >&2; exit 2; }
 [ -n "$out_dir" ] || { echo "falta --out-dir" >&2; exit 2; }
+[ -n "$key_file" ] || { echo "falta --key-file (catálogo privado firmado)" >&2; exit 2; }
+[ -f "$key_file" ] || { echo "no existe la clave: $key_file" >&2; exit 1; }
+pubkey=${pubkey:-$repo_root/keys/catalog-metadata.pub.pem}
+[ -f "$pubkey" ] || { echo "no existe la clave pública: $pubkey" >&2; exit 1; }
 manifest=${manifest:-$repo_root/toolchains/recipe-v4/$arch.json}
 [ -f "$manifest" ] || { echo "falta manifiesto: $manifest" >&2; exit 1; }
-if [ -n "$toolchain_export" ]; then
-  [ -f "$toolchain_export" ] || { echo "no existe --toolchain-export: $toolchain_export" >&2; exit 1; }
-fi
+[ -n "$toolchain_export" ] || { echo "falta --toolchain-export" >&2; exit 2; }
+[ -f "$toolchain_export" ] || { echo "no existe --toolchain-export: $toolchain_export" >&2; exit 1; }
 if [ -z "$generated" ]; then
   generated=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 fi
@@ -198,71 +216,54 @@ print(json.dumps({
 }, indent=2, sort_keys=True))
 PY
 
-echo "== [$arch] snapshot privado"
-python3 - "$arch" "$out_dir" <<'PY'
-import hashlib, json, sys
-from pathlib import Path
-arch, out = sys.argv[1], Path(sys.argv[2])
-def sha(p):
-    h = hashlib.sha256()
-    with p.open("rb") as fh:
-        for chunk in iter(lambda: fh.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
-comps = {}
-for name in ("termux-flake.tar.gz", "catalog.tsv"):
-    p = out / name
-    comps[name] = {"sha256": sha(p), "size": p.stat().st_size}
-canonical = {"arch": arch,
-              "components": {k: {"sha256": v["sha256"], "size": v["size"]}
-                              for k, v in sorted(comps.items())}}
-sid = hashlib.sha256(
-    json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode()
-).hexdigest()
-summary = json.loads((out / "catalog-summary.json").read_text())
-snap = {
-    "schema": 1,
-    "arch": arch,
-    "snapshot": sid,
-    "generated": summary["generated"],
-    "components": comps,
-    "catalogId": summary["catalogId"],
-    "recipeVersion": 4,
-    "toolchainId": summary["toolchain"]["toolchainId"],
-    "toolchainDigest": summary["toolchain"]["toolchainDigest"],
-    "privateOnly": True,
-    "published": False,
-}
-(out / "snapshot.json").write_text(
-    json.dumps(snap, indent=2, sort_keys=True) + "\n")
-summary["snapshotId"] = sid
-(out / "catalog-summary.json").write_text(
-    json.dumps(summary, indent=2, sort_keys=True) + "\n")
-print("snapshot privado:", sid)
-PY
-
-if [ -n "$key_file" ]; then
-  [ -f "$key_file" ] || { echo "no existe la clave: $key_file" >&2; exit 1; }
-  echo "== [$arch] firmar artefactos privados"
-  sign_files=(termux-flake.tar.gz catalog.tsv snapshot.json)
-  if [ -f "$out_dir/recipe-v4-toolchain-seed.json" ]; then
-    sign_files+=(recipe-v4-toolchain.json toolchain-export.nar \
-                  recipe-v4-toolchain-seed.json)
-  fi
-  bash "$repo_root/scripts/sign-metadata.sh" "$key_file" \
-    "${sign_files[@]/#/$out_dir/}"
+echo "== [$arch] verificación Nix completa del catálogo expuesto"
+if [ "$nix_parity" -eq 1 ]; then
+  python3 "$repo_root/scripts/verify-recipe-v4-full-parity.py" \
+    --flake-dir "$flake_dir" \
+    --arch "$arch" \
+    --catalog-json "$flake_dir/catalog.json" \
+    --catalog-summary "$out_dir/catalog-summary.json" \
+    --index "$index" \
+    --out "$out_dir/nix-eval-parity.json" \
+    | tee "$out_dir/nix-eval-parity.log"
 fi
+
+echo "== [$arch] firmar catálogo/flake/toolchain, snapshot y procedencia schema 2"
+finalize_args=(--arch "$arch" --out-dir "$out_dir"
+  --key-file "$key_file" --pubkey "$pubkey"
+  --generated "$generated"
+  --toolchain-manifest "$out_dir/recipe-v4-toolchain.json"
+  --toolchain-export "$out_dir/toolchain-export.nar"
+  --toolchain-seed "$out_dir/recipe-v4-toolchain-seed.json")
+if [ -n "$source_commit" ]; then
+  finalize_args+=(--source-commit "$source_commit")
+fi
+if [ -n "$source_ref" ]; then
+  finalize_args+=(--source-ref "$source_ref")
+fi
+python3 "$repo_root/scripts/recipe-v4-private-catalog.py" \
+  finalize "${finalize_args[@]}" \
+  > "$out_dir/private-catalog-finalize.log"
+
+echo "== [$arch] verificación independiente de consumidores de producción"
+python3 "$repo_root/scripts/recipe-v4-private-catalog.py" \
+  verify --arch "$arch" --out-dir "$out_dir" --pubkey "$pubkey" \
+  ${source_commit:+--source-commit "$source_commit"} \
+  > "$out_dir/private-catalog-verify.json"
 
 (
   cd "$out_dir"
   files=(convert/packages.json convert/default.nix convert/report.json
          flake/flake.nix flake/catalog.json flake/packages.tsv
-         termux-flake.tar.gz catalog.tsv catalog-summary.json snapshot.json)
-  for extra in recipe-v4-toolchain.json toolchain-export.nar \
-               recipe-v4-toolchain-seed.json termux-flake.tar.gz.sig \
-               catalog.tsv.sig snapshot.json.sig \
-               recipe-v4-toolchain.json.sig toolchain-export.nar.sig \
-               recipe-v4-toolchain-seed.json.sig; do
+         termux-flake.tar.gz termux-flake.tar.gz.sig
+         catalog.tsv catalog.tsv.sig
+         catalog-summary.json snapshot.json snapshot.json.sig
+         candidate-info.json candidate-info.json.sig
+         private-catalog-verification.json
+         recipe-v4-toolchain.json recipe-v4-toolchain.json.sig
+         toolchain-export.nar toolchain-export.nar.sig
+         recipe-v4-toolchain-seed.json recipe-v4-toolchain-seed.json.sig)
+  for extra in nix-eval-parity.json nix-eval-parity.log; do
     [ -f "$extra" ] && files+=("$extra")
   done
   sha256sum "${files[@]}" > SHA256SUMS

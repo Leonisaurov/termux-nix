@@ -7,11 +7,14 @@ elementos (125 legacy, 3 propios, 2 flake) equivalente al perfil real:
 - aplica en una transacción con una sola generación visible y activa;
 - es idempotente, deduplica propios/canónicos existentes y revierte fallos.
 """
+import hashlib
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -141,6 +144,90 @@ class ProfileMigrationBase(ModernBase):
 
     def run_migrate(self, *args, check=True):
         return self.run_raw("migrate-profile", *args, check=check)
+
+    def make_generation_profile(self, count=4):
+        """Perfil mixto: pkg000/001 canónicos v1 obsoletos, pkg002/003 legacy
+        planos; catálogo objetivo v4 para pkg000..003 y v1 para hello/neovim;
+        incluye paquete ajeno con prioridad propia e inactivo."""
+        fx = self.make_legacy_profile(count=count, stale=0)
+        system = "x86_64-android"
+        tc = json.loads(
+            (ROOT / "toolchains" / "recipe-v4" / "x86_64.json").read_text())
+        cat_path = self.flake_dir / "catalog.json"
+        cat_doc = json.loads(cat_path.read_text())
+        flake_rows = []
+        catalog_rows = []
+        target_paths = {}
+        for i in range(count):
+            apt = f"pkg{i:03d}"
+            old = fx["canonical_paths"][apt]
+            target = self.add_pkg(
+                apt, "2.0", f"{i + 900:032x}-termux-{apt}-2.0-x86_64",
+                files={apt: "#!/bin/sh\necho v4\n"})
+            target_paths[apt] = str(target)
+            flake_rows.append((apt, apt, str(target)))
+            catalog_rows.append((apt, "2.0", str(target)))
+            cat_doc["packages"][apt].update({
+                "version": "2.0",
+                "outPath": str(target),
+                "recipeVersion": 4,
+                "toolchainId": tc["toolchainId"],
+                "toolchainDigest": tc["toolchainDigest"],
+                "drvPath": f"{i + 700:032x}-termux-{apt}-2.0-x86_64.drv",
+                "publishedDrvPath": f"{i + 800:032x}-termux-{apt}-2.0-x86_64.drv",
+            })
+            fx["canonical_paths"][apt] = str(target)
+        for apt, attr, path in fx["flake_rows"]:
+            if apt not in target_paths:
+                flake_rows.append((apt, attr, path))
+                catalog_rows.append((apt, "1.0", path))
+        cat_path.write_text(json.dumps(cat_doc, sort_keys=True) + "\n")
+        (self.flake_dir / "packages.tsv").write_text(
+            "".join(f"{a}\t{b}\t{p}\n" for a, b, p in flake_rows))
+        (self.conf / "catalog.tsv").write_text(
+            "".join(f"{n}\t{v}\t{p}\n" for n, v, p in catalog_rows))
+        (self.fake_root / "flake-map.tsv").write_text(
+            "".join(f"{a}\t{b}\t{p}\n" for a, b, p in flake_rows))
+        # Perfil: pkg000/pkg001 canónicos obsoletos; pkg002/pkg003 legacy.
+        elems = json.loads(json.dumps(fx["legacy_elems"]))
+        for i in (0, 1):
+            apt = f"pkg{i:03d}"
+            old_path = str(next(
+                p for p in elems[f"termux-{apt}"]["storePaths"]))
+            elems.pop(f"termux-{apt}")
+            elems[apt] = {
+                "active": True, "priority": 5,
+                "attrPath": f"packages.{system}.{apt}",
+                "originalUrl": "flake:termux",
+                "url": "path:/fake/termux-flake",
+                "storePaths": [old_path],
+            }
+        custom = self.add_pkg(
+            "custom", "1.0", "e" * 32 + "-custom-1.0-x86_64",
+            files={"custom": "#!/bin/sh\necho custom\n"})
+        inactive = self.add_pkg(
+            "inactive", "1.0", "f" * 32 + "-termux-inactive-1.0-x86_64")
+        elems["custom"] = {
+            "active": True, "priority": 10, "storePaths": [str(custom)]}
+        elems["termux-inactive"] = {
+            "active": False, "priority": 5, "storePaths": [str(inactive)]}
+        (self.gen1 / "manifest.json").write_text(json.dumps({
+            "version": 3, "elements": elems,
+        }, indent=2, sort_keys=True) + "\n")
+        self.materialize_generation(self.gen1, elems)
+        closure = {str(p): [] for _a, _b, p in fx["flake_rows"]}
+        for i in range(count):
+            closure[target_paths[f"pkg{i:03d}"]] = []
+        closure[str(custom)] = []
+        closure[str(inactive)] = []
+        for el in elems.values():
+            for sp in el.get("storePaths") or []:
+                closure.setdefault(sp, [])
+        self.set_closure(closure)
+        return {
+            "target_paths": target_paths, "custom": str(custom),
+            "inactive": str(inactive), "tc": tc,
+        }
 
 
 class ProfileMigrationTests(ProfileMigrationBase):
@@ -501,6 +588,376 @@ class ProfileMigrationTests(ProfileMigrationBase):
                 self.assertNotIn("Traceback", r.stderr)
                 self.assertIn(must, r.stderr)
                 self.assertEqual(self.link_text(), before)
+
+
+class RecipeGenerationMigrationTests(ProfileMigrationBase):
+    def test_migra_canonico_v1_a_v4_y_respeta_seleccion(self):
+        fx = self.make_generation_profile()
+        system = "x86_64-android"
+        before_target = self.link_text()
+        before_manifest = (self.gen1 / "manifest.json").read_text()
+
+        # Selección explícita: SOLO pkg000 (canónico v1 obsoleto).
+        dry = self.run_migrate("--dry-run", "--json",
+                                "--target-recipe-version", "4",
+                                "--package", "pkg000")
+        plan = json.loads(dry.stdout)
+        self.assertTrue(plan["ok"], plan.get("errors"))
+        self.assertTrue(plan["changed"])
+        self.assertEqual(plan["target"]["policy"], "explicit-packages")
+        self.assertEqual(plan["target"]["effectiveRecipeVersion"], 4)
+        self.assertEqual(plan["target"]["selectedPackages"], ["pkg000"])
+        self.assertEqual(plan["actions"]["remove_elements"], ["pkg000"])
+        self.assertEqual(plan["actions"]["add_installables"], ["termux#pkg000"])
+        self.assertEqual(plan["counts"]["canonical_migrated"], 1)
+        self.assertEqual(plan["counts"]["legacy_migrated"], 0)
+        rec = [m for m in plan["migrations"] if m["attr"] == "pkg000"][0]
+        self.assertEqual(rec["action"], "replace-canonical")
+        self.assertEqual(rec["oldElements"][0]["kind"], "canonical-flake")
+        self.assertEqual(rec["target"]["recipeVersion"], 4)
+        self.assertEqual(rec["target"]["outPath"], fx["target_paths"]["pkg000"])
+        self.assertTrue(rec["target"]["drvPath"])
+        self.assertTrue(rec["target"]["publishedDrvPath"])
+        self.assertEqual(self.link_text(), before_target)
+        self.assertEqual((self.gen1 / "manifest.json").read_text(),
+                         before_manifest)
+
+        applied = self.run_migrate("--json",
+                                    "--target-recipe-version", "4",
+                                    "--package", "pkg000")
+        self.assertTrue(json.loads(applied.stdout)["ok"])
+        elems = self.profile_json()["elements"]
+        self.assertEqual(elems["pkg000"]["storePaths"],
+                         [fx["target_paths"]["pkg000"]])
+        # No seleccionados se preservan exactamente (canónico v1, legacy
+        # plano, ajeno con prioridad y elemento inactivo).
+        self.assertEqual(
+            elems["pkg001"]["storePaths"],
+            [str(next(Path(p) for p in [
+                json.loads(before_manifest)["elements"]["pkg001"]["storePaths"][0]]))])
+        self.assertIn("termux-pkg002", elems)
+        self.assertIn("termux-pkg003", elems)
+        self.assertEqual(elems["custom"]["priority"], 10)
+        self.assertFalse(elems["termux-inactive"].get("active", True))
+
+        # Idempotencia de la misma selección.
+        self.clear_log()
+        again = self.run_migrate("--dry-run", "--json",
+                                  "--target-recipe-version", "4",
+                                  "--package", "pkg000")
+        self.assertFalse(json.loads(again.stdout)["changed"])
+        self.assertEqual(
+            [e for e in self.log_entries()
+             if e.get("cmd") in ("profile add", "profile remove")], [])
+
+        # Migración del resto del universo Termux: reemplaza canónico v1
+        # pkg001 y canoniza pkg002/pkg003; hello/neovim (v1 en catálogo)
+        # permanecen v1.
+        self.run_migrate("--json", "--target-recipe-version", "4")
+        elems = self.profile_json()["elements"]
+        for i in range(4):
+            apt = f"pkg{i:03d}"
+            self.assertEqual(elems[apt]["attrPath"],
+                             f"packages.{system}.{apt}")
+            self.assertEqual(elems[apt]["storePaths"],
+                             [fx["target_paths"][apt]])
+            self.assertNotIn(f"termux-{apt}", elems)
+        cat_doc = json.loads(
+            (self.flake_dir / "catalog.json").read_text())
+        for attr in ("hello", "neovim"):
+            self.assertEqual(cat_doc["packages"][attr].get("recipeVersion", 1),
+                             1)
+            self.assertEqual(elems[attr]["storePaths"],
+                             [cat_doc["packages"][attr]["outPath"]])
+        self.assertEqual(elems["custom"]["priority"], 10)
+        self.assertEqual(elems["custom"]["storePaths"], [fx["custom"]])
+        self.assertFalse(elems["termux-inactive"].get("active", True))
+        self.assertEqual(elems["termux-inactive"]["storePaths"],
+                         [fx["inactive"]])
+        self.clear_log()
+        final = self.run_migrate("--dry-run", "--json",
+                                  "--target-recipe-version", "4")
+        self.assertFalse(json.loads(final.stdout)["changed"])
+        self.assertEqual(
+            [e for e in self.log_entries()
+             if e.get("cmd") in ("profile add", "profile remove")], [])
+
+    def test_rechaza_receta_objetivo_no_disponible_o_paquete_ausente(self):
+        self.make_generation_profile()
+        before = self.link_text()
+        r = self.run_migrate("--dry-run", "--json",
+                              "--target-recipe-version", "4",
+                              "--package", "hello", check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("recipeVersion", r.stderr)
+        self.assertEqual(self.link_text(), before)
+        r = self.run_migrate("--dry-run", "--json", "--package",
+                              "no-existe", check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("ausente del catálogo", r.stderr)
+        self.assertEqual(self.link_text(), before)
+        self.assertEqual(
+            [e for e in self.log_entries()
+             if e.get("cmd") in ("profile add", "profile remove")], [])
+
+    def test_plan_obsoleto_y_mutacion_competidora_se_rechazan(self):
+        self.make_generation_profile()
+        plan_path = self.base / "saved-plan.json"
+        self.run_migrate("--dry-run", "--json",
+                          "--target-recipe-version", "4",
+                          "--package", "pkg000", "--plan-out",
+                          str(plan_path))
+        self.assertTrue(plan_path.is_file())
+        before = self.link_text()
+        # Mutación competidora del perfil tras planificar.
+        manifest = json.loads((self.gen1 / "manifest.json").read_text())
+        manifest["elements"]["pkg001"]["priority"] = 8
+        (self.gen1 / "manifest.json").write_text(
+            json.dumps(manifest, sort_keys=True) + "\n")
+        r = self.run_migrate("--apply-plan", str(plan_path), check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("cambió desde el plan", r.stderr)
+        self.assertEqual(self.link_text(), before)
+        self.assertEqual(
+            [e for e in self.log_entries()
+             if e.get("cmd") in ("profile add", "profile remove")], [])
+
+        # Restaurar el manifiesto y mutar el catálogo objetivo tras planificar.
+        self.setUp()
+        self.make_generation_profile()
+        plan_path = self.base / "saved-plan2.json"
+        self.run_migrate("--dry-run", "--json",
+                          "--target-recipe-version", "4",
+                          "--package", "pkg000", "--plan-out",
+                          str(plan_path))
+        cat = self.conf / "catalog.tsv"
+        cat.write_text(cat.read_text() + "nuevo\\t1.0\\t/store/x\\n")
+        before = self.link_text()
+        r = self.run_migrate("--apply-plan", str(plan_path), check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("cambió desde el plan", r.stderr)
+        self.assertEqual(self.link_text(), before)
+
+    def test_acquiere_locks_antes_de_leer_perfil(self):
+        self.make_generation_profile()
+        lock = self.profiles / "default.lock"
+        ready = self.base / "lock.ready"
+        holder = subprocess.Popen(
+            ["bash", "-c",
+             f"exec 8>>'{lock}'; flock 8; touch '{ready}'; sleep 2"])
+        try:
+            for _ in range(100):
+                if ready.is_file():
+                    break
+                time.sleep(0.05)
+            self.assertTrue(ready.is_file())
+            t0 = time.monotonic()
+            r = self.run_migrate("--dry-run", "--json",
+                                  "--package", "pkg000")
+            elapsed = time.monotonic() - t0
+            self.assertTrue(json.loads(r.stdout)["ok"])
+            self.assertGreaterEqual(
+                elapsed, 1.0,
+                f"migrate-profile no esperó al lock del perfil ({elapsed:.2f}s)")
+        finally:
+            holder.wait(timeout=10)
+
+    def test_rollback_restaura_generacion_completa_sin_tocar_snapshots(self):
+        fx = self.make_generation_profile()
+        system = "x86_64-android"
+        sid1 = "1" * 64
+        sid2 = "2" * 64
+        snap1 = self.conf / "snapshots" / sid1
+        snap1.mkdir(parents=True)
+        # Mover el flake actual a la generación content-addressed sid1.
+        shutil.move(str(self.flake_dir), str(snap1 / "termux-flake"))
+        (self.conf / "current").rmdir()
+        (self.conf / "current").symlink_to(f"snapshots/{sid1}")
+        shutil.copyfile(self.conf / "catalog.tsv", snap1 / "catalog.tsv")
+        (snap1 / "catalog.tsv.sig").write_text("firma-catalogo-sid1\n")
+        (snap1 / "termux-flake.tar.gz").write_bytes(b"flake-tar-sid1")
+        (snap1 / "termux-flake.tar.gz.sig").write_text("firma-flake-sid1\n")
+        (snap1 / "snapshot.json").write_text(json.dumps({
+            "schema": 1, "arch": "x86_64", "snapshot": sid1,
+            "components": {
+                "catalog.tsv": {"sha256": "a" * 64, "size": 1},
+                "catalog.tsv.sig": {"sha256": "b" * 64, "size": 1},
+                "termux-flake.tar.gz": {"sha256": "c" * 64, "size": 1},
+                "termux-flake.tar.gz.sig": {"sha256": "d" * 64, "size": 1},
+            }}, sort_keys=True) + "\n")
+        (snap1 / "snapshot.json.sig").write_text("firma-snapshot-sid1\n")
+        (self.conf / "catalog.tsv").unlink()
+        (self.conf / "catalog.tsv").symlink_to("current/catalog.tsv")
+        (self.conf / "catalog.tsv.sig").symlink_to("current/catalog.tsv.sig")
+        shutil.copytree(snap1 / "termux-flake", self.conf / "termux-flake")
+        (self.conf / "flake-registry.json").write_text(
+            json.dumps({"version": 2, "flakes": [
+                {"from": {"type": "indirect", "id": "termux"},
+                 "to": {"type": "path",
+                        "path": str(self.conf / "termux-flake")}}]}) + "\n")
+        (self.conf / "recipe-v4-toolchain.json").write_text(
+            "toolchain-sid1\n")
+        (self.conf / "recipe-v4-toolchain-seed.json").write_text(
+            "seed-sid1\n")
+        (self.conf / "nix.conf").write_text(
+            "substituters = https://sid1.invalid/cache\n")
+        (self.prefix / "etc" / "nix").mkdir(parents=True, exist_ok=True)
+        (self.prefix / "etc" / "nix" / "nix.conf").write_text(
+            "substituters = https://sid1.invalid/etc\n")
+        act = self.state / "activation.current"
+        act.write_text(str(self.gen1) + "\n")
+        act_j = self.state / "activation.tsv"
+        act_j.write_text("journal-sid1\n")
+        snap1_hashes = {
+            str(p): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in sorted(snap1.rglob("*")) if p.is_file()}
+        before_link = self.link_text()
+
+        self.run_migrate("--json", "--target-recipe-version", "4")
+        backups = sorted((self.state / "profile-migrations").iterdir())
+        self.assertEqual(len(backups), 1)
+        bak = backups[0]
+        self.assertIn("dir-sync\t", (bak / "state.tsv").read_text())
+        # El snapshot content-addressed no se modificó durante el respaldo.
+        for path, digest in snap1_hashes.items():
+            self.assertEqual(
+                hashlib.sha256(Path(path).read_bytes()).hexdigest(), digest)
+
+        # Simular una actualización posterior a sid2 en todos los punteros.
+        snap2 = self.conf / "snapshots" / sid2
+        (snap2 / "termux-flake").mkdir(parents=True)
+        (snap2 / "termux-flake" / "flake.nix").write_text("v2\n")
+        (snap2 / "catalog.tsv").write_text("nuevo\t2.0\t/store/nuevo\n")
+        (snap2 / "catalog.tsv.sig").write_text("firma-catalogo-sid2\n")
+        (snap2 / "snapshot.json").write_text(json.dumps({
+            "schema": 1, "arch": "x86_64", "snapshot": sid2,
+            "components": {}}, sort_keys=True) + "\n")
+        (snap2 / "snapshot.json.sig").write_text("firma-snapshot-sid2\n")
+        tmpcur = self.conf / ".current.tmp"
+        tmpcur.symlink_to(f"snapshots/{sid2}")
+        os.replace(tmpcur, self.conf / "current")
+        shutil.rmtree(self.conf / "termux-flake")
+        shutil.copytree(snap2 / "termux-flake", self.conf / "termux-flake")
+        (self.conf / "flake-registry.json").write_text(
+            json.dumps({"version": 2, "flakes": [
+                {"from": {"type": "indirect", "id": "termux"},
+                 "to": {"type": "path",
+                        "path": str(self.conf / "termux-flake")}}],
+                "generation": "sid2"}) + "\n")
+        (self.conf / "recipe-v4-toolchain.json").write_text(
+            "toolchain-sid2\n")
+        (self.conf / "recipe-v4-toolchain-seed.json").write_text(
+            "seed-sid2\n")
+        (self.conf / "nix.conf").write_text(
+            "substituters = https://sid2.invalid/cache\n")
+        (self.prefix / "etc" / "nix" / "nix.conf").write_text(
+            "substituters = https://sid2.invalid/etc\n")
+        act.write_text("activacion-sid2\n")
+        act_j.write_text("journal-sid2\n")
+        snap2_hashes = {
+            str(p): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in sorted(snap2.rglob("*")) if p.is_file()}
+
+        res = self.run_migrate("--rollback", str(bak), "--json")
+        self.assertTrue(json.loads(res.stdout)["ok"])
+        self.assertEqual(self.link_text(), before_link)
+        restored_elems = self.profile_json()["elements"]
+        self.assertIn("pkg000", restored_elems)
+        self.assertTrue(restored_elems["pkg000"]["storePaths"][0].endswith(
+            "-termux-pkg000-1.0-x86_64"))
+        self.assertIn("termux-pkg002", restored_elems)
+        self.assertEqual(os.readlink(self.conf / "current"),
+                         f"snapshots/{sid1}")
+        self.assertEqual(
+            (self.conf / "catalog.tsv").read_text(),
+            (snap1 / "catalog.tsv").read_text())
+        self.assertEqual((self.conf / "catalog.tsv.sig").read_text(),
+                         "firma-catalogo-sid1\n")
+        self.assertEqual(
+            (self.conf / "termux-flake" / "flake.nix").read_text(), "{}\n")
+        self.assertEqual((self.conf / "flake-registry.json").read_text(),
+                         json.dumps({"version": 2, "flakes": [
+                             {"from": {"type": "indirect", "id": "termux"},
+                              "to": {"type": "path",
+                                     "path": str(self.conf / "termux-flake")}}]}) + "\n")
+        self.assertEqual((self.conf / "recipe-v4-toolchain.json").read_text(),
+                         "toolchain-sid1\n")
+        self.assertEqual(
+            (self.conf / "recipe-v4-toolchain-seed.json").read_text(),
+            "seed-sid1\n")
+        self.assertEqual((self.conf / "nix.conf").read_text(),
+                         "substituters = https://sid1.invalid/cache\n")
+        self.assertEqual(
+            (self.prefix / "etc" / "nix" / "nix.conf").read_text(),
+            "substituters = https://sid1.invalid/etc\n")
+        self.assertEqual(act.read_text(), str(self.gen1) + "\n")
+        self.assertEqual(act_j.read_text(), "journal-sid1\n")
+        # Ninguno de los dos snapshots content-addressed fue sobrescrito.
+        for path, digest in snap1_hashes.items():
+            self.assertEqual(
+                hashlib.sha256(Path(path).read_bytes()).hexdigest(), digest)
+        for path, digest in snap2_hashes.items():
+            self.assertEqual(
+                hashlib.sha256(Path(path).read_bytes()).hexdigest(), digest)
+
+        # Rollback repetido es idempotente.
+        res2 = self.run_migrate("--rollback", str(bak), "--json")
+        self.assertTrue(json.loads(res2.stdout)["ok"])
+        self.assertEqual(os.readlink(self.conf / "current"),
+                         f"snapshots/{sid1}")
+        self.assertEqual(act.read_text(), str(self.gen1) + "\n")
+
+    def test_transaccion_persistente_recupera_interrupcion_repetidamente(self):
+        self.make_generation_profile()
+        self.run_migrate("--json", "--target-recipe-version", "4")
+        bak = sorted((self.state / "profile-migrations").iterdir())[0]
+        old_target = (bak / "profile.target.before").read_text().strip()
+        tx = self.state / ".profile-migrate.tx"
+        tx.write_text(
+            "kind=termux-nix-profile-migration\n"
+            "phase=activating\n"
+            f"backup={bak}\n"
+            f"prev={old_target}\n"
+            "target=\n")
+        # Otra mutación debe quedar bloqueada mientras haya tx pendiente.
+        blocked = self.run_raw("pkg", "install", "pkg000", check=False)
+        self.assertNotEqual(blocked.returncode, 0)
+        self.assertIn("migración de perfil pendiente", blocked.stderr)
+        # --recover restaura perfil y metadatos y retira la tx.
+        rec = self.run_migrate("--recover")
+        self.assertFalse(tx.exists())
+        elems = self.profile_json()["elements"]
+        self.assertIn("pkg000", elems)
+        self.assertTrue(elems["pkg000"]["storePaths"][0].endswith(
+            "-termux-pkg000-1.0-x86_64"))
+        self.assertIn("termux-pkg002", elems)
+        self.assertIn("rolled-back\t", (bak / "phases.tsv").read_text())
+        # Repetir recover no falla ni altera nada.
+        self.run_migrate("--recover")
+        self.assertIn("pkg000", self.profile_json()["elements"])
+
+    def test_fallo_en_activacion_deja_tx_recuperable(self):
+        self.make_generation_profile()
+        good = self.engine.read_text(encoding="utf-8")
+        self.engine.write_text("#!/bin/sh\\nexit 1\\n", encoding="utf-8")
+        self.engine.chmod(0o755)
+        r = self.run_migrate("--target-recipe-version", "4", check=False)
+        self.assertNotEqual(r.returncode, 0)
+        tx = self.state / ".profile-migrate.tx"
+        self.assertTrue(tx.is_file(),
+                        "la tx durable debe quedar para recuperar")
+        self.engine.write_text(good, encoding="utf-8")
+        self.engine.chmod(0o755)
+        self.run_migrate("--recover")
+        self.assertFalse(tx.exists())
+        elems = self.profile_json()["elements"]
+        self.assertIn("pkg000", elems)
+        self.assertTrue(elems["pkg000"]["storePaths"][0].endswith(
+            "-termux-pkg000-1.0-x86_64"))
+        self.assertIn("termux-pkg002", elems)
+        # Una migración posterior funciona normalmente.
+        self.run_migrate("--json", "--target-recipe-version", "4")
+        self.assertIn("pkg000", self.profile_json()["elements"])
 
 
 if __name__ == "__main__":

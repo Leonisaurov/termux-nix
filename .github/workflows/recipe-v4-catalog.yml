@@ -18,7 +18,10 @@ on:
       - feat/recipe-v4-immutable-builders
     paths:
       - 'ci/recipe-v4-full-catalog.sh'
+      - 'scripts/recipe-v4-private-catalog.py'
+      - 'scripts/verify-recipe-v4-full-parity.py'
       - 'scripts/recipe-v4-toolchain*.py'
+      - 'tests/test_recipe_v4_private_catalog.py'
       - 'scripts/termux-recipe-v4.py'
       - 'scripts/termux-apt-to-nix.py'
       - 'scripts/gen-flake.py'
@@ -44,13 +47,16 @@ jobs:
             scripts/recipe-v4-toolchain.py \
             scripts/recipe-v4-toolchain-build.py \
             scripts/recipe-v4-toolchain-seed.py \
+            scripts/recipe-v4-private-catalog.py \
+            scripts/verify-recipe-v4-full-parity.py \
             scripts/termux-apt-to-nix.py scripts/gen-flake.py \
             scripts/gen-batch-nix.py scripts/repo-pilot.py \
             scripts/multirepo-catalog.py scripts/catalog-checkpoint.py \
             scripts/candidate-provenance.py
           bash -n ci/recipe-v4-full-catalog.sh scripts/build-catalog.sh
           python3 -m unittest tests.test_recipe_v4 \
-            tests.test_recipe_v4_seed tests.test_gen_flake \
+            tests.test_recipe_v4_seed tests.test_recipe_v4_private_catalog \
+            tests.test_recipe_v4_full_parity tests.test_gen_flake \
             tests.test_gen_batch_nix tests.test_repo_pilot \
             tests.test_multirepo_catalog tests.test_catalog_checkpoint \
             tests.test_candidate_provenance tests.test_profile_lock_contract \
@@ -142,6 +148,10 @@ jobs:
       - name: Generar catálogo privado completo firmado (sin publicar)
         env:
           METADATA_SECRET_KEY: ${{ secrets.TERMUX_CATALOG_METADATA_KEY }}
+          NIX_STORE_DIR: /data/data/com.termux/files/usr/nix/store
+          NIX_STATE_DIR: ${{ runner.temp }}/toolchain-${{ matrix.arch }}/nix-state
+          NIX_LOG_DIR: ${{ runner.temp }}/toolchain-${{ matrix.arch }}/nix-log
+          NIX_CONF_DIR: ${{ runner.temp }}/toolchain-${{ matrix.arch }}/nix-conf
         run: |
           set -euo pipefail
           [ -n "${METADATA_SECRET_KEY:-}" ] \
@@ -161,6 +171,10 @@ jobs:
             --manifest "toolchains/recipe-v4/${{ matrix.arch }}.json" \
             --toolchain-export "$RUNNER_TEMP/toolchain-${{ matrix.arch }}/toolchain-export.nar" \
             --key-file "$key" \
+            --pubkey keys/catalog-metadata.pub.pem \
+            --source-commit "${{ github.sha }}" \
+            --source-ref "${{ github.ref }}" \
+            --nix-parity \
             --out-dir "$RUNNER_TEMP/rv4-catalog-${{ matrix.arch }}" \
             | tee "$RUNNER_TEMP/recipe-v4-full-catalog-${{ matrix.arch }}.log"
           rm -f "$key"
@@ -184,26 +198,37 @@ jobs:
           assert summary["inventory"]["exposedPackages"] > 3000
           assert summary["inventory"]["derivationReconstructionOk"] \
               == summary["inventory"]["exposedPackages"]
+          parity = json.loads(
+              (out / "nix-eval-parity.json").read_text())
+          assert parity["ok"] is True, parity.get("mismatches")
+          assert parity["matchedPackages"] == parity["catalogPackages"]
+          assert parity["evaluationProcesses"] == 1
+          assert parity["installabilityClaimed"] is False
           PY
 
-      - name: Verificar firmas privadas
+      - name: Verificar firmas privadas y consumidores de producción
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/rv4-catalog-${{ matrix.arch }}"
           for f in termux-flake.tar.gz catalog.tsv snapshot.json \
                    recipe-v4-toolchain.json toolchain-export.nar \
-                   recipe-v4-toolchain-seed.json; do
+                   recipe-v4-toolchain-seed.json candidate-info.json; do
             openssl pkeyutl -verify -pubin \
               -inkey keys/catalog-metadata.pub.pem -rawin \
               -in "$out/$f" -sigfile "$out/$f.sig" >/dev/null
           done
-          echo "firmas privadas verificadas con keys/catalog-metadata.pub.pem"
+          python3 scripts/recipe-v4-private-catalog.py verify \
+            --arch "${{ matrix.arch }}" --out-dir "$out" \
+            --pubkey keys/catalog-metadata.pub.pem \
+            --source-commit "${{ github.sha }}"
+          echo "firmas privadas y consumidores verificados con keys/catalog-metadata.pub.pem"
 
       - name: Subir artefacto privado del catálogo (sin publicar)
         uses: actions/upload-artifact@v4
         with:
           name: recipe-v4-full-catalog-${{ matrix.arch }}-${{ github.run_id }}
           if-no-files-found: error
+          include-hidden-files: true
           retention-days: 90
           path: |
             ${{ runner.temp }}/recipe-v4-full-catalog-${{ matrix.arch }}.log
