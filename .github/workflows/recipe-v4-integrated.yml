@@ -232,7 +232,7 @@ jobs:
           cp "$d/private-cache-${{ matrix.arch }}/binary-cache/cache-public.key" \
             "$d/cache-public.key" 2>/dev/null || true
           tar -czf "$d/private-cache-${{ matrix.arch }}.tar.gz" \
-            -C "$d/private-cache-${{ matrix.arch }}" .
+            -C "$d/private-cache-${{ matrix.arch }}/binary-cache" .
           sha256sum "$d/private-cache-${{ matrix.arch }}.tar.gz" \
             > "$d/private-cache-${{ matrix.arch }}.tar.gz.sha256"
           rm -rf "$d/private-cache-${{ matrix.arch }}" \

@@ -23,6 +23,7 @@ out_dir=
 work_dir=
 runtime_backend=fast
 cache_seeds="bash coreutils findutils sed grep gawk tar gzip xz-utils diffutils less procps dash util-linux termux-tools termux-exec ca-certificates openssl-tool resolv-conf python python-pip python-yt-dlp python-ensurepip-wheels python-msgpack vim neovim hello git ripgrep sl"
+profile_seeds="bash coreutils findutils sed grep gawk tar gzip xz-utils diffutils less procps dash util-linux termux-tools termux-exec ca-certificates openssl-tool resolv-conf python python-pip python-yt-dlp python-ensurepip-wheels python-msgpack hello git ripgrep"
 build_only_debs="bzip2 libbz2"
 source_commit=
 source_ref=
@@ -44,6 +45,7 @@ while [ $# -gt 0 ]; do
     --out-dir) out_dir=${2-}; shift 2 ;;
     --work-dir) work_dir=${2-}; shift 2 ;;
     --cache-seeds) cache_seeds=${2-}; shift 2 ;;
+    --profile-seeds) profile_seeds=${2-}; shift 2 ;;
     --build-only-debs) build_only_debs=${2-}; shift 2 ;;
     --source-commit) source_commit=${2-}; shift 2 ;;
     --source-ref) source_ref=${2-}; shift 2 ;;
@@ -309,7 +311,7 @@ set +e
     PACKAGES_INDEX="$index" \
     NIX_DEB="$nix_deb" \
     LIBBLAKE3_DEB="$blake3_deb" \
-    SEEDS="$cache_seeds" \
+    SEEDS="$profile_seeds" \
     RECIPE_V4_TOOLCHAIN_SEED="$catalog_out/recipe-v4-toolchain-seed.json" \
     RECIPE_V4_TOOLCHAIN_MANIFEST="$catalog_out/recipe-v4-toolchain.json" \
     RECIPE_V4_TOOLCHAIN_EXPORT="$catalog_out/toolchain-export.nar" \
@@ -365,12 +367,12 @@ server_pid=''
 echo "== [$arch] generar expected-v4.json"
 python3 - "$repo_root" "$arch" "$system" "$catalog_out" \
     "$out_dir/private-cache-$arch" "$out_dir" "$cache_seeds" \
-    "$build_only_debs" "$cache_pubkey" \
+    "$build_only_debs" "$cache_pubkey" "$profile_seeds" \
     <<'PY'
 import importlib.util, json, os, sys
 from pathlib import Path
 (repo_root, arch, system, catalog_out, cache_out, out_dir, cache_seeds,
- build_only, cache_pubkey) = sys.argv[1:11]
+ build_only, cache_pubkey, profile_seeds) = sys.argv[1:12]
 repo = Path(repo_root)
 catalog_out = Path(catalog_out)
 cache_out = Path(cache_out)
@@ -396,7 +398,7 @@ spec.loader.exec_module(gen)
 apt_to_attr = {p.get("aptName") or a: a for a, p in pkgs.items()}
 def resolve(sel):
     return sel if sel in pkgs else apt_to_attr[sel]
-seeds = [resolve(s) for s in cache_seeds.split()]
+seeds = [resolve(s) for s in profile_seeds.split()]
 built = build_report.get("builtSeeds") or {}
 packages = {}
 for attr in seed_info["closure"]:

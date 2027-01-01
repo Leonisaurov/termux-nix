@@ -286,6 +286,31 @@ run_cmd python_sys_prefix 120 python3 -c \
   'import sys; print(sys.prefix); assert sys.prefix == "/data/data/com.termux/files/usr", sys.prefix'
 run_cmd git_version 60 git --version
 run_cmd rg_version 60 rg --version
+# Vim y Neovim se instalan por `pkg` (envoltorios de reparación reales del
+# flake v4) para ejercitar también la sustitución privada de esos outputs.
+run_cmd pkg_install_vim_neovim 1800 pkg install vim neovim
+run_cmd verify_vim_neovim_profile_outpaths 120 "$PREFIX/bin/python3" - \
+  "$EXPECTED" "$PROFILE" <<'PY'
+import json, subprocess, sys
+expected = json.load(open(sys.argv[1], encoding="utf-8"))
+proc = subprocess.run(["nix", "profile", "list", "--profile", sys.argv[2],
+                        "--json"], capture_output=True, text=True)
+assert proc.returncode == 0, proc.stderr
+elements = json.loads(proc.stdout)["elements"]
+by_attr = {}
+for name, el in elements.items():
+    ap = el.get("attrPath") or ""
+    if ap.startswith("packages." + expected["system"] + "."):
+        by_attr[ap.rsplit(".", 1)[-1]] = el
+for attr in ("vim", "neovim"):
+    el = by_attr.get(attr)
+    assert el is not None, f"falta {attr} en el perfil"
+    want = expected["packages"][attr]["flakeOutPath"]
+    base = expected["packages"][attr]["outPath"]
+    assert el["storePaths"] == [want], (attr, el["storePaths"], want)
+    assert el["storePaths"] != [base], (attr, "no es el wrapper de reparación")
+print("vim/neovim instalados como wrappers v4 del catálogo privado")
+PY
 run_cmd vim_version 60 vim --version
 run_cmd vim_functional_edit 120 bash -c \
   'set -e; f="$HOME/rv4-vim-edit.txt"; printf "initial\n" > "$f"; vim -Nu NONE -n -es -c "s/initial/vim-v4-ok/" -c "wq" "$f"; grep -qx "vim-v4-ok" "$f"; echo vim-functional-ok'
