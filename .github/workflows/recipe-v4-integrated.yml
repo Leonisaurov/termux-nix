@@ -154,16 +154,16 @@ jobs:
           if [ -n "${CACHE_SECRET_KEY:-}" ]; then
             printf '%s\n' "$CACHE_SECRET_KEY" > "$RUNNER_TEMP/cache-secret.key"
             chmod 600 "$RUNNER_TEMP/cache-secret.key"
-            nix key convert-secret-to-public < "$RUNNER_TEMP/cache-secret.key" \
-              > "$RUNNER_TEMP/cache-public.key"
+            nix --extra-experimental-features nix-command key convert-secret-to-public \
+              < "$RUNNER_TEMP/cache-secret.key" > "$RUNNER_TEMP/cache-public.key"
             cmp -s "$RUNNER_TEMP/cache-public.key" keys/cache-public.key \
               || { echo "FAIL: TERMUX_CACHE_SECRET_KEY no coincide con keys/cache-public.key" >&2; exit 1; }
             echo "cache_key_source=TERMUX_CACHE_SECRET_KEY" >> "$GITHUB_ENV"
           else
-            nix key generate-secret --key-name termux-nix-private-ci \
-              > "$RUNNER_TEMP/cache-secret.key"
-            nix key convert-secret-to-public < "$RUNNER_TEMP/cache-secret.key" \
-              > "$RUNNER_TEMP/cache-public.key"
+            nix --extra-experimental-features nix-command key generate-secret \
+              --key-name termux-nix-private-ci > "$RUNNER_TEMP/cache-secret.key"
+            nix --extra-experimental-features nix-command key convert-secret-to-public \
+              < "$RUNNER_TEMP/cache-secret.key" > "$RUNNER_TEMP/cache-public.key"
             echo "cache_key_source=ephemeral-private-ci" >> "$GITHUB_ENV"
           fi
           mkdir -p "$RUNNER_TEMP/index"

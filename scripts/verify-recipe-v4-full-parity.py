@@ -348,7 +348,8 @@ def main(argv: list[str] | None = None) -> int:
             f"PARIDAD NIX COMPLETA ({args.arch}): "
             f"catalogo={len(packages)} evaluados={len(eval_packages)} "
             f"coincidentes={matched} wrappers={len(repair_wrappers)} "
-            f"fallos={len(mismatches) + len(missing)}")
+            f"fallos={len(mismatches) + len(missing)} "
+            f"muestra={json.dumps(sample_eval, sort_keys=True)}")
         if not report["ok"]:
             for item in mismatches[:20]:
                 print("  MISMATCH " + json.dumps(item, sort_keys=True))

@@ -99,10 +99,27 @@ run_cmd create_prev4_canonical_profile 900 nix --extra-experimental-features \
   termux#hello termux#bzip2 termux#readline
 cp -p "$HOME/rv4-v4-registry.backup.json" "$REGISTRY"
 
-run_cmd add_v4_sl_to_mixed_profile 900 nix --extra-experimental-features \
+# Propios del bootstrap (nix/libblake3/termux-nix) y v4 python/sl en el perfil
+# alternativo: conservan el prefijo usable cuando migrate-profile active la
+# generación migrada y permiten un perfil mixto v1+v4 real.
+mapfile -t own_paths < <("$PREFIX/bin/python3" - "$PROFILE" <<'PY'
+import json, subprocess, sys
+proc = subprocess.run(["nix", "profile", "list", "--profile", sys.argv[1],
+                        "--json"], capture_output=True, text=True)
+assert proc.returncode == 0, proc.stderr
+for name, el in sorted(json.loads(proc.stdout)["elements"].items()):
+    if not el.get("attrPath"):
+        print(el["storePaths"][0])
+PY
+)
+[ ${#own_paths[@]} -eq 3 ] || { bad "own_paths_before_migration"; exit 1; }
+run_cmd add_own_paths_to_mixed_profile 600 nix --extra-experimental-features \
+  'nix-command flakes' profile add --profile "$ALT_PROFILE" \
+  --option max-jobs 0 --option substituters '' "${own_paths[@]}"
+run_cmd add_v4_python_to_mixed_profile 1200 nix --extra-experimental-features \
   'nix-command flakes' profile add --profile "$ALT_PROFILE" \
   --option max-jobs 0 --option substituters "http://127.0.0.1:$CACHE_PORT" \
-  --option require-sigs true termux#sl
+  --option require-sigs true termux#python termux#sl
 
 # Comprobar perfil mixto inicial (v1 canónico + v4) y guardar su identidad.
 run_cmd verify_mixed_profile_before_migration 120 "$PREFIX/bin/python3" - \
@@ -116,20 +133,23 @@ proc = subprocess.run(["nix", "profile", "list", "--profile", profile,
 assert proc.returncode == 0, proc.stderr
 elements = json.loads(proc.stdout)["elements"]
 by_attr = {}
+own = []
 for name, el in elements.items():
     ap = el.get("attrPath") or ""
     if ap.startswith("packages." + expected["system"] + "."):
         by_attr[ap.rsplit(".", 1)[-1]] = el
     else:
-        raise SystemExit(f"elemento inesperado sin attrPath Termux: {name} {ap}")
+        own.append(name)
 for attr in ("hello", "bzip2", "readline"):
     assert attr in by_attr, (attr, sorted(by_attr))
     assert by_attr[attr].get("originalUrl") in ("flake:termux", "termux"), by_attr[attr]
     got = by_attr[attr]["storePaths"][0]
     assert got == v1["packages"][attr]["outPath"], (attr, got)
     assert got != expected["packages"][attr]["outPath"], (attr, "no difiere de v4")
-assert by_attr["sl"]["storePaths"] == [expected["packages"]["sl"]["outPath"]], by_attr["sl"]
-print("perfil mixto v1/v4 OK:", sorted(by_attr))
+for attr in ("sl", "python"):
+    assert by_attr[attr]["storePaths"] == [expected["packages"][attr]["outPath"]], (attr, by_attr[attr])
+assert len(own) == 3, own
+print("perfil mixto v1/v4 OK:", sorted(by_attr), "own=", sorted(own))
 PY
 
 # Dry-run explícito: solo hello/bzip2/readline/sl. sl ya es v4 y se conserva.
@@ -208,7 +228,7 @@ for name, el in elements.items():
     ap = el.get("attrPath") or ""
     if ap.startswith("packages." + expected["system"] + "."):
         by_attr[ap.rsplit(".", 1)[-1]] = el
-for attr in ("hello", "bzip2", "readline", "sl"):
+for attr in ("hello", "bzip2", "readline", "sl", "python"):
     el = by_attr.get(attr)
     assert el is not None, f"falta {attr}"
     assert el.get("originalUrl") in ("flake:termux", "termux"), el
@@ -269,8 +289,9 @@ for name, el in elements.items():
 for attr in ("hello", "bzip2", "readline"):
     assert by_attr[attr]["storePaths"] == [v1["packages"][attr]["outPath"]], (
         attr, by_attr[attr]["storePaths"], v1["packages"][attr]["outPath"])
-assert by_attr["sl"]["storePaths"] == [
-    expected["packages"]["sl"]["outPath"]], by_attr["sl"]
+for attr in ("sl", "python"):
+    assert by_attr[attr]["storePaths"] == [
+        expected["packages"][attr]["outPath"]], (attr, by_attr[attr])
 assert open(conf).read() == open(before).read(), "nix.conf no restaurado"
 assert "# mutacion-ajena-tras-migracion" not in open(conf).read()
 print("rollback OK: perfil pre-v4 y metadatos restaurados")
