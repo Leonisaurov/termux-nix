@@ -170,6 +170,7 @@ python3 "$repo_root/scripts/gen-flake.py" \
   --packages-json "$v1_out/convert/packages.json" \
   --arch "$arch" --out-dir "$v1_out/flake" \
   --generated "$generated" --converter-rev apt-semantics-3 \
+  --recipe-version 1 \
   > "$v1_out/gen-flake.stdout"
 tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
   -czf "$v1_out/termux-flake-v1.tar.gz" -C "$v1_out/flake" .

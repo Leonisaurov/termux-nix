@@ -181,6 +181,15 @@ jobs:
           echo "NIX_DEB=$nix_deb" >> "$GITHUB_ENV"
           echo "LIBBLAKE3_DEB=$blake3_deb" >> "$GITHUB_ENV"
 
+      - name: Enable unprivileged user namespaces for fast cache build
+        run: |
+          set -euo pipefail
+          restrict="$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)"
+          if [ "$restrict" != "0" ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          unshare --user --map-root-user --mount -- true
+
       - name: Build PRoot and Termux Runtime helpers
         env:
           SELINUX_PREFIX: ${{ github.workspace }}/.ci/selinux-prefix
