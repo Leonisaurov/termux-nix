@@ -4,6 +4,65 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
+## Recipe v4 RV4-2 — catálogo privado completo, seed firmado y locks nativos (sesión 72, 2026-12-31)
+
+- **Estado Git**: rama `feat/recipe-v4-immutable-builders`, PR #14 draft
+  abierto y sin fusionar. Base `d6da47d036c7f2aba3d172e36583dd76f9e070ac`;
+  head previo `b8f7ca63723d4eae486da6e34da49fdbc47b7f36`; producción RV4-2
+  `72bbda8a6fd94897e9374601f51f021a4e98d990`; head posterior con solo el
+  arreglo del workflow `f8240d4`. `main` remoto, `v0.4.2-m22`, tags, Releases,
+  Pages, S2 bindings y cachés públicas sin cambios.
+- **Locks RV4-2 (Nix revisión 6)**: `lockProfile()` usa
+  `PathLocks::lockPathsRecoveringStaleContent()` (flock exclusivo → verificación
+  `fstat`/`stat` dev+ino → `ftruncate` por descriptor solo bajo el flock →
+  reintento si el inodo es obsoleto); nunca trunca/desenlaza un lock activo de
+  otro proceso. `TermuxProfileLocks` declara `extLock` antes de `profileLock` y
+  el destructor resetea `profileLock` primero; el `lockFile()` externo se
+  reintenta hasta obtener el lock. Marcador nuevo:
+  `termux-nix-build m13 revision 6 patch0008-native-lock-recovery`
+  (`TERMUX_PKG_REVISION=6`). Regresiones runtime directas sobre `default.lock`
+  contaminado con PID (add/remove/rollback sin `pkg`), lock activo no truncado,
+  contención de perfiles alternativos + transacción bootstrap y orden de
+  liberación; tests estáticos en `tests/test_profile_lock_contract.py`.
+- **Catálogo privado completo**: v4 integrado en `gen-flake.py`
+  (directo/reuse/snapshot), `gen-batch-nix.py`, `catalog-checkpoint.py`,
+  `build-catalog.sh`, `repo-pilot.py`, `multirepo-catalog.py` y
+  `publish-cache.sh`. Selección explícita v1/v2/v3/v4 por paquete; metadata
+  obligatoria `recipeVersion`/`toolchainId`/`toolchainDigest`; `recipeSelection`,
+  `recipeV4Contract`, 54 `hiddenDrvs`, `catalogId` de procedencia. Los
+  catálogos sin v4 no cambian.
+  - x86_64: 3077 stanzas → 3071 expuestos/reconstruidos, 0 exclusiones,
+    `catalogId=6aedf2898d06064a3291c6a65d230d23a5f5037efb113909feef0f735e319724`,
+    `toolchainId=termux-recipe-v4-x86_64-819b0a64f585ce60`.
+  - aarch64: 3082 stanzas → 3076 expuestos/reconstruidos, 0 exclusiones,
+    `catalogId=05ead7a5e52dd72d2624d5684ad2bcdcc70ec14f3b7e5d5eef620eeb29bce57c`,
+    `toolchainId=termux-recipe-v4-aarch64-03cf65b9d0e641d5`.
+  - Motivos explícitos: `unresolved=[]`, `missing_dependencies=[]`,
+    `version_violations=1` (`tsduck-plugins` requiere `libtsduck =
+    3.45.4798-2`; índice ofrece `3.46.5001`), `closure_conflicts=49`, ciclos 0,
+    `gen-flake skipped=0`. No se redujo cobertura.
+- **Bootstrap/cache privada**: `recipe-v4-toolchain-seed.py` verifica
+  manifiesto/descriptor/export NAR/firmas Ed25519 e importa con `nix-store
+  --import` verificando 108 paths; `build-bootstrap.sh` lo integra con
+  `RECIPE_V4_TOOLCHAIN_{SEED,MANIFEST,EXPORT}`. `candidate-provenance.py`
+  schema 2 con bloque `toolchain` firmado; `release-policy.py` conserva sus
+  gates (`qualification_incomplete`, `promotionEligible=false`,
+  `stableReleaseReady=false`). Workflow privado `recipe-v4-catalog.yml` sube
+  solo artefactos de Actions.
+- **Migración mixta y rollback**: `termux-nix-migrate-profile.py` valida
+  generaciones v1–v4 y cierre lógico; `termux-nix migrate-profile` respalda
+  perfil/activación/catálogo/firma/caché, aplica con `--remove-element` atómico
+  cuando existe y `--rollback DIR` restaura y reactiva el estado previo.
+- **Verificación local**: batería focalizada de 12 módulos de test → **Ran 250
+  tests, OK**; suite completa con `tcr` → **Ran 1549 tests in 911.126s, OK
+  (skipped=1)**.
+- **CI**: resultados y run IDs finales en la sección de cierre de la sesión y en
+  `docs/evidence/recipe-v4-rv4-2-2026-12-31.md`. Primer `recipe-v4-catalog`
+  push `53077874592` falló en `unit` por `py_compile` sobre un `.sh`, corregido
+  en `f8240d4`.
+- **Límites**: NPS-006 sigue STAGED; limitación Android 16 KiB abierta; sin
+  tocar teléfono físico, sin Docker/QEMU/MicroVM/AVD local, sin publicar nada.
+
 ## Cierre de gaps RV4-1 (2026-12-31, continuación de sesión 71)
 
 - **Estado**: rama `feat/recipe-v4-immutable-builders`, PR draft #14 abierto

@@ -5755,3 +5755,84 @@ remoto (`result/bin/hello`) funcionan.
   inmutable y no fusiona el perfil.
 - **Evidencia**: `docs/evidence/recipe-v4-2026-12-31.md` §5–§6,
   `docs/PROFILE-LOCKS-AND-PYTHON.md`, `docs/PATCHES.md`.
+
+### Recipe v4 RV4-2 — catálogo privado completo, seed firmado y locks nativos (sesión 72, 2026-12-31)
+
+- **Objetivo**: cerrar los dos edge cases restantes de locks RV4-2 y extender
+  Recipe v4 al catálogo privado completo con coexistencia v1/v2/v3/v4,
+  bootstrap/seed autenticado, procedencia schema 2 y migración/rollback mixta.
+- **Estado Git**: rama `feat/recipe-v4-immutable-builders`, PR #14 draft sin
+  merge. Base `d6da47d036c7f2aba3d172e36583dd76f9e070ac`; head previo
+  `b8f7ca63723d4eae486da6e34da49fdbc47b7f36`; producción RV4-2
+  `72bbda8a6fd94897e9374601f51f021a4e98d990`; corrección CI de workflow
+  `f8240d4` (mismo código de producción). Sin cambios en `main`, tags, Releases,
+  Pages, bindings S2 o cachés públicas.
+- **Locks nativos (revisión 6)**:
+  - `packages/nix/0008-termux-profile-hook.patch`: nueva
+    `PathLocks::lockPathsRecoveringStaleContent()` usada por `lockProfile()`:
+    flock exclusivo primero, verificación `fstat`/`stat` (`dev+ino`) del
+    pathname vigente, `ftruncate(fd, 0)` solo bajo el flock, reintento ante
+    inodo obsoleto; nunca trunca/desenlaza el lock activo de otro proceso.
+    `TermuxProfileLocks` declara `extLock` antes de `profileLock` y su destructor
+    resetea `profileLock` para liberar/borrar el perfil antes de `EXT_LOCK`
+    (también por excepción). `lockFile()` se comprueba en bucles de reintento.
+  - `packages/nix/build.sh`: `TERMUX_PKG_REVISION=6`, marcador
+    `termux-nix-build m13 revision 6 patch0008-native-lock-recovery`.
+  - Runtime tests añadidos: `default.lock` con PID legacy + `nix profile
+    add/remove/rollback` directos sin `pkg`,
+    `native_does_not_truncate_active_lock`,
+    `native_contention_alternate_profiles_and_bootstrap`,
+    `native_releases_profile_lock_before_ext_lock`.
+  - Tests estáticos en `tests/test_profile_lock_contract.py`.
+- **Catálogo privado Recipe v4 completo**:
+  - `gen-flake.py` (directo/reuse/snapshot), `gen-batch-nix.py`,
+    `catalog-checkpoint.py`, `build-catalog.sh`, `repo-pilot.py`,
+    `multirepo-catalog.py`, `publish-cache.sh` admiten y propagan v4.
+  - Selección explícita por paquete; al coexistir con v4 todos los paquetes
+    llevan `recipeVersion`, v4 añade `toolchainId`/`toolchainDigest`,
+    `recipeSelection`, `recipeV4Contract`, 54 `hiddenDrvs` y `catalogId` de
+    procedencia; sin v4 los bytes y `catalogId` históricos no cambian.
+  - `ci/recipe-v4-full-catalog.sh` y `ci/recipe-v4-catalog.yml` generan y
+    firman el catálogo privado completo por arquitectura; solo artefactos de
+    Actions, sin publicar.
+- **Bootstrap y cache privada**: `recipe-v4-toolchain-seed.py` verifica
+  manifiesto/descriptor/export NAR/firmas Ed25519 e importa con
+  `nix-store --import` + verificación de 108 paths; `build-bootstrap.sh` lo
+  integra con `RECIPE_V4_TOOLCHAIN_{SEED,MANIFEST,EXPORT}` y fallo cerrado.
+  `candidate-provenance.py` pasa a schema 2 con bloque `toolchain`; release
+  policy conserva gates sin rebajar.
+- **Migración mixta/reversible**: `termux-nix-migrate-profile.py` valida
+  generación/toolchain/cierre lógico y los proyecta en plan/verify;
+  `termux-nix migrate-profile` respalda perfil/activación/catálogo/firma/caché,
+  usa `--remove-element` atómico si está soportado, y `--rollback DIR` restaura
+  y reactiva todo el estado previo.
+- **Catálogo completo local (sin publicar)**:
+  - x86_64: 3077 stanzas → 3071 paquetes expuestos/reconstruidos, 0
+    exclusiones, 54 hiddenDrvs,
+    `catalogId=6aedf2898d06064a3291c6a65d230d23a5f5037efb113909feef0f735e319724`,
+    `toolchainId=termux-recipe-v4-x86_64-819b0a64f585ce60`.
+  - aarch64: 3082 stanzas → 3076 expuestos/reconstruidos, 0 exclusiones, 54
+    hiddenDrvs,
+    `catalogId=05ead7a5e52dd72d2624d5684ad2bcdcc70ec14f3b7e5d5eef620eeb29bce57c`,
+    `toolchainId=termux-recipe-v4-aarch64-03cf65b9d0e641d5`.
+  - Motivos explícitos: `unresolved=[]`, `missing_dependencies=[]`,
+    `version_violations=1` (`tsduck-plugins` → `libtsduck = 3.45.4798-2`,
+    índice `3.46.5001`), `closure_conflicts=49`, ciclos 0; `gen-flake
+    skipped=0`. No se redujo cobertura.
+- **Pruebas locales**: batería focalizada de 12 módulos → **Ran 250 tests,
+  OK**; suite completa con `tcr` → **Ran 1549 tests in 911.126s, OK
+  (skipped=1)** (log en `docs/evidence/recipe-v4-rv4-2/full-suite-4830569.log`).
+- **CI**: `recipe-v4-catalog` push `53078080760` sobre `f8240d4` **success**:
+  `unit` `164361059049`, `full-catalog (x86_64)` `164361193691` y
+  `full-catalog (aarch64)` `164361193661`, con artefactos privados
+  `recipe-v4-full-catalog-{x86_64,aarch64}-53078080760` y firmas verificadas
+  con `keys/catalog-metadata.pub.pem`; primer intento `53077874592` falló en
+  `unit` por invocar `py_compile` sobre un `.sh` (corregido en `f8240d4`).
+  `recipe-v4-pilot` push `53077874424` **success** (host x86_64/aarch64,
+  paridad 7/7). `build` push `53077874409` (72bbda8) en curso al escribir esta
+  entrada; resultados finales de build/baseline en HANDOFF y evidencia.
+- **Límites**: NPS-006 sigue STAGED; 16 KiB sigue abierto; no se ejecutó
+  teléfono físico ni Docker/QEMU/MicroVM/AVD local; no se publicó nada.
+- **Evidencia**: `docs/evidence/recipe-v4-rv4-2-2026-12-31.md`,
+  `docs/evidence/recipe-v4-rv4-2/`, `docs/RECIPE-V4.md`,
+  `docs/PROFILE-LOCKS-AND-PYTHON.md`, `docs/PATCHES.md`.
