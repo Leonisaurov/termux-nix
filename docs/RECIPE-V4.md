@@ -127,20 +127,47 @@ ciclos runtime (`nixInputDepends`) se mantiene.
   serializa builder/PATH/LD_LIBRARY_PATH del store, y los `inputDrvs` del
   toolchain. `catalog.json` de una generación v4 añade `recipeV4Contract`, el
   toolchain en `hiddenDrvs`, y campos `recipeVersion/toolchainId/toolchainDigest`
-  solo en los paquetes v4; `catalog_provenance` incluye esos campos en
-  `derivationRev` (los catálogos históricos no cambian). La integración
-  `reuse`/`checkpoint` de catálogo rechaza v4 explícitamente (es RV4-2).
+  en los paquetes v4; `catalog_provenance` incluye esos campos en
+  `derivationRev` (los catálogos históricos no cambian).
+- `scripts/gen-flake.py` (RV4-2): `generate`, `reuse` y `snapshot` admiten v4 y
+  mezcla explícita v1/v2/v3/v4; un catálogo con v4 anota `recipeVersion` en
+  todos los paquetes, `toolchainId/toolchainDigest` en los v4, `recipeSelection`
+  y `recipeV4Contract`, y ata `recipeV4Contract`/`recipeSelection` a
+  `provenance.catalogId`. Los catálogos solo v1/v2/v3 conservan sus bytes,
+  `catalogId` y `drvPath`/`outPath` sin cambios. El flake expone `catalogId`,
+  `recipeV4Contract` y `meta.recipeVersion/toolchainDigest` solo cuando el
+  paquete los declara.
 - `scripts/build-catalog.sh` y `scripts/catalog-checkpoint.py`: aceptan
-  `--recipe-version 4 --toolchain-manifest FILE` y lo pasan al conversor y a la
+  `--recipe-version 4 --toolchain-manifest FILE`, propagan la identidad v4 al
+  checkpoint (`metadata_rev`, `toolchain_digest`), al híbrido de lotes y a la
   verificación de salidas.
+- `scripts/gen-batch-nix.py`: híbrido v4 (`importDebV4` exacto del default.nix
+  v4, `hidden-drvs.json` y `hiddenInputs` del toolchain en las fachadas);
+  también soporta mezcla v1–v4.
+- `scripts/repo-pilot.py` y `scripts/multirepo-catalog.py`: aceptan
+  `--recipe-version 4 --toolchain-manifest`, emiten `recipe-v4-toolchain.json`
+  y propagan la identidad v4 en `manifest`/`export-catalog`/`convert`.
+- `scripts/publish-cache.sh`: pasa `--recipe-v4-toolchain` cuando el estado es
+  receta 4 (sin cambiar la rama histórica v1).
 - `scripts/recipe-v4-toolchain.py`: genera/verifica manifiestos y escribe la
   expresión S1 v1 para construir el toolchain.
 - `scripts/recipe-v4-toolchain-build.py`: construye el toolchain con Nix real,
-  verifica drvPath/outPath, calcula NAR hashes y exporta el cierre `.nar`.
+  verifica drvPath/outPath, calcula NAR hashes y exporta el cierre `.nar` y su
+  descriptor `recipe-v4-toolchain-seed.json`.
+- `scripts/recipe-v4-toolchain-seed.py`: verifica descriptor/manifiesto/export/
+  firmas e importa el cierre en el store (`nix-store --import` + verificación de
+  todos los paths). `scripts/build-bootstrap.sh` lo invoca si se le entregan
+  `RECIPE_V4_TOOLCHAIN_SEED`, `RECIPE_V4_TOOLCHAIN_MANIFEST` y
+  `RECIPE_V4_TOOLCHAIN_EXPORT` (fallo cerrado si falta alguno).
 - `scripts/verify-recipe-v4-parity.py`: compara la reconstrucción Python con
   Nix 2.36 real (`nix-instantiate` + `nix derivation show` + `.drv` en store +
   `nix-store --query --references`).
 - `ci/recipe-v4-host.sh`: ejecuta host prep completo y produce el bundle AVD.
+- `ci/recipe-v4-full-catalog.sh`: convierte y reconstruye el catálogo completo
+  privado v4 para una arquitectura, verifica paridad, empaqueta el flake,
+  genera `snapshot.json`, resumen de cobertura y firma los artefactos si recibe
+  clave. `ci/recipe-v4-catalog.yml` lo ejecuta para x86_64 y aarch64 en GitHub
+  Actions y solo sube artefactos privados (nunca publica).
 - `ci/android-recipe-v4.sh`: ejecuta el piloto dentro de Termux/AVD.
 
 ## 5. Paridad real con Nix 2.36
@@ -258,48 +285,64 @@ coincidentes con el host aarch64.
   `recipeV4Contract` con `enabledByDefault=false`.
 - Fallos cerrados comprobados: `--recipe-version 4` sin manifiesto; manifiesto
   de otra arquitectura/alterado; `toolchainDigest` ajeno en el paquete; ausencia
-  de toolchain en `reconstruct`/`generate`; reuse/checkpoint con v4; en el AVD:
-  bash mutable rechazado, digest incorrecto rechazado, builder inmutable
-  ausente falla sin fallback a `$PREFIX/bin/bash`.
+  de toolchain en `reconstruct`/`generate`/`reuse`/`snapshot`/híbrido; paquete
+  v4 sin `toolchainId`/`toolchainDigest`; paquete v1–v3 con campos de toolchain
+  v4; `recipe_version` desconocido; en el AVD: bash mutable rechazado, digest
+  incorrecto rechazado, builder inmutable ausente falla sin fallback a
+  `$PREFIX/bin/bash`.
 
-## 8. Contrato de integración RV4-2 (pendiente)
+## 8. Integración RV4-2 implementada
 
-RV4-1 **no** implementa el catálogo completo ni la migración de perfiles. RV4-2
-debe cubrir, como mínimo:
-
-1. **Selección del catálogo**: generación de un catálogo privado v4 completo y
-   decidir el mecanismo de coexistencia v1/v2/v3/v4 (por paquete o generación),
-   con `recipeVersion` y `toolchainDigest` obligatorios y sin reinterpretación
-   ambigua.
-2. **Exposición canónica en el flake**: `FLAKE_NIX`/`gen-flake` con hidden drvs
-   del toolchain, `catalogId` v4 y pin del manifiesto; conservar el flake
-   público actual.
-3. **Bootstrap seeds**: fijar el toolchain base en el bootstrap (o bootstrap de
-   seed que lo importe), documentar la confianza inicial y evitar ciclos.
-4. **Generación de binary cache**: construir, firmar y publicar narinfos v4
-   solo tras autorización; los `.drv` v4 llevan `inputDrvs` al toolchain y
-   `inputSrcs` al `.deb` fijado, y Nix debe poder sustituir toolchain/salidas
-   sin usar el prefijo mutable.
-5. **Compatibilidad mixta**: perfiles con paquetes v1/v2/v3 y v4; el
-   `catalog.tsv`, snapshot y metadata firmados deben declarar la generación; no
-   mezclar clave de firma/metadata con la generación pública sin versionado.
-6. **Migración de perfiles existentes**: plan reversible (perfil de usuario
-   intacto hasta autorización), verificación de referencias lógicas y de
-   runtime, rollback a la generación anterior.
-7. **Rollback**: restaurar metadata/firma/cache pública y perfil anterior sin
-   tocar artefactos inmutables publicados.
-8. **Transición de distribución pública**: nueva generación firmada, política
-   de release sin rebajar gates (`qualification_incomplete` /
-   `promotionEligible=false` mientras falte evidencia), preservación de
-   `v0.4.2-m22` y de la brecha 16 KiB; NPS-006 solo se cerrará cuando la
-   migración completa esté cualificada.
-9. **Integración en `reuse`/`snapshot`** de `gen-flake` (hoy rechaza v4 de
-   forma explícita) y en `gen-batch-nix.py`/`repo-pilot.py`/`multirepo-catalog.py`
-   si el despliegue v4 los usa.
-10. **Requisitos de cualificación nativa**: repetir el piloto en aarch64
-    Android real (dispositivo o emulador arm64) y completar la ejecución de
-    payloads; hasta entonces aarch64 solo tiene construcción de toolchain S1 y
-    paridad de derivaciones en host.
+1. **Selección explícita v1/v2/v3/v4**: cada paquete declara
+   `recipe_version` (manifiesto) y el catálogo expone `recipeVersion`. Los
+   paquetes v4 exigen además `toolchainId` y `toolchainDigest` coincidentes con
+   el manifiesto activo; los paquetes v1–v3 no pueden llevar campos de
+   toolchain v4. Al coexistir con v4, el catálogo anota `recipeSelection`
+   (`mode=explicit-per-package`, `supported=[1,2,3,4]`, conteos, identidad del
+   toolchain) y todos los paquetes llevan `recipeVersion`; sin v4 los catálogos
+   históricos quedan byte a byte como antes.
+2. **Flake canónico y procedencia**: `gen-flake.py` reconstruye el `.drv` v4 con
+   `inputDrvs` del paquete + 54 `drvPath` del toolchain y `inputSrcs` al `.deb`
+   fijado, materializa el toolchain en `hiddenDrvs` y expone `catalogId`,
+   `recipeV4Contract`, `meta.recipeVersion`/`meta.toolchainDigest`. La
+   `provenance.catalogId` incluye `recipeV4Contract` y `recipeSelection`.
+3. **Seed del toolchain en bootstrap**: `recipe-v4-toolchain-seed.py` verifica
+   manifiesto + descriptor + export NAR + firmas Ed25519 con la clave pública de
+   metadatos e importa el cierre con `nix-store --import`. `build-bootstrap.sh`
+   lo ejecuta antes de resolver semillas si se le pasan
+   `RECIPE_V4_TOOLCHAIN_SEED/MANIFEST/EXPORT`; la frontera
+   `bootstrapBoundary.independentOfRecipeV4=true` evita ciclos. El descriptor
+   declara `initialTrust`, `importMechanism`, `privateOnly=true` y
+   `published=false`.
+4. **Candidatos schema 2**: `candidate-provenance.py` emite `schema=2` con un
+   bloque `toolchain` firmado (hashes de manifiesto/export, identidad, frontera,
+   confianza inicial). `release-policy.py` sigue usando la misma maquinaria de
+   política; ningún gate de release se rebajó y NPS-006 sigue STAGED.
+5. **Migración mixta y rollback**: `termux-nix-migrate-profile.py` valida
+   `recipeVersion`/`toolchainDigest`, el cierre lógico mixto y registra la
+   generación en el plan/verificación. `termux-nix migrate-profile` respalda
+   perfil, `activation.current`, catálogo firmado (`catalog.tsv` y `.sig`),
+   `snapshot.json(.sig)`, flake firmado y configuración de caché; usa
+   `nix profile add --remove-element` (una sola generación) cuando el Nix lo
+   soporta y expone `--rollback DIR` para restaurar todo el estado previo.
+6. **Cobertura completa privada**: `ci/recipe-v4-full-catalog.sh` (workflow
+   `recipe-v4-catalog.yml`, artefactos privados) generó el 2026-12-31 con los
+   índices APT de Termux:
+   - `x86_64`: 3077 stanzas / 3071 paquetes expuestos y reconstruidos con éxito,
+     0 exclusiones, 54 hiddenDrvs; `catalogId=6aedf2898d06064a3291c6a65d230d23a5f5037efb113909feef0f735e319724`;
+     `toolchainId=termux-recipe-v4-x86_64-819b0a64f585ce60`.
+   - `aarch64`: 3082 stanzas / 3076 paquetes expuestos y reconstruidos con
+     éxito, 0 exclusiones, 54 hiddenDrvs;
+     `catalogId=05ead7a5e52dd72d2624d5684ad2bcdcc70ec14f3b7e5d5eef620eeb29bce57c`;
+     `toolchainId=termux-recipe-v4-aarch64-03cf65b9d0e641d5`.
+   - Fallos/motivos explícitos del conversor en ambos: `unresolved=[]`,
+     `missing_dependencies=[]`, `version_violations=1` (`tsduck-plugins`
+     requiere `libtsduck = 3.45.4798-2`, índice ofrece `3.46.5001`),
+     `closure_conflicts=49`, `cycles=0`, `build_cycles=0`; `gen-flake`
+     `skipped=0`. No se redujo cobertura para ocultarlos.
+   - `termux-catalog-parity.py verify --strict-catalog --require-provenance`
+     pasó con 3071/3076 filas y las firmas privadas se verifican si se firma
+     con la clave de metadatos.
 
 ## 9. Comandos de reproducción
 
@@ -321,8 +364,16 @@ bash ci/recipe-v4-host.sh --arch x86_64 \
 gh workflow run recipe-v4-pilot.yml --repo Leonisaurov/termux-nix \
   --ref feat/recipe-v4-immutable-builders -f run_microvm=true
 
-# Cualificación de locks/Python con el Nix 2.36.0 revisión 5 reconstruido
+# Cualificación de locks/Python con el Nix 2.36.0 revisión 6 reconstruido
 # (usar el run_id de build.yml con debs-x86_64/debs-aarch64; sin publicación)
 gh workflow run baseline-regressions.yml --repo Leonisaurov/termux-nix \
   --ref feat/recipe-v4-immutable-builders -f nix_build_run_id=<RUN_ID>
+
+# Catálogo privado Recipe v4 completo para una arquitectura (sin publicar)
+bash ci/recipe-v4-full-catalog.sh --arch x86_64 \
+  --index Packages-x86_64 --out-dir /path/full-x86_64
+
+# Workflow privado de catálogo completo firmado (solo artefacto de Actions)
+gh workflow run recipe-v4-catalog.yml --repo Leonisaurov/termux-nix \
+  --ref feat/recipe-v4-immutable-builders -f arch=both
 ```

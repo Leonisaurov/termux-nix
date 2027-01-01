@@ -120,7 +120,9 @@ def build_candidate(*, arch: str, repo_root: Path, work_dir: Path,
                     generated: str | None = None,
                     base_generated: str | None = None,
                     seeds_file: Path | None = None,
-                    seeds: list[str] | None = None) -> dict:
+                    seeds: list[str] | None = None,
+                    toolchain_manifest: Path | None = None,
+                    toolchain_export: Path | None = None) -> dict:
     """Núcleo reutilizable: base ya descargada/firmada -> fixture candidata."""
     repo = repo_root.resolve()
     work = work_dir.resolve()
@@ -208,6 +210,10 @@ def build_candidate(*, arch: str, repo_root: Path, work_dir: Path,
         "--converter-rev", converter_rev,
         "--recipe-version", recipe_version,
     ]
+    if str(recipe_version) == "4":
+        if toolchain_manifest is None:
+            die("--recipe-version 4 requiere --toolchain-manifest")
+        cmd += ["--recipe-v4-toolchain", str(toolchain_manifest)]
     if s2_recipe.is_file():
         cmd += ["--s2-packages", str(s2_recipe)]
     run(cmd)
@@ -296,6 +302,35 @@ def build_candidate(*, arch: str, repo_root: Path, work_dir: Path,
     if (base_flake_dir / "termuxpkgs.sha256").is_file():
         base_tp = (base_flake_dir / "termuxpkgs.sha256").read_text(
             encoding="utf-8").strip()
+    candidate_toolchain = None
+    if toolchain_manifest is not None:
+        if toolchain_export is None:
+            die("--toolchain-manifest requiere --toolchain-export")
+        if not Path(toolchain_manifest).is_file():
+            die(f"no existe --toolchain-manifest: {toolchain_manifest}")
+        if not Path(toolchain_export).is_file():
+            die(f"no existe --toolchain-export: {toolchain_export}")
+        seed_mod = load_module(
+            "recipe_v4_toolchain_seed_fixture",
+            repo / "scripts" / "recipe-v4-toolchain-seed.py")
+        seed_doc = seed_mod.build_descriptor(
+            Path(toolchain_manifest), Path(toolchain_export))
+        tc_manifest = fixture / "recipe-v4-toolchain.json"
+        tc_export = fixture / "toolchain-export.nar"
+        shutil.copyfile(toolchain_manifest, tc_manifest)
+        shutil.copyfile(toolchain_export, tc_export)
+        run(["bash", str(sign_script), str(metadata_key), str(tc_manifest)])
+        candidate_toolchain = {
+            "required": True,
+            "recipeVersion": 4,
+            "toolchainId": seed_doc["toolchainId"],
+            "toolchainDigest": seed_doc["toolchainDigest"],
+            "manifestSha256": seed_doc["manifestSha256"],
+            "exportSha256": seed_doc["exportSha256"],
+            "exportSize": seed_doc["exportSize"],
+            "initialTrust": "keys/catalog-metadata.pub.pem",
+            "importMechanism": "nix-store --import",
+        }
     info = prov_mod.build_info(
         arch=arch, source_commit=source_commit, source_ref=source_ref,
         source_tp_hash=source_tp, flake_dir=flake_dir, snapshot=snap,
@@ -307,7 +342,7 @@ def build_candidate(*, arch: str, repo_root: Path, work_dir: Path,
             "flake_sha256": base_flake_sha,
             "termuxpkgs_sha256": base_tp,
         },
-        created=created)
+        created=created, toolchain=candidate_toolchain)
     info_path = fixture / "candidate-info.json"
     info_path.write_text(json.dumps(info, indent=2, sort_keys=True) + "\n",
                          encoding="utf-8")
@@ -339,6 +374,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--source-commit", default=None)
     ap.add_argument("--source-ref", default="")
     ap.add_argument("--recipe-version", default="1")
+    ap.add_argument("--toolchain-manifest", type=Path, default=None,
+                    help="manifiesto del toolchain inmutable Recipe v4")
+    ap.add_argument("--toolchain-export", type=Path, default=None,
+                    help="export NAR del cierre del toolchain Recipe v4")
     ap.add_argument("--upstream-pubkey", type=Path, default=None,
                     help="clave pública para verificar la base (default repo)")
     ap.add_argument("--seeds-file", type=Path, default=None,
@@ -399,9 +438,15 @@ def main(argv: list[str] | None = None) -> int:
     else:
         meta_dir = work / "packages-meta"
         meta_dir.mkdir(parents=True)
-        run([sys.executable, str(repo / "scripts" / "termux-apt-to-nix.py"),
-             "--index", str(args.packages_index.resolve()),
-             "--arch", args.arch, "--all", "--out-dir", str(meta_dir)])
+        conv_cmd = [sys.executable, str(repo / "scripts" / "termux-apt-to-nix.py"),
+                     "--index", str(args.packages_index.resolve()),
+                     "--arch", args.arch, "--all", "--out-dir", str(meta_dir),
+                     "--recipe-version", str(args.recipe_version)]
+        if str(args.recipe_version) == "4":
+            if args.toolchain_manifest is None:
+                die("--recipe-version 4 requiere --toolchain-manifest")
+            conv_cmd += ["--toolchain-manifest", str(args.toolchain_manifest)]
+        run(conv_cmd)
         packages_json = meta_dir / "packages.json"
         if not packages_json.is_file():
             die("el conversor no generó packages.json")
@@ -428,7 +473,9 @@ def main(argv: list[str] | None = None) -> int:
         upstream_pub=upstream_pub, source_commit=commit, source_ref=ref,
         recipe_version=args.recipe_version,
         base_generated=snapshot.get("generated", ""),
-        seeds_file=args.seeds_file, seeds=args.seed)
+        seeds_file=args.seeds_file, seeds=args.seed,
+        toolchain_manifest=args.toolchain_manifest,
+        toolchain_export=args.toolchain_export)
     print(f"fixture candidata coherente lista: arch={args.arch} "
           f"snapshot={info['snapshot']} catalogId={info['flake']['catalog_id']} "
           f"termuxpkgs={info['flake']['termuxpkgs_sha256']}")

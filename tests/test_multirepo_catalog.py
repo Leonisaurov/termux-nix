@@ -813,6 +813,29 @@ class GuardAndDeterminismTests(unittest.TestCase):
             self.assertEqual((out1 / rel).read_bytes(),
                              (out2 / rel).read_bytes(), msg=str(rel))
 
+    def test_convert_recipe_v4_requiere_manifest_y_anota_identidad(self):
+        manifest = ROOT / "toolchains" / "recipe-v4" / "x86_64.json"
+        tc = json.loads(manifest.read_text())
+        out_bad = self.root / "bad-v4"
+        with self.assertRaises(mc.CatalogError):
+            mc.build_catalog(
+                CONFIG, self.sources, "x86_64", ALL_FIXTURE_SOURCES,
+                out_bad, include_disabled=True, recipe_version=4)
+        out = self.root / "catalog-v4"
+        mc.build_catalog(
+            CONFIG, self.sources, "x86_64", ALL_FIXTURE_SOURCES, out,
+            include_disabled=True, recipe_version=4,
+            toolchain_manifest=manifest)
+        self.assertEqual(
+            json.loads((out / "recipe-v4-toolchain.json").read_text()), tc)
+        for path in sorted((out / "repos").glob("*/packages.json")):
+            pkgs = json.loads(path.read_text())
+            for name, pkg in pkgs.items():
+                self.assertEqual(pkg.get("recipe_version"), 4, (path, name))
+                self.assertEqual(pkg.get("toolchainId"), tc["toolchainId"])
+                self.assertEqual(pkg.get("toolchainDigest"),
+                                 tc["toolchainDigest"])
+
     def test_fuente_sin_arquitectura_se_excluye_en_seleccion_implicita(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

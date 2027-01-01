@@ -190,10 +190,30 @@ el PoC los aplica sobre la copia de build. Al crear la receta se convierten en
   del parche). El hook y `termux-nix` usan esta primitiva únicamente cuando el
   plan tiene ambas partes; una retirada o alta sola conserva la operación
   nativa simple. No se reescribe el manifiesto vivo fuera de Nix.
+- Problema 4 (RV4-2, revisión 6): la vía nativa `lockProfile()` delegaba en
+  `PathLocks::lockPaths()` upstream, que reintenta indefinidamente un
+  `<profile>.lock` no vacío (locks heredados contaminados con PID). Se añade
+  `PathLocks::lockPathsRecoveringStaleContent()`: adquiere primero el `flock`
+  exclusivo, comprueba que el descriptor sigue correspondiendo al pathname
+  vigente (`fstat`/`stat`, `dev+ino`), y solo entonces trunca por el descriptor
+  con `ftruncate(fd, 0)`; nunca trunca ni desenlaza el lock activo de otro
+  proceso, y reintenta si el inodo fue desenlazado/sustituido. `lockProfile()`
+  la usa y la ruta heredada verifica y recupera su propio lock tras poseer el
+  `flock`. El retorno de `lockFile()` se comprueba en bucles de reintento (no
+  se ignora una interrupción `EINTR` ni una adquisición fallida).
+- Problema 5 (RV4-2, revisión 6): `TermuxProfileLocks` declaraba `profileLock`
+  antes que `extLock`; C++ destruye miembros en orden inverso, por lo que se
+  soltaba `EXT_LOCK` antes de que `PathLocks` liberara y borrara
+  `<profile>.lock`. Ahora `extLock` se declara primero y el destructor resetea
+  explícitamente `profileLock` antes de cerrar `extLock`, garantizando el orden
+  también ante excepciones.
 - Verificación: compilación real en CI (`build.yml`, artefacto de la
-  revisión 5 con marker `termux-nix-build m13 revision 5
-  patch0008-lock-fd`), ejecución en Termux Runtime Fast/PRoot/SELinux
-  simulado y MicroVM aarch64 enforcing (`baseline-regressions.yml`), y tests
+  revisión 6 con marker `termux-nix-build m13 revision 6
+  patch0008-native-lock-recovery`), ejecución en Termux Runtime
+  Fast/PRoot/SELinux simulado y MicroVM aarch64 enforcing
+  (`baseline-regressions.yml`, incluidas regresiones de recuperación nativa
+  directa de `default.lock` contaminado, no truncado de lock activo y
+  contención entre perfiles alternativos y transacción bootstrap), y tests
   unitarios del hook, backend moderno y contrato de locks en
   `tests/test_m13_profile.py` y `tests/test_profile_lock_contract.py`.
 

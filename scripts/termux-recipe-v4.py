@@ -223,6 +223,44 @@ def validate_toolchain(manifest: dict, arch: str | None = None,
     return manifest
 
 
+def package_recipe_version(pkg: dict) -> int:
+    """Versión de receta explícita del paquete (default histórico v1)."""
+    if not isinstance(pkg, dict):
+        raise RecipeV4Error("paquete inválido")
+    rv = pkg.get("recipe_version", 1)
+    if type(rv) is not int or rv not in (1, 2, 3, 4):
+        raise RecipeV4Error(f"recipe_version no soportado: {rv!r}")
+    return rv
+
+
+def validate_package_metadata(pkg: dict, toolchain: dict | None = None) -> int:
+    """Valida la metadata de generación de un paquete (fail-closed).
+
+    - v1/v2/v3 no pueden llevar identidad de toolchain v4 (evita mezclas
+      ambiguas entre generaciones);
+    - v4 exige ``recipe_version=4`` explícito, ``toolchainId`` y
+      ``toolchainDigest`` presentes y coincidentes con el manifiesto activo.
+    """
+    rv = package_recipe_version(pkg)
+    if rv == 4:
+        if not isinstance(toolchain, dict):
+            raise RecipeV4Error(
+                "paquete Recipe v4 requiere un toolchain validado")
+        for key in ("toolchainId", "toolchainDigest"):
+            value = pkg.get(key)
+            if not isinstance(value, str) or not value:
+                raise RecipeV4Error(f"falta {key} en paquete Recipe v4")
+            if value != toolchain.get(key):
+                raise RecipeV4Error(
+                    f"{key} del paquete no coincide con el toolchain activo")
+    else:
+        for key in ("toolchainId", "toolchainDigest"):
+            if key in pkg:
+                raise RecipeV4Error(
+                    f"paquete Recipe v{rv} no puede declarar {key} de v4")
+    return rv
+
+
 def toolchain_path(toolchain: dict) -> str:
     return "<toolchain>"
 
@@ -515,9 +553,12 @@ def recipe_contract(toolchain: dict) -> dict:
     return {
         "schema": 1,
         "recipeVersion": RECIPE_VERSION,
-        "stage": "immutable-toolchain-pilot",
+        "stage": "immutable-toolchain",
         "pinned": True,
         "enabledByDefault": False,
+        "selection": "explicit-per-package",
+        "supportedRecipeVersions": [1, 2, 3, 4],
+        "catalogGeneration": "recipe-v4-private",
         "builder": bash_path(toolchain),
         "path": path_env(toolchain),
         "ldLibraryPath": lib_path_env(toolchain),

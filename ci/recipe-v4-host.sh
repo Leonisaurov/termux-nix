@@ -214,6 +214,9 @@ provenance = {
     "bootstrapBoundary": manifest["bootstrapBoundary"],
     "toolchainExportSha256": tc_ev.get("export", {}).get("sha256", ""),
     "toolchainExportSize": tc_ev.get("export", {}).get("size", 0),
+    "toolchainSeedDescriptorSha256": hashlib.sha256(
+        (out_dir / "recipe-v4-toolchain-seed.json").read_bytes()).hexdigest()
+        if (out_dir / "recipe-v4-toolchain-seed.json").is_file() else "",
     "packages": entries,
     "hostQualification": {
         "toolchainBuiltWithS1V1": True,
@@ -237,12 +240,14 @@ for src_name, dst_name in (
         ("pilot-convert/packages.json", "packages.json"),
         ("pilot-convert/recipe-v4-toolchain.json", "recipe-v4-toolchain.json"),
         ("toolchain-export.nar", "toolchain-export.nar"),
+        ("recipe-v4-toolchain-seed.json", "recipe-v4-toolchain-seed.json"),
         (f"parity-{arch}.json", "parity.json"),
         (f"pilot-provenance-{arch}.json", "provenance.json")):
     dst = bundle / dst_name
     if dst.exists() or dst.is_symlink():
         dst.unlink()
-    dst.write_bytes((out_dir / src_name).read_bytes())
+    if (out_dir / src_name).is_file():
+        dst.write_bytes((out_dir / src_name).read_bytes())
 (bundle / "expected.json").write_text(json.dumps({
     "arch": arch, "system": f"{arch}-android",
     "toolchainId": manifest["toolchainId"],

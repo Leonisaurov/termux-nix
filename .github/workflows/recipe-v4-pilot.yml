@@ -61,6 +61,7 @@ jobs:
           set -euo pipefail
           python3 -m py_compile scripts/termux-recipe-v4.py \
             scripts/recipe-v4-toolchain.py scripts/recipe-v4-toolchain-build.py \
+            scripts/recipe-v4-toolchain-seed.py \
             scripts/verify-recipe-v4-parity.py scripts/termux-apt-to-nix.py \
             scripts/gen-flake.py scripts/catalog-checkpoint.py \
             tests/test_recipe_v4.py
@@ -120,6 +121,7 @@ jobs:
             ${{ runner.temp }}/rv4-${{ matrix.arch }}/pilot-index-verify-${{ matrix.arch }}.json
             ${{ runner.temp }}/rv4-${{ matrix.arch }}/toolchain-build.log
             ${{ runner.temp }}/rv4-${{ matrix.arch }}/toolchain-build-evidence.json
+            ${{ runner.temp }}/rv4-${{ matrix.arch }}/recipe-v4-toolchain-seed.json
             ${{ runner.temp }}/rv4-${{ matrix.arch }}/toolchain-export.nar
             ${{ runner.temp }}/rv4-${{ matrix.arch }}/pilot-convert/default.nix
             ${{ runner.temp }}/rv4-${{ matrix.arch }}/pilot-convert/packages.json

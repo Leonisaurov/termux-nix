@@ -362,6 +362,72 @@ def _validate_v4_pkg(pkg: dict, toolchain: dict) -> None:
                 "manifiesto Recipe v4")
 
 
+def _manifest_has_v4(packages: dict) -> bool:
+    return any(
+        isinstance(p, dict) and p.get("recipe_version") == 4
+        for p in packages.values())
+
+
+def _validate_manifest_generations(packages: dict,
+                                    toolchain: dict | None) -> None:
+    """Valida selección explícita v1/v2/v3/v4 y metadata obligatoria."""
+    rv4_mod = _load_recipe_v4()
+    for name, pkg in sorted(packages.items()):
+        if not isinstance(pkg, dict):
+            raise SystemExit(f"gen-flake: entrada inválida en packages.json: {name}")
+        try:
+            rv4_mod.validate_package_metadata(pkg, toolchain)
+        except rv4_mod.RecipeV4Error as exc:
+            raise SystemExit(
+                f"gen-flake: metadata de receta inválida en {name}: {exc}"
+            ) from exc
+
+
+def _derivation_inputs(pkg: dict, deb: str, dep_paths: list[str],
+                        toolchain: dict | None):
+    """Devuelve (script, builder, path_env, extra_env, args) por generación."""
+    rv = pkg.get("recipe_version", 1)
+    if rv == 4:
+        rv4_mod = _load_recipe_v4()
+        if toolchain is None:
+            raise SystemExit(
+                "gen-flake: Recipe v4 requiere --recipe-v4-toolchain / "
+                "manifiesto de toolchain")
+        script = derivation_script_v4(pkg, deb, dep_paths, toolchain)
+        return (script, rv4_mod.bash_path(toolchain),
+                rv4_mod.path_env(toolchain),
+                {"LD_LIBRARY_PATH": rv4_mod.lib_path_env(toolchain)},
+                ["--noprofile", "--norc", "-e", "-o", "pipefail", "-c",
+                 script])
+    script = derivation_script(pkg, deb, dep_paths)
+    return script, None, None, None, ["-c", script]
+
+
+def _v4_masked_inputs(toolchain: dict | None) -> list[tuple[str, list[str]]]:
+    if toolchain is None:
+        return []
+    return _load_recipe_v4().toolchain_hash_inputs(toolchain)
+
+
+def _v4_publication_inputs(toolchain: dict | None) -> list[tuple[str, list[str]]]:
+    if toolchain is None:
+        return []
+    return _load_recipe_v4().toolchain_input_drvs(toolchain)
+
+
+def _v4_facade_inputs(toolchain: dict | None) -> list[tuple[str, list[str]]]:
+    if toolchain is None:
+        return []
+    return _load_recipe_v4().toolchain_facade_input_drvs(toolchain)
+
+
+def _v4_hidden_inputs(toolchain: dict | None) -> list[str]:
+    if toolchain is None:
+        return []
+    return sorted(c["facadeDrvPath"]
+                  for c in toolchain["components"].values())
+
+
 def derivation_script_v3(pkg: dict, deb_path: str, dep_paths: list[str]) -> str:
     """Receta v3: script v2 + bloque determinista de normalización de symlinks.
 
@@ -640,9 +706,7 @@ def reconstruct(packages: dict, system: str,
     """Reconstruye el .drv y la salida de cada paquete del manifiesto."""
     drvs: dict[str, dict] = {}
     state: dict[str, int] = {}
-    rv4_any = any(isinstance(p, dict)
-                   and p.get("recipe_version") == 4
-                   for p in packages.values())
+    rv4_any = _manifest_has_v4(packages)
     rv4_mod = _load_recipe_v4() if rv4_any else None
     if rv4_any:
         if toolchain is None:
@@ -654,9 +718,7 @@ def reconstruct(packages: dict, system: str,
         except rv4_mod.RecipeV4Error as exc:
             raise SystemExit(
                 f"gen-flake: Recipe v4 toolchain inválido: {exc}") from exc
-        for name, p in sorted(packages.items()):
-            if isinstance(p, dict) and p.get("recipe_version") == 4:
-                _validate_v4_pkg(p, toolchain)
+    _validate_manifest_generations(packages, toolchain)
 
     # NPS-013: ``depends`` es el grafo runtime (puede tener ciclos válidos de
     # metadatos Debian). Los ``inputDrvs`` de Nix deben ser acíclicos: se
@@ -743,22 +805,11 @@ def reconstruct(packages: dict, system: str,
         is_v4 = pkg.get("recipe_version") == 4
         deb = fixed_flat_path(
             f"termux-{pname}-{safe}-{arch}.deb", pkg["sha256"])
-        if is_v4:
-            script = derivation_script_v4(pkg, deb, dep_paths, toolchain)
-            builder = rv4_mod.bash_path(toolchain)
-            path_env = rv4_mod.path_env(toolchain)
-            extra_env = {"LD_LIBRARY_PATH": rv4_mod.lib_path_env(toolchain)}
-            args = ["--noprofile", "--norc", "-e", "-o", "pipefail",
-                    "-c", script]
-        else:
-            script = derivation_script(pkg, deb, dep_paths)
-            builder = None
-            path_env = None
-            extra_env = None
-            args = ["-c", script]
+        script, builder, path_env, extra_env, args = _derivation_inputs(
+            pkg, deb, dep_paths, toolchain)
         masked_inputs = [(di["hash_input"], ["out"]) for _d, di in deps]
         if is_v4:
-            masked_inputs += rv4_mod.toolchain_hash_inputs(toolchain)
+            masked_inputs += _v4_masked_inputs(toolchain)
         masked_inputs = _dedupe_drv_inputs(masked_inputs)
         # Hash de la derivación con outputs enmascarados (Nix 2.36).
         masked = aterm_drv(
@@ -779,7 +830,7 @@ def reconstruct(packages: dict, system: str,
         published_inputs = [(di["published_drv_path"], ["out"])
                              for _d, di in deps]
         if is_v4:
-            published_inputs += rv4_mod.toolchain_input_drvs(toolchain)
+            published_inputs += _v4_publication_inputs(toolchain)
         published_inputs = _dedupe_drv_inputs(published_inputs)
         full_published = aterm_drv(
             drv_name=drv_name, system=system, out_path=out_path,
@@ -801,7 +852,7 @@ def reconstruct(packages: dict, system: str,
         # inputDrv por el hashInput de su derivación.
         facade_inputs = [(di["drv_path"], ["out"]) for _d, di in deps]
         if is_v4:
-            facade_inputs += rv4_mod.toolchain_facade_input_drvs(toolchain)
+            facade_inputs += _v4_facade_inputs(toolchain)
         facade_inputs = _dedupe_drv_inputs(facade_inputs)
         full = aterm_drv(
             drv_name=drv_name, system=system, out_path=out_path,
@@ -822,13 +873,11 @@ def reconstruct(packages: dict, system: str,
             "declared_deps": list(declared[name]),
             "dropped_cycle_deps": list(dropped_by_pkg.get(name, [])),
         }
+        result["recipe_version"] = int(pkg.get("recipe_version", 1))
         if is_v4:
-            result["recipe_version"] = 4
             result["toolchain_id"] = toolchain["toolchainId"]
             result["toolchain_digest"] = toolchain["toolchainDigest"]
-            result["hidden_inputs"] = sorted(
-                c["facadeDrvPath"]
-                for c in toolchain["components"].values())
+            result["hidden_inputs"] = _v4_hidden_inputs(toolchain)
             result["published_drv_content"] = full_published
             result["published_drv_refs"] = list(refs)
         drvs[name] = result
@@ -843,6 +892,47 @@ def reconstruct(packages: dict, system: str,
 def attr_name_for(name: str) -> str:
     """Nix CLI parte el fragmento por '.', así que se sustituye por '_'."""
     return name.replace(".", "_")
+
+
+def _attach_recipe_fields(entry: dict, recipe_version: int,
+                           toolchain: dict | None,
+                           include_historical: bool) -> None:
+    """Anota la generación del paquete de forma explícita y no ambigua.
+
+    En catálogos solo-v1/v2/v3 no se añade nada (identidad pública intacta).
+    En catálogos privados que contienen v4 todos los paquetes declaran su
+    ``recipeVersion``; los v4 añaden ``toolchainId``/``toolchainDigest`` y los
+    hiddenInputs del toolchain inmutable.
+    """
+    rv = int(recipe_version)
+    if include_historical or rv == 4:
+        entry["recipeVersion"] = rv
+    if rv == 4:
+        if toolchain is None:
+            raise SystemExit(
+                "gen-flake: paquete Recipe v4 sin toolchain en el catálogo")
+        entry["toolchainId"] = toolchain["toolchainId"]
+        entry["toolchainDigest"] = toolchain["toolchainDigest"]
+        hidden = set(entry.get("hiddenInputs") or [])
+        hidden.update(_v4_hidden_inputs(toolchain))
+        entry["hiddenInputs"] = sorted(hidden)
+
+
+def _recipe_selection_summary(exposed: dict, toolchain: dict | None) -> dict:
+    counts = {"1": 0, "2": 0, "3": 0, "4": 0}
+    for pkg in exposed.values():
+        rv = str(int(pkg.get("recipeVersion", 1)))
+        counts[rv] = counts.get(rv, 0) + 1
+    return {
+        "schema": 1,
+        "mode": "explicit-per-package",
+        "supported": [1, 2, 3, 4],
+        "defaultVersion": 1,
+        "counts": counts,
+        "v4RequiresToolchain": True,
+        "toolchainId": toolchain["toolchainId"] if toolchain else "",
+        "toolchainDigest": toolchain["toolchainDigest"] if toolchain else "",
+    }
 
 
 def package_meta(pkg: dict, system: str,
@@ -1090,7 +1180,10 @@ FLAKE_NIX = '''{
           meta = p.meta // {
             platforms = p.meta.platforms or [ system ];
             autonomy = p.meta.autonomy or "unclassified";
-          };
+          } // (if p ? recipeVersion
+               then { recipeVersion = p.recipeVersion; } else { })
+            // (if p ? toolchainDigest
+               then { toolchainDigest = p.toolchainDigest; } else { });
         };
 
       s1Packages = builtins.mapAttrs (_: mkPkg) data.packages;
@@ -1359,6 +1452,8 @@ FLAKE_NIX = '''{
       packages.${system} = packages;
       legacyPackages.${system} = packages;
       s1BuilderContract = data.s1BuilderContract or { };
+      catalogId = data.provenance.catalogId or "";
+      recipeV4Contract = data.recipeV4Contract or { };
       s2Packages.${system} = s2Packages;
       s2Aliases.${system} = s2Aliases;
       checks.${system} = canaries;
@@ -1515,7 +1610,8 @@ def _parse_drv_inputs(content: str) -> tuple[list[tuple[str, list[str]]],
 def trace_logical_references(entry: dict,
                              selected_drv_by_attr: dict[str, str],
                              logical_provider_drvs: dict[str, str] | None = None,
-                             provider_qualified: dict[str, str] | None = None
+                             provider_qualified: dict[str, str] | None = None,
+                             hidden_drvs: list[str] | None = None
                              ) -> dict:
     """NPS-015: traza dependencias lógicas declaradas contra los inputDrv
     inmutables realmente embebidos en el ``drvContent`` de una entrada base.
@@ -1561,8 +1657,13 @@ def trace_logical_references(entry: dict,
         else:
             unselected.append(dep)
     expected_paths = set(expected.values())
+    # Los hiddenInputs del toolchain Recipe v4 son inputs fijos esperados, no
+    # referencias lógicas obsoletas de un proveedor reemplazado.
+    hidden_expected = set(hidden_drvs or [])
+    expected_with_hidden = expected_paths | hidden_expected
     embedded_set = set(embedded)
-    stale = sorted(path for path in embedded if path not in expected_paths)
+    stale = sorted(path for path in embedded
+                    if path not in expected_with_hidden)
     missing = sorted(path for path in expected_paths
                      if path not in embedded_set)
     ok = not stale and not missing and not unselected
@@ -1863,7 +1964,8 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
                     s2_packages: Path | None = None,
                     converter_rev: str = "",
                     recipe_version: str = "",
-                    candidate_v2: bool = False) -> dict:
+                    candidate_v2: bool = False,
+                    recipe_v4_toolchain: Path | None = None) -> dict:
     """Reconstruye el catálogo con el índice APT vivo y usa el flake base
     solo como respaldo para paquetes cuya reconstrucción viva no coincide con
     catalog.tsv (deriva upstream).
@@ -1883,7 +1985,18 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
     base_cat, base_s2, base_s2_tsv = _load_reuse_flake(reuse_flake_tar)
     old_pkgs = base_cat["packages"]
     packages = json.loads(packages_json.read_text(encoding="utf-8"))
-    fresh = reconstruct(packages, system)
+    base_has_v4 = any(
+        isinstance(e, dict) and e.get("recipeVersion") == 4
+        for e in old_pkgs.values())
+    toolchain = None
+    if _manifest_has_v4(packages) or base_has_v4:
+        if recipe_v4_toolchain is None:
+            raise SystemExit(
+                "gen-flake: hay paquetes Recipe v4 y falta "
+                "--recipe-v4-toolchain")
+        toolchain = load_recipe_v4_toolchain(recipe_v4_toolchain, system)
+    _validate_manifest_generations(packages, toolchain)
+    fresh = reconstruct(packages, system, toolchain=toolchain)
     base_by_apt: dict[str, tuple[str, dict]] = {}
     for base_key, bentry in old_pkgs.items():
         if isinstance(bentry, dict):
@@ -1924,6 +2037,10 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
                                        info.get("dropped_cycle_deps", [])],
                 "hash_input": info["hash_input"],
                 "source": "live",
+                "recipe_version": info.get("recipe_version", 1),
+                "toolchain_id": info.get("toolchain_id", ""),
+                "toolchain_digest": info.get("toolchain_digest", ""),
+                "hidden_inputs": list(info.get("hidden_inputs") or []),
             }
         elif base_pair is not None:
             base_key, bentry = base_pair
@@ -1966,7 +2083,23 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
                     "dependsQualified": dict(
                         bentry.get("dependsQualified") or {}),
                     "provides": list(bentry.get("provides") or []),
+                    "recipe_version": int(bentry.get("recipeVersion", 1)),
+                    "toolchain_id": bentry.get("toolchainId") or "",
+                    "toolchain_digest": bentry.get("toolchainDigest") or "",
+                    "hidden_inputs": [str(h) for h in
+                                       (bentry.get("hiddenInputs") or [])],
                 }
+                if chosen.get("recipe_version") == 4:
+                    if toolchain is None:
+                        raise SystemExit(
+                            f"gen-flake: entrada base v4 {apt_name} sin "
+                            "toolchain Recipe v4")
+                    if chosen.get("toolchain_id") != toolchain["toolchainId"] \
+                            or chosen.get("toolchain_digest") \
+                            != toolchain["toolchainDigest"]:
+                        raise SystemExit(
+                            f"gen-flake: toolchain de entrada base {apt_name} "
+                            "no coincide con el manifiesto activo")
         if chosen is None:
             if base_pair is not None:
                 base_out = base_pair[1].get("outPath")
@@ -2031,6 +2164,14 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
             base_drv_map.setdefault(hpath, {
                 "drvPath": hpath, "name": hname, "drvContent": hcontent})
     hidden_drvs: dict[str, dict] = {}
+    reuse_has_v4 = any(
+        c["entry"].get("recipe_version") == 4 for c in candidates.values())
+    if reuse_has_v4:
+        if toolchain is None:
+            raise SystemExit(
+                "gen-flake: hay paquetes Recipe v4 y falta "
+                "--recipe-v4-toolchain")
+        hidden_drvs.update(_load_recipe_v4().hidden_toolchain_drvs(toolchain))
     unmaterializable: dict[str, str] = {}
 
     def resolve_hidden(drv_path: str, stack: set[str]) -> None:
@@ -2073,8 +2214,12 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
         logical_drvs, provider_q = resolve_entry_logical_providers(
             entry, apt_name, packages, drv_by_qualified,
             qualified_by_attr, capability_index)
+        hidden_expected = []
+        if entry.get("recipe_version") == 4 and toolchain is not None:
+            hidden_expected = _v4_hidden_inputs(toolchain)
         trace = trace_logical_references(
-            entry, selected_by_attr, logical_drvs, provider_q)
+            entry, selected_by_attr, logical_drvs, provider_q,
+            hidden_drvs=hidden_expected)
         if trace["stale"] or trace["missing"]:
             c["logical_trace"] = trace
         refs = re.findall(r'"(/data/[^"]+\.drv)"',
@@ -2147,6 +2292,9 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
             exposed[attr]["droppedRuntimeDeps"] = list(dropped_deps)
         if c.get("hidden_inputs"):
             exposed[attr]["hiddenInputs"] = c["hidden_inputs"]
+        _attach_recipe_fields(
+            exposed[attr], entry.get("recipe_version", 1), toolchain,
+            include_historical=reuse_has_v4)
         pkg_manifest = packages.get(apt_name) or {}
         qualified_meta = entry.get("qualified") or pkg_manifest.get("qualified")
         if qualified_meta:
@@ -2338,6 +2486,11 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
     }
     if hidden_drvs:
         catalog_data["hiddenDrvs"] = hidden_drvs
+    if reuse_has_v4 and toolchain is not None:
+        rv4_mod = _load_recipe_v4()
+        catalog_data["recipeV4Contract"] = rv4_mod.recipe_contract(toolchain)
+        catalog_data["recipeSelection"] = _recipe_selection_summary(
+            exposed, toolchain)
     catalog_data["provenance"] = catalog_provenance(
         catalog_data, converter_rev, recipe_version)
     (out_dir / "catalog.json").write_text(
@@ -2417,7 +2570,8 @@ def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
                        s2_packages: Path | None = None,
                        converter_rev: str = "",
                        recipe_version: str = "",
-                       candidate_v2: bool = False) -> dict:
+                       candidate_v2: bool = False,
+                       recipe_v4_toolchain: Path | None = None) -> dict:
     """Genera el flake desde el checkpoint del catálogo, no desde el índice
     APT vivo (que puede haber derivado).
 
@@ -2456,6 +2610,17 @@ def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
         return base_hi[base_key]
 
     packages = json.loads(packages_json.read_text(encoding="utf-8"))
+    base_has_v4 = any(
+        isinstance(e, dict) and e.get("recipeVersion") == 4
+        for e in old_pkgs.values())
+    toolchain = None
+    if _manifest_has_v4(packages) or base_has_v4:
+        if recipe_v4_toolchain is None:
+            raise SystemExit(
+                "gen-flake: hay paquetes Recipe v4 y falta "
+                "--recipe-v4-toolchain")
+        toolchain = load_recipe_v4_toolchain(recipe_v4_toolchain, system)
+    _validate_manifest_generations(packages, toolchain)
     done, owner = _parse_checkpoint_rows(checkpoint_tsv)
     built: dict[str, dict] = {}
     failed: dict[str, str] = {}
@@ -2514,7 +2679,22 @@ def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
                 "dropped_cycle_deps": [str(d) for d in
                                        (bentry.get("droppedRuntimeDeps")
                                         or [])],
+                "recipe_version": int(bentry.get("recipeVersion", 1)),
+                "toolchain_id": bentry.get("toolchainId") or "",
+                "toolchain_digest": bentry.get("toolchainDigest") or "",
+                "hidden_inputs": [str(h) for h in
+                                    (bentry.get("hiddenInputs") or [])],
             }
+            if info.get("recipe_version") == 4:
+                if toolchain is None:
+                    raise SystemExit(
+                        f"gen-flake: entrada base v4 {name} sin toolchain")
+                if info.get("toolchain_id") != toolchain["toolchainId"] \
+                        or info.get("toolchain_digest") \
+                        != toolchain["toolchainDigest"]:
+                    raise SystemExit(
+                        f"gen-flake: toolchain de entrada base {name} no "
+                        "coincide con el manifiesto activo")
             built[name] = info
             return info
         dep_infos: list[tuple[str, dict]] = []
@@ -2583,8 +2763,14 @@ def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
         if pkg is None:
             failed[name] = "sin metadatos coincidentes (vivo/base)"
             return None
-        if row["recipe"] in ("1", "2", "3"):
+        if row["recipe"] in ("1", "2", "3", "4"):
             pkg["recipe_version"] = int(row["recipe"])
+        if pkg.get("recipe_version") == 4:
+            if toolchain is None:
+                failed[name] = "paquete v4 sin toolchain"
+                return None
+            pkg["toolchainId"] = toolchain["toolchainId"]
+            pkg["toolchainDigest"] = toolchain["toolchainDigest"]
         pname = str(pkg["pname"])
         version = str(pkg["version"])
         pkg_arch = str(pkg.get("arch") or row["arch"])
@@ -2594,7 +2780,8 @@ def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
         deb = fixed_flat_path(
             f"termux-{pname}-{safe}-{pkg_arch}.deb", str(pkg["sha256"]))
         visiting.add(name)
-        args = ["-c", derivation_script(pkg, deb, dep_paths)]
+        script, builder, path_env, extra_env, args = _derivation_inputs(
+            pkg, deb, dep_paths, toolchain)
         try:
             masked_inputs = []
             for _dn, di in dep_infos:
@@ -2607,13 +2794,17 @@ def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
                     hi = base_hash_input(di["base_key"])
                     di["hash_input"] = hi
                 masked_inputs.append((hi, ["out"]))
+            if pkg.get("recipe_version") == 4:
+                masked_inputs.extend(_v4_masked_inputs(toolchain))
         except SystemExit as exc:
             failed[name] = str(exc)
             visiting.discard(name)
             return None
+        masked_inputs = _dedupe_drv_inputs(masked_inputs)
         masked = aterm_drv(
             drv_name=drv_name, system=system, out_path="", out_env="",
-            input_drvs=masked_inputs, input_srcs=[deb], args=args)
+            input_drvs=masked_inputs, input_srcs=[deb], args=args,
+            builder=builder, path_env=path_env, extra_env=extra_env)
         out_path = make_output_path(sha256_hex(masked.encode()), drv_name)
         if out_path != row["out"]:
             failed[name] = (
@@ -2624,24 +2815,33 @@ def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
         preserved = aterm_drv(
             drv_name=drv_name, system=system, out_path=out_path,
             out_env=out_path, input_drvs=masked_inputs, input_srcs=[deb],
-            args=args)
+            args=args, builder=builder, path_env=path_env,
+            extra_env=extra_env)
         hash_input = sha256_hex(preserved.encode())
+        published_inputs = [(di["published_drv_path"], ["out"])
+                             for _dn, di in dep_infos]
+        if pkg.get("recipe_version") == 4:
+            published_inputs.extend(_v4_publication_inputs(toolchain))
+        published_inputs = _dedupe_drv_inputs(published_inputs)
         full_pub = aterm_drv(
             drv_name=drv_name, system=system, out_path=out_path,
             out_env=out_path,
-            input_drvs=[(di["published_drv_path"], ["out"])
-                        for _dn, di in dep_infos],
-            input_srcs=[deb], args=args)
-        refs = sorted({deb} | {di["published_drv_path"]
-                               for _dn, di in dep_infos})
+            input_drvs=published_inputs,
+            input_srcs=[deb], args=args, builder=builder,
+            path_env=path_env, extra_env=extra_env)
+        refs = sorted({deb} | {path for path, _outs in published_inputs})
         published = make_store_path(
             "text" + "".join(":" + r for r in refs),
             "sha256:" + sha256_hex(full_pub.encode()), drv_name + ".drv")
+        facade_inputs = [(di["drv_path"], ["out"]) for _dn, di in dep_infos]
+        if pkg.get("recipe_version") == 4:
+            facade_inputs.extend(_v4_facade_inputs(toolchain))
+        facade_inputs = _dedupe_drv_inputs(facade_inputs)
         full = aterm_drv(
             drv_name=drv_name, system=system, out_path=out_path,
-            out_env=out_path,
-            input_drvs=[(di["drv_path"], ["out"]) for _dn, di in dep_infos],
-            input_srcs=[deb], args=args)
+            out_env=out_path, input_drvs=facade_inputs,
+            input_srcs=[deb], args=args, builder=builder,
+            path_env=path_env, extra_env=extra_env)
         facade = make_store_path(
             "text", "sha256:" + sha256_hex(full.encode()), drv_name + ".drv")
         info = {
@@ -2657,6 +2857,13 @@ def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
             "arch": pkg_arch,
             "description": str(pkg.get("description", "") or ""),
             "homepage": str(pkg.get("homepage", "") or ""),
+            "recipe_version": int(pkg.get("recipe_version", 1)),
+            "toolchain_id": toolchain["toolchainId"]
+                if pkg.get("recipe_version") == 4 else "",
+            "toolchain_digest": toolchain["toolchainDigest"]
+                if pkg.get("recipe_version") == 4 else "",
+            "hidden_inputs": _v4_hidden_inputs(toolchain)
+                if pkg.get("recipe_version") == 4 else [],
         }
         # NPS-013: conserva metadatos runtime completos si el manifiesto vivo
         # (o la entrada base) declara un ciclo cortado; las aristas inputDrv
@@ -2733,9 +2940,13 @@ def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
              "provides": info.get("provides") or []},
             name, packages, drv_by_qualified,
             qualified_by_attr, capability_index)
+        hidden_expected = []
+        if info.get("recipe_version") == 4 and toolchain is not None:
+            hidden_expected = _v4_hidden_inputs(toolchain)
         trace = trace_logical_references(
             {"deps": c["deps"], "drvContent": info.get("drv_content")},
-            selected_by_attr, logical_drvs, provider_q)
+            selected_by_attr, logical_drvs, provider_q,
+            hidden_drvs=hidden_expected)
         if trace["stale"] or trace["missing"]:
             c["logical_trace"] = trace
     # Una entrada base reutilizada puede contener en su drvContent un
@@ -2763,6 +2974,14 @@ def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
             base_drv_map.setdefault(hpath, {
                 "drvPath": hpath, "name": hname, "drvContent": hcontent})
     hidden_drvs: dict[str, dict] = {}
+    snapshot_has_v4 = any(
+        c["info"].get("recipe_version") == 4 for c in candidates.values())
+    if snapshot_has_v4:
+        if toolchain is None:
+            raise SystemExit(
+                "gen-flake: hay paquetes Recipe v4 y falta "
+                "--recipe-v4-toolchain")
+        hidden_drvs.update(_load_recipe_v4().hidden_toolchain_drvs(toolchain))
 
     def resolve_hidden(drv_path: str, stack: set[str]) -> None:
         if drv_path in hidden_drvs:
@@ -2882,6 +3101,9 @@ def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
             exposed[attr]["droppedRuntimeDeps"] = dropped_attrs
         if c.get("hidden_inputs"):
             exposed[attr]["hiddenInputs"] = c["hidden_inputs"]
+        _attach_recipe_fields(
+            exposed[attr], info.get("recipe_version", 1), toolchain,
+            include_historical=snapshot_has_v4)
         pkg_manifest = packages.get(name) or {}
         qualified_meta = info.get("qualified") or pkg_manifest.get("qualified")
         if qualified_meta:
@@ -3038,6 +3260,11 @@ def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
     }
     if hidden_drvs:
         catalog_data["hiddenDrvs"] = hidden_drvs
+    if snapshot_has_v4 and toolchain is not None:
+        rv4_mod = _load_recipe_v4()
+        catalog_data["recipeV4Contract"] = rv4_mod.recipe_contract(toolchain)
+        catalog_data["recipeSelection"] = _recipe_selection_summary(
+            exposed, toolchain)
     catalog_data["provenance"] = catalog_provenance(
         catalog_data, converter_rev, recipe_version)
     (out_dir / "catalog.json").write_text(
@@ -3122,8 +3349,9 @@ def catalog_provenance(catalog_data: dict, converter_rev: str = "",
             "hiddenInputs": p.get("hiddenInputs") or [],
             "logicalReferences": p.get("logicalReferences") or {},
         }
-        if p.get("recipeVersion") == 4:
+        if "recipeVersion" in p:
             identity[attr]["recipeVersion"] = p.get("recipeVersion")
+        if p.get("recipeVersion") == 4:
             identity[attr]["toolchainId"] = p.get("toolchainId")
             identity[attr]["toolchainDigest"] = p.get("toolchainDigest")
         # NPS-013: solo los paquetes con ciclo runtime cortado añaden estos
@@ -3141,7 +3369,7 @@ def catalog_provenance(catalog_data: dict, converter_rev: str = "",
     # Drvs ocultos y dependencias externas (flake de una fuente): forman
     # parte de la identidad de derivación aunque no se expongan como attrs.
     hidden_rev = digest({"hiddenDrvs": hidden, "extDeps": ext_deps})
-    catalog_id = digest({
+    id_payload = {
         "arch": catalog_data.get("arch", ""),
         "system": catalog_data.get("system", ""),
         "storeDir": catalog_data.get("storeDir", ""),
@@ -3151,7 +3379,12 @@ def catalog_provenance(catalog_data: dict, converter_rev: str = "",
         "derivationRev": derivation_rev,
         "closureRev": closure_rev,
         "hiddenDrvsRev": hidden_rev,
-    })
+    }
+    if catalog_data.get("recipeV4Contract") is not None:
+        id_payload["recipeV4Contract"] = catalog_data.get("recipeV4Contract")
+    if catalog_data.get("recipeSelection") is not None:
+        id_payload["recipeSelection"] = catalog_data.get("recipeSelection")
+    catalog_id = digest(id_payload)
     return {
         "schema": 1,
         "arch": catalog_data.get("arch", ""),
@@ -3184,8 +3417,7 @@ def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
     # checkInvariants resuelva los inputDrvs del paquete de la fuente.
     # Sin este modo el comportamiento es idéntico al histórico de main.
     packages_preview = json.loads(packages_json.read_text())
-    rv4_any = any(isinstance(p, dict) and p.get("recipe_version") == 4
-                   for p in packages_preview.values())
+    rv4_any = _manifest_has_v4(packages_preview)
     toolchain = None
     if rv4_any:
         if recipe_v4_toolchain is None:
@@ -3193,27 +3425,28 @@ def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
                 "gen-flake: hay paquetes Recipe v4 y falta --recipe-v4-toolchain")
         toolchain = load_recipe_v4_toolchain(
             recipe_v4_toolchain, f"{arch}-android")
+        _validate_manifest_generations(packages_preview, toolchain)
     elif recipe_v4_toolchain is not None:
         raise SystemExit(
             "gen-flake: --recipe-v4-toolchain exige paquetes recipe_version=4")
-    if rv4_any and (reuse_flake_tar is not None or checkpoint_tsv is not None):
-        raise SystemExit(
-            "gen-flake: Recipe v4 solo está soportado en la generación directa; "
-            "la integración de catálogo/checkpoint es RV4-2")
+    else:
+        _validate_manifest_generations(packages_preview, None)
     if reuse_flake_tar is not None and checkpoint_tsv is not None:
         return _generate_snapshot(packages_json, arch, catalog_tsv, out_dir,
                                   generated, autonomy, reuse_flake_tar,
                                   checkpoint_tsv, s2_packages=s2_packages,
                                   converter_rev=converter_rev,
                                   recipe_version=recipe_version,
-                                  candidate_v2=candidate_v2)
+                                  candidate_v2=candidate_v2,
+                                  recipe_v4_toolchain=recipe_v4_toolchain)
     if reuse_flake_tar is not None:
         return _generate_reuse(packages_json, arch, catalog_tsv, out_dir,
                                generated, autonomy, reuse_flake_tar,
                                s2_packages=s2_packages,
                                converter_rev=converter_rev,
                                recipe_version=recipe_version,
-                               candidate_v2=candidate_v2)
+                               candidate_v2=candidate_v2,
+                               recipe_v4_toolchain=recipe_v4_toolchain)
     packages = packages_preview
     system = f"{arch}-android"
     drvs = reconstruct(packages, system, toolchain=toolchain)
@@ -3272,6 +3505,8 @@ def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
                 changed = True
 
     exposed: dict[str, dict] = {}
+    catalog_has_v4 = any(
+        c["info"].get("recipe_version") == 4 for c in candidates.values())
     # Tabla global de extDeps (solo source_flake): drvName -> {content, deps}.
     # El flake la materializa recursivamente (toFile exige que los .drv
     # referenciados en el content existan ya).
@@ -3366,13 +3601,9 @@ def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
         prov_meta = _provides_names(pkg)
         if prov_meta:
             exposed[attr]["provides"] = prov_meta
-        if info.get("recipe_version") == 4:
-            # Identidad explícita Recipe v4: solo los paquetes v4 la llevan;
-            # ningún paquete histórico la hereda ni puede reinterpretarse.
-            exposed[attr]["recipeVersion"] = 4
-            exposed[attr]["toolchainId"] = info["toolchain_id"]
-            exposed[attr]["toolchainDigest"] = info["toolchain_digest"]
-            exposed[attr]["hiddenInputs"] = info["hidden_inputs"]
+        _attach_recipe_fields(
+            exposed[attr], info.get("recipe_version", 1), toolchain,
+            include_historical=catalog_has_v4)
     for name in sorted(autonomy_entries):
         if name not in packages:
             autonomy_ignored.setdefault(
@@ -3456,7 +3687,11 @@ def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
             p.get("recipeVersion") == 4 for p in exposed.values()):
         rv4_mod = _load_recipe_v4()
         catalog_data["recipeV4Contract"] = rv4_mod.recipe_contract(toolchain)
-        catalog_data["hiddenDrvs"] = rv4_mod.hidden_toolchain_drvs(toolchain)
+        hidden = dict(catalog_data.get("hiddenDrvs") or {})
+        hidden.update(rv4_mod.hidden_toolchain_drvs(toolchain))
+        catalog_data["hiddenDrvs"] = hidden
+        catalog_data["recipeSelection"] = _recipe_selection_summary(
+            exposed, toolchain)
     catalog_data["provenance"] = catalog_provenance(
         catalog_data, converter_rev, recipe_version)
     (out_dir / "catalog.json").write_text(

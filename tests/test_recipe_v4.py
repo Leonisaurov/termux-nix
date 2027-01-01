@@ -7,6 +7,7 @@ import json
 import os
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -366,7 +367,8 @@ class RecipeV4ConversionTests(unittest.TestCase):
         self.assertEqual(prov["recipeVersion"], "4")
         self.assertEqual(len(prov["derivationRev"]), 64)
 
-        # Un histórico v1 en la misma generación no recibe campos v4.
+        # Un histórico v1 en la misma generación conserva su outPath/drvPath
+        # y declara explícitamente recipeVersion=1 (sin identidad v4).
         r1, out1 = self.convert(1)
         self.assertEqual(r1.returncode, 0, r1.stderr)
         mixed_pkgs = json.loads((out1 / "packages.json").read_text())
@@ -382,8 +384,16 @@ class RecipeV4ConversionTests(unittest.TestCase):
                            "2026-01-01T00:00:00Z", recipe_version="4",
                            recipe_v4_toolchain=MANIFEST_X86)
         dm = json.loads((outm / "catalog.json").read_text())
-        self.assertNotIn("recipeVersion", dm["packages"]["alpha"])
+        self.assertEqual(dm["packages"]["alpha"]["recipeVersion"], 1)
+        self.assertNotIn("toolchainId", dm["packages"]["alpha"])
+        self.assertNotIn("toolchainDigest", dm["packages"]["alpha"])
         self.assertEqual(dm["packages"]["gamma"]["recipeVersion"], 4)
+        self.assertEqual(dm["packages"]["gamma"]["toolchainDigest"],
+                         self.mx["toolchainDigest"])
+        self.assertEqual(dm["recipeSelection"]["mode"],
+                         "explicit-per-package")
+        self.assertEqual(dm["recipeSelection"]["counts"],
+                         {"1": 2, "2": 0, "3": 0, "4": 1})
         # La identidad del paquete histórico no cambia por coexistir con v4.
         d1 = self.gen.reconstruct(
             json.loads((out1 / "packages.json").read_text()),
@@ -393,21 +403,104 @@ class RecipeV4ConversionTests(unittest.TestCase):
         self.assertEqual(dm["packages"]["beta"]["outPath"],
                          d1["beta"]["out_path"])
 
-    def test_generate_v4_falla_sin_toolchain_y_rechaza_reuse(self):
+    def test_generate_v4_falla_sin_toolchain(self):
         r4, out4 = self.convert(
             4, ["--toolchain-manifest", str(MANIFEST_X86)])
         self.assertEqual(r4.returncode, 0, r4.stderr)
         with self.assertRaises(SystemExit):
             self.gen.generate(out4 / "packages.json", "x86_64", None,
                                self.base / "no-tc", "2026-01-01T00:00:00Z")
-        dummy_tar = self.base / "base.tar.gz"
-        dummy_tar.write_bytes(b"")
+
+    def test_generate_v4_reuse_y_snapshot_soportados(self):
+        r4, out4 = self.convert(
+            4, ["--toolchain-manifest", str(MANIFEST_X86)])
+        self.assertEqual(r4.returncode, 0, r4.stderr)
+        flake4 = self.base / "flake4"
+        self.gen.generate(
+            out4 / "packages.json", "x86_64", None, flake4,
+            "2026-01-01T00:00:00Z", recipe_version="4",
+            recipe_v4_toolchain=MANIFEST_X86)
+        base_tar = self.base / "flake4.tar.gz"
+        with tarfile.open(base_tar, "w:gz") as tf:
+            for path in sorted(flake4.rglob("*")):
+                tf.add(path, arcname=str(path.relative_to(flake4)))
+        # Reuse: paquetes v4 reconstruidos y expuestos con identidad completa.
+        reuse_dir = self.base / "flake4-reuse"
+        rep = self.gen.generate(
+            out4 / "packages.json", "x86_64", None, reuse_dir,
+            "2026-01-01T00:00:00Z", recipe_version="4",
+            reuse_flake_tar=base_tar, recipe_v4_toolchain=MANIFEST_X86)
+        self.assertTrue(rep["reusedFlakeCatalog"])
+        self.assertEqual(rep["packages"], 2)
+        data = json.loads((reuse_dir / "catalog.json").read_text())
+        self.assertEqual(len(data["hiddenDrvs"]), 54)
+        self.assertEqual(data["packages"]["alpha"]["recipeVersion"], 4)
+        self.assertEqual(data["packages"]["alpha"]["toolchainDigest"],
+                         self.mx["toolchainDigest"])
+        orig = json.loads((flake4 / "catalog.json").read_text())
+        self.assertEqual(data["provenance"]["catalogId"],
+                         orig["provenance"]["catalogId"])
+        # Snapshot desde checkpoint con la misma toolchain.
+        manifest = json.loads((out4 / "packages.json").read_text())
+        drvs = self.gen.reconstruct(
+            manifest, "x86_64-android", toolchain=self.mx)
+        rows = []
+        for name in sorted(manifest):
+            pkg = manifest[name]
+            deps = " ".join(
+                drvs[d]["out_path"] for d in pkg.get("depends", [])
+                if d in drvs)
+            rows.append("\t".join([
+                name, drvs[name]["out_path"], "x86_64", pkg["version"],
+                pkg["sha256"], "conv", deps, "4", "bionic", ""]))
+        done = self.base / "done4.tsv"
+        done.write_text("\n".join(rows) + "\n")
+        snap_dir = self.base / "flake4-snapshot"
+        rep_snap = self.gen.generate(
+            out4 / "packages.json", "x86_64", None, snap_dir,
+            "2026-01-01T00:00:00Z", recipe_version="4",
+            reuse_flake_tar=base_tar, checkpoint_tsv=done,
+            recipe_v4_toolchain=MANIFEST_X86)
+        self.assertTrue(rep_snap["checkpointSnapshot"])
+        self.assertEqual(rep_snap["packages"], 2)
+        data_snap = json.loads((snap_dir / "catalog.json").read_text())
+        self.assertEqual(len(data_snap["hiddenDrvs"]), 54)
+        self.assertEqual(data_snap["packages"]["alpha"]["recipeVersion"], 4)
+        self.assertEqual(data_snap["provenance"]["catalogId"],
+                         orig["provenance"]["catalogId"])
+
+    def test_mezcla_v1_v4_cierre_y_metadata_obligatoria(self):
+        r1, out1 = self.convert(1)
+        self.assertEqual(r1.returncode, 0, r1.stderr)
+        r4, out4 = self.convert(
+            4, ["--toolchain-manifest", str(MANIFEST_X86)])
+        self.assertEqual(r4.returncode, 0, r4.stderr)
+        mixed = json.loads((out1 / "packages.json").read_text())
+        gamma = copy.deepcopy(
+            json.loads((out4 / "packages.json").read_text())["beta"])
+        gamma["pname"] = "gamma"
+        gamma["depends"] = ["alpha"]
+        mixed["gamma"] = gamma
+        drvs = self.gen.reconstruct(
+            mixed, "x86_64-android", toolchain=self.mx)
+        content = drvs["gamma"]["published_drv_content"]
+        self.assertIn(drvs["alpha"]["published_drv_path"], content)
+        self.assertIn(self.rv4.bash_path(self.mx), content)
+        self.assertEqual(drvs["alpha"]["recipe_version"], 1)
+        self.assertEqual(drvs["gamma"]["recipe_version"], 4)
+        # Metadata v4 incompleta/ambigua se rechaza fail-closed.
+        bad = copy.deepcopy(mixed)
+        bad["gamma"].pop("toolchainDigest")
         with self.assertRaises(SystemExit):
-            self.gen.generate(out4 / "packages.json", "x86_64", None,
-                               self.base / "no-reuse",
-                               "2026-01-01T00:00:00Z",
-                               reuse_flake_tar=dummy_tar,
-                               recipe_v4_toolchain=MANIFEST_X86)
+            self.gen.reconstruct(bad, "x86_64-android", toolchain=self.mx)
+        bad = copy.deepcopy(mixed)
+        bad["alpha"]["toolchainId"] = self.mx["toolchainId"]
+        with self.assertRaises(SystemExit):
+            self.gen.reconstruct(bad, "x86_64-android", toolchain=self.mx)
+        bad = copy.deepcopy(mixed)
+        bad["gamma"]["recipe_version"] = 5
+        with self.assertRaises(SystemExit):
+            self.gen.reconstruct(bad, "x86_64-android", toolchain=self.mx)
 
     def test_generate_historico_no_emite_contrato_v4(self):
         r1, out1 = self.convert(1)

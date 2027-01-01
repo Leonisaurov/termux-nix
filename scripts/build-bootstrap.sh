@@ -116,6 +116,39 @@ trap cleanup_fakes EXIT
 echo "== store"
 nix-store --init
 
+# Seed opcional del toolchain inmutable Recipe v4: si se aporta el descriptor
+# firmado, se verifica su manifiesto/export/procedencia y se importa en el
+# store antes de resolver las semillas. No hay dependencia circular: el
+# toolchain se construye con la receta S1 histórica v1 y la confianza inicial
+# es la clave de metadatos embarcada.
+recipe_v4_seed=${RECIPE_V4_TOOLCHAIN_SEED:-}
+recipe_v4_manifest=${RECIPE_V4_TOOLCHAIN_MANIFEST:-}
+recipe_v4_export=${RECIPE_V4_TOOLCHAIN_EXPORT:-}
+recipe_v4_pubkey=${RECIPE_V4_TOOLCHAIN_PUBKEY:-$REPO_ROOT/keys/catalog-metadata.pub.pem}
+if [ -n "$recipe_v4_seed" ] || [ -n "$recipe_v4_manifest" ] \
+    || [ -n "$recipe_v4_export" ]; then
+  [ -n "$recipe_v4_seed" ] && [ -n "$recipe_v4_manifest" ] \
+      && [ -n "$recipe_v4_export" ] \
+    || die "RECIPE_V4_TOOLCHAIN_SEED, _MANIFEST y _EXPORT deben indicarse juntos"
+  [ -f "$recipe_v4_seed" ] || die "no existe seed: $recipe_v4_seed"
+  [ -f "$recipe_v4_manifest" ] || die "no existe manifiesto: $recipe_v4_manifest"
+  [ -f "$recipe_v4_export" ] || die "no existe export NAR: $recipe_v4_export"
+  [ -f "$recipe_v4_pubkey" ] || die "no existe clave pública: $recipe_v4_pubkey"
+  echo "== importar seed autenticado del toolchain Recipe v4"
+  python3 "$REPO_ROOT/scripts/recipe-v4-toolchain-seed.py" import \
+    --manifest "$recipe_v4_manifest" \
+    --export "$recipe_v4_export" \
+    --descriptor "$recipe_v4_seed" \
+    --store-dir "$PREFIX/nix/store" \
+    --pubkey "$recipe_v4_pubkey" --require-signature \
+    --nix-store nix-store \
+    > "$WORK/recipe-v4-toolchain-seed-import.json" \
+    || die "falló la verificación/importación del toolchain Recipe v4"
+  note "toolchain Recipe v4 importado: $(python3 -c \
+    'import json,sys; d=json.load(open(sys.argv[1])); print(d["toolchainId"], "componentes="+str(d["components"]))' \
+    "$WORK/recipe-v4-toolchain-seed-import.json")"
+fi
+
 METADATA_PUBKEY_FILE=${METADATA_PUBKEY_FILE:-$REPO_ROOT/keys/catalog-metadata.pub.pem}
 [ -f "$METADATA_PUBKEY_FILE" ] || die "falta la clave pública de metadatos: $METADATA_PUBKEY_FILE"
 
@@ -603,6 +636,12 @@ install -m 644 "$METADATA_PUBKEY_FILE" \
   "$PREFIX/nix/etc/catalog-metadata.pub.pem"
 install -m 644 "$REPO_ROOT/scripts/essential.txt" \
   "$PREFIX/nix/etc/essential.txt"
+if [ -n "$recipe_v4_seed" ]; then
+  install -m 644 "$recipe_v4_manifest" \
+    "$PREFIX/nix/etc/recipe-v4-toolchain.json"
+  install -m 644 "$recipe_v4_seed" \
+    "$PREFIX/nix/etc/recipe-v4-toolchain-seed.json"
+fi
 
 # Catálogo pkg del bootstrap: en modo flake es el publicado y ya verificado
 # contra el snapshot; en legacy se usa el descargado si existe o se genera

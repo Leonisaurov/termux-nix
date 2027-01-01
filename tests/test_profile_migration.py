@@ -352,6 +352,120 @@ class ProfileMigrationTests(ProfileMigrationBase):
         self.assertTrue(os.access(HELPER, os.X_OK))
 
 
+    def test_migracion_atomica_usa_remove_element_si_nix_lo_soporta(self):
+        self.make_legacy_profile(count=2, stale=0)
+        fake = self.prefix / "bin" / "nix"
+        text = fake.read_text(encoding="utf-8")
+        needle = 'if cmd == "profile" and len(args) >= 2:\n'
+        self.assertIn(needle, text)
+        text = text.replace(
+            needle,
+            needle +
+            '    if "--help" in args:\n'
+            '        print("  --remove-element ELEMENT   Remove an element")\n'
+            '        sys.exit(0)\n',
+            1)
+        fake.write_text(text, encoding="utf-8")
+        fake.chmod(0o755)
+        self.run_migrate("--json")
+        entries = self.log_entries()
+        adds = [e for e in entries if e.get("cmd") == "profile add"]
+        removes = [e for e in entries if e.get("cmd") == "profile remove"]
+        self.assertEqual(len(adds), 1, adds)
+        self.assertEqual(removes, [])
+        self.assertEqual(len(adds[0]["remove_elements"]), 2)
+        self.assertEqual(len(adds[0]["installables"]), 2)
+        self.assertEqual(len(list(self.profiles.glob("default-*-link"))), 2)
+
+    def test_plan_mixto_v1_v2_v3_v4_y_metadata_fail_closed(self):
+        self.make_legacy_profile(count=4, stale=0)
+        manifest = ROOT / "toolchains" / "recipe-v4" / "x86_64.json"
+        tc = json.loads(manifest.read_text())
+        cat_path = self.flake_dir / "catalog.json"
+        doc = json.loads(cat_path.read_text())
+        doc["recipeV4Contract"] = {
+            "recipeVersion": 4,
+            "toolchainId": tc["toolchainId"],
+            "toolchainDigest": tc["toolchainDigest"],
+        }
+        doc["packages"]["pkg000"].update({
+            "recipeVersion": 4,
+            "toolchainId": tc["toolchainId"],
+            "toolchainDigest": tc["toolchainDigest"],
+            "hiddenInputs": [],
+            "deps": ["pkg001"],
+        })
+        doc["packages"]["pkg001"]["recipeVersion"] = 3
+        doc["packages"]["pkg002"]["recipeVersion"] = 2
+        doc["packages"]["pkg003"]["recipeVersion"] = 1
+        cat_path.write_text(json.dumps(doc, sort_keys=True) + "\n")
+        before = self.link_text()
+        plan = json.loads(self.run_migrate("--dry-run", "--json").stdout)
+        self.assertTrue(plan["ok"], plan.get("errors"))
+        self.assertEqual(plan["recipeGenerations"],
+                         {"1": 3, "2": 1, "3": 1, "4": 1})
+        self.assertTrue(plan["toolchain"]["required"])
+        self.assertEqual(plan["toolchain"]["toolchainDigest"],
+                         tc["toolchainDigest"])
+        self.assertEqual(self.link_text(), before)
+        # v4 sin toolchainDigest se rechaza sin mutar.
+        bad = json.loads(cat_path.read_text())
+        bad["packages"]["pkg000"].pop("toolchainDigest")
+        cat_path.write_text(json.dumps(bad, sort_keys=True) + "\n")
+        r = self.run_migrate("--dry-run", "--json", check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("toolchainDigest", r.stderr)
+        self.assertEqual(self.link_text(), before)
+        # Dependencia lógica ausente del catálogo mixto se rechaza.
+        bad = json.loads(json.dumps(doc))
+        bad["packages"]["pkg000"]["deps"] = ["missing-pkg"]
+        cat_path.write_text(json.dumps(bad, sort_keys=True) + "\n")
+        r = self.run_migrate("--dry-run", "--json", check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("missing-pkg", r.stderr)
+        self.assertEqual(self.link_text(), before)
+
+    def test_rollback_cli_restaura_perfil_activacion_catalogo_y_cache(self):
+        self.make_legacy_profile(count=2, stale=0)
+        sig = self.conf / "catalog.tsv.sig"
+        sig.write_text("firma-catalogo-previa\n")
+        nix_conf = self.conf / "nix.conf"
+        nix_conf.write_text("substituters = https://old.invalid/cache\n")
+        etc_dir = self.prefix / "etc" / "nix"
+        etc_dir.mkdir(parents=True, exist_ok=True)
+        etc_conf = etc_dir / "nix.conf"
+        etc_conf.write_text("substituters = https://old.invalid/etc\n")
+        act = self.state / "activation.current"
+        act.write_text("generacion-activacion-previa\n")
+        cat_orig = (self.conf / "catalog.tsv").read_text()
+        before_link = self.link_text()
+        self.run_migrate("--json")
+        backups = sorted((self.state / "profile-migrations").iterdir())
+        self.assertEqual(len(backups), 1)
+        bak = backups[0]
+        self.assertTrue((bak / "profile.target.before").is_file())
+        self.assertTrue((bak / "state.tsv").is_file())
+        # Simular que una transición posterior cambió catálogo/metadatos/caché.
+        (self.conf / "catalog.tsv").write_text("nuevo\t2.0\t/store/x\n")
+        sig.write_text("firma-nueva\n")
+        nix_conf.write_text("substituters = https://new.invalid/cache\n")
+        etc_conf.write_text("substituters = https://new.invalid/etc\n")
+        act.write_text("generacion-nueva\n")
+        res = self.run_migrate("--rollback", str(bak), "--json")
+        self.assertTrue(json.loads(res.stdout)["ok"])
+        self.assertEqual(self.link_text(), before_link)
+        self.assertEqual((self.conf / "catalog.tsv").read_text(), cat_orig)
+        self.assertEqual(sig.read_text(), "firma-catalogo-previa\n")
+        self.assertEqual(nix_conf.read_text(),
+                         "substituters = https://old.invalid/cache\n")
+        self.assertEqual(etc_conf.read_text(),
+                         "substituters = https://old.invalid/etc\n")
+        self.assertEqual(act.read_text(), "generacion-activacion-previa\n")
+        restored = self.profile_json()["elements"]
+        self.assertIn("termux-pkg000", restored)
+        self.assertNotIn("pkg000", restored)
+        self.assertTrue((self.prefix / "bin" / "pkg000").is_symlink())
+
     def test_manifest_json_invalido_o_tipos_inesperados_controlado(self):
         cases = [
             ("syntax",

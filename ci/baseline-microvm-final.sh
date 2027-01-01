@@ -109,7 +109,7 @@ rebuilt_bin=$(readlink -f "$PREFIX/bin/nix" 2>/dev/null || true)
 rebuilt_root=${rebuilt_bin%/bin/nix}
 rebuilt_marker=$(cat "$rebuilt_root/share/nix/termux-build-marker.txt" 2>/dev/null || true)
 if [ -n "$rebuilt_bin" ] && [ -x "$rebuilt_bin" ] \
-        && [ "$rebuilt_marker" = "termux-nix-build m13 revision 5 patch0008-lock-fd" ] \
+        && [ "$rebuilt_marker" = "termux-nix-build m13 revision 6 patch0008-native-lock-recovery" ] \
         && grep -aq 'TERMUX_NIX_PROFILE_LOCKED_FD' "$rebuilt_bin" \
         && grep -aq 'TERMUX_NIX_BOOTSTRAP_LOCKED_FD' "$rebuilt_bin" \
         && [ "$(readlink -f "$PROFILE/bin/nix" 2>/dev/null || true)" = "$rebuilt_bin" ]; then
@@ -118,6 +118,48 @@ if [ -n "$rebuilt_bin" ] && [ -x "$rebuilt_bin" ] \
 else
     bad "nix_rebuilt_binary_identity (bin=$rebuilt_bin marker=$rebuilt_marker)"
     record nix_rebuilt_binary_identity 1 "bin=$rebuilt_bin marker=$rebuilt_marker"
+fi
+
+# Recuperación nativa directa de default.lock contaminado con PID legacy:
+# bare nix profile add/remove/rollback sin pkg ni limpieza manual previa.
+printf '12345\n' > "$profile_lock"
+install_fixed_tools
+run_cmd native_default_contaminated_add_direct 1800 \
+    nix profile add --profile "$PROFILE" termux#hello
+check_lock_empty lock_empty_after_native_direct_add "$profile_lock"
+if grep -q 'truncating non-empty lock file' \
+        "$LOGS/native_default_contaminated_add_direct.log"; then
+    ok "native_default_contaminated_add_recovered"
+    record native_default_contaminated_add_recovered 0 "truncado con flock"
+else
+    bad "native_default_contaminated_add_recovered"
+    record native_default_contaminated_add_recovered 1 "sin mensaje"
+fi
+printf '23456\n' > "$profile_lock"
+install_fixed_tools
+run_cmd native_default_contaminated_remove_direct 1800 \
+    nix profile remove --profile "$PROFILE" hello
+check_lock_empty lock_empty_after_native_direct_remove "$profile_lock"
+if grep -q 'truncating non-empty lock file' \
+        "$LOGS/native_default_contaminated_remove_direct.log"; then
+    ok "native_default_contaminated_remove_recovered"
+    record native_default_contaminated_remove_recovered 0 "truncado con flock"
+else
+    bad "native_default_contaminated_remove_recovered"
+    record native_default_contaminated_remove_recovered 1 "sin mensaje"
+fi
+printf '34567\n' > "$profile_lock"
+install_fixed_tools
+run_cmd native_default_contaminated_rollback_direct 1800 \
+    nix profile rollback --profile "$PROFILE"
+check_lock_empty lock_empty_after_native_direct_rollback "$profile_lock"
+if grep -q 'truncating non-empty lock file' \
+        "$LOGS/native_default_contaminated_rollback_direct.log"; then
+    ok "native_default_contaminated_rollback_recovered"
+    record native_default_contaminated_rollback_recovered 0 "truncado con flock"
+else
+    bad "native_default_contaminated_rollback_recovered"
+    record native_default_contaminated_rollback_recovered 1 "sin mensaje"
 fi
 
 # Lock contaminado con PID: pkg lo trunca con flock y Nix nativo sigue después.

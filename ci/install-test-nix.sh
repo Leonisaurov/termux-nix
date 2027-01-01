@@ -18,7 +18,7 @@ export PATH
 export NIX_CONF_DIR=${NIX_CONF_DIR:-$PREFIX/nix/etc}
 
 PAYLOAD_TAR=${1:-$HOME/rv4-nix-payload.tar.gz}
-EXPECTED_MARKER=${RV4_EXPECTED_NIX_MARKER:-termux-nix-build m13 revision 5 patch0008-lock-fd}
+EXPECTED_MARKER=${RV4_EXPECTED_NIX_MARKER:-termux-nix-build m13 revision 6 patch0008-native-lock-recovery}
 NIX_DEB_VERSION=${RV4_NIX_DEB_VERSION:-2.36.0-5}
 NIX_ARCH=${RV4_NIX_ARCH:-$(uname -m)}
 

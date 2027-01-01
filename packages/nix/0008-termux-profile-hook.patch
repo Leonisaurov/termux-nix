@@ -1,19 +1,33 @@
 diff --git a/src/libstore/include/nix/store/pathlocks.hh b/src/libstore/include/nix/store/pathlocks.hh
+index dbb75a6..677a66c 100644
 --- a/src/libstore/include/nix/store/pathlocks.hh
 +++ b/src/libstore/include/nix/store/pathlocks.hh
-@@ -53,6 +53,8 @@
+@@ -53,6 +53,11 @@ public:
      ~PathLocks();
      void unlock();
      void setDeletion(bool deletePaths);
 +    /* Termux-Nix: descriptor del lock de `path` (se abre `path.lock`). */
 +    Descriptor getDescriptor(const std::filesystem::path & path) const;
++    /* Termux-Nix: como lockPaths pero recupera un lock heredado no vacío
++       solo tras obtener el flock exclusivo del inodo vigente. */
++    bool lockPathsRecoveringStaleContent(const std::set<std::filesystem::path> & paths, const std::string & waitMsg = "");
  };
 
  struct FdLock
 diff --git a/src/libstore/pathlocks.cc b/src/libstore/pathlocks.cc
+index d20fe91..14c82b9 100644
 --- a/src/libstore/pathlocks.cc
 +++ b/src/libstore/pathlocks.cc
-@@ -31,4 +31,14 @@
+@@ -3,6 +3,8 @@
+
+ #include <cerrno>
+ #include <cstdlib>
++#include <sys/stat.h>
++#include <unistd.h>
+
+ namespace nix {
+
+@@ -31,4 +33,88 @@ void PathLocks::setDeletion(bool deletePaths)
      this->deletePaths = deletePaths;
  }
 
@@ -27,8 +41,83 @@ diff --git a/src/libstore/pathlocks.cc b/src/libstore/pathlocks.cc
 +    return -1;
 +}
 +
++bool PathLocks::lockPathsRecoveringStaleContent(const std::set<std::filesystem::path> & paths, const std::string & waitMsg)
++{
++    assert(fds.empty());
++
++    for (auto & path : paths) {
++        checkInterrupt();
++        auto lockPath = path;
++        lockPath += ".lock";
++
++        debug("locking path %1%", PathFmt(path));
++
++        AutoCloseFD fd;
++
++        while (1) {
++            fd = openLockFile(lockPath, true);
++
++            /* Nunca se trunca un lock que no poseemos: primero se obtiene el
++               flock exclusivo, con reintento si la espera se interrumpe. */
++            if (!lockFile(fd.get(), ltWrite, false)) {
++                if (waitMsg != "")
++                    printError(waitMsg);
++                while (!lockFile(fd.get(), ltWrite, true))
++                    checkInterrupt();
++            }
++
++            debug("lock acquired on %1%", PathFmt(lockPath));
++
++            /* El inodo abierto debe seguir siendo el pathname vigente. Si Nix
++               lo desenlazó (setDeletion) o alguien lo sustituyó, se reintenta
++               sin tocar el inodo antiguo ni el lock de otro proceso. */
++            auto fdSt = nix::fstat(fd.get());
++            struct stat pathSt {};
++            if (stat(lockPath.c_str(), &pathSt) != 0) {
++                if (errno == ENOENT) {
++                    debug("open lock file %1% has become stale", PathFmt(lockPath));
++                    continue;
++                }
++                throw SysError("stat of lock file %1%", PathFmt(lockPath));
++            }
++            if (!S_ISREG(fdSt.st_mode)
++                || fdSt.st_dev != pathSt.st_dev
++                || fdSt.st_ino != pathSt.st_ino) {
++                debug("open lock file %1% has become stale", PathFmt(lockPath));
++                continue;
++            }
++
++            /* Lock heredado contaminado (versiones antiguas escribían el PID):
++               con el flock exclusivo ya adquirido sobre el inodo vigente, se
++               trunca por el descriptor y se verifica tamaño e identidad. */
++            if (fdSt.st_size != 0) {
++                printError("truncating non-empty lock file %1% while holding exclusive lock", PathFmt(lockPath));
++                while (ftruncate(fd.get(), 0) != 0) {
++                    if (errno == EINTR)
++                        continue;
++                    throw SysError("truncating lock file %1%", PathFmt(lockPath));
++                }
++                auto afterFdSt = nix::fstat(fd.get());
++                struct stat afterPathSt {};
++                if (stat(lockPath.c_str(), &afterPathSt) != 0
++                    || afterFdSt.st_dev != afterPathSt.st_dev
++                    || afterFdSt.st_ino != afterPathSt.st_ino
++                    || afterFdSt.st_size != 0)
++                    continue;
++            }
++
++            break;
++        }
++
++        fds.push_back(FDPair(fd.release(), lockPath));
++    }
++
++    return true;
++}
++
  } // namespace nix
 diff --git a/src/libstore/profiles.cc b/src/libstore/profiles.cc
+index c5c9047..ffd5597 100644
 --- a/src/libstore/profiles.cc
 +++ b/src/libstore/profiles.cc
 @@ -3,9 +3,14 @@
@@ -46,7 +135,7 @@ diff --git a/src/libstore/profiles.cc b/src/libstore/profiles.cc
  #include <unistd.h>
 
  namespace nix {
-@@ -276,8 +281,53 @@
+@@ -276,9 +281,74 @@ void switchGeneration(const std::filesystem::path & profile, std::optional<Gener
      switchLink(profile, dst->path);
  }
 
@@ -72,11 +161,29 @@ diff --git a/src/libstore/profiles.cc b/src/libstore/profiles.cc
 +    }
 +    if (fstat(fd, &fdStat) != 0 || stat(lockPath.c_str(), &pathStat) != 0)
 +        return false;
-+    return fdStat.st_dev == pathStat.st_dev && fdStat.st_ino == pathStat.st_ino;
++    if (fdStat.st_dev != pathStat.st_dev || fdStat.st_ino != pathStat.st_ino)
++        return false;
++    /* Si el lock heredado y ya poseído está contaminado por versiones
++       antiguas (PID), se trunca por el descriptor manteniendo el flock. */
++    if (fdStat.st_size != 0) {
++        printError("truncating non-empty inherited lock file %1% while holding exclusive lock", PathFmt(lockPath));
++        while (ftruncate(fd, 0) != 0) {
++            if (errno == EINTR)
++                continue;
++            return false;
++        }
++        if (fstat(fd, &fdStat) != 0 || stat(lockPath.c_str(), &pathStat) != 0
++            || fdStat.st_dev != pathStat.st_dev
++            || fdStat.st_ino != pathStat.st_ino
++            || fdStat.st_size != 0)
++            return false;
++    }
++    return true;
 +}
 +
  void lockProfile(PathLocks & lock, const std::filesystem::path & profile)
  {
+-    lock.lockPaths({profile}, fmt("waiting for lock on profile %1%", PathFmt(profile)));
 +    /* Termux-Nix: `pkg` y el hook sujetan el mismo lock `<profile>.lock` y
 +       exportan el descriptor con el flock adquirido
 +       (TERMUX_NIX_PROFILE_LOCKED_FD) para no bloquearse contra sí mismos.
@@ -97,18 +204,24 @@ diff --git a/src/libstore/profiles.cc b/src/libstore/profiles.cc
 +    }
 +    if (getEnv("TERMUX_NIX_PROFILE_LOCKED").value_or("") == "1")
 +        throw Error("TERMUX_NIX_PROFILE_LOCKED=1 requiere TERMUX_NIX_PROFILE_LOCKED_FD válido");
-     lock.lockPaths({profile}, fmt("waiting for lock on profile %1%", PathFmt(profile)));
++    /* Recuperación segura de locks heredados contaminados (size > 0): la vía
++       nativa mantiene el flock exclusivo y la identidad pathname/inodo antes
++       de truncar por el descriptor. */
++    lock.lockPathsRecoveringStaleContent({profile}, fmt("waiting for lock on profile %1%", PathFmt(profile)));
      lock.setDeletion(true);
  }
+
 diff --git a/src/nix/profile.cc b/src/nix/profile.cc
+index 93eeea5..d329877 100644
 --- a/src/nix/profile.cc
 +++ b/src/nix/profile.cc
-@@ -20,6 +20,18 @@
+@@ -20,6 +20,19 @@
  #include <iomanip>
 
  #include "nix/util/strings.hh"
 +#include "nix/util/environment-variables.hh"
 +#include "nix/util/processes.hh"
++#include "nix/util/signals.hh"
 +
 +#include <cerrno>
 +#include <cstdlib>
@@ -122,7 +235,7 @@ diff --git a/src/nix/profile.cc b/src/nix/profile.cc
 
  namespace nix {
 
-@@ -335,9 +347,206 @@
+@@ -335,9 +348,216 @@ builtPathsPerInstallable(const std::vector<std::pair<ref<Installable>, BuiltPath
      return res;
  }
 
@@ -144,10 +257,18 @@ diff --git a/src/nix/profile.cc b/src/nix/profile.cc
 + */
 +struct TermuxProfileLocks
 +{
-+    std::unique_ptr<PathLocks> profileLock;
++    /* Orden de destrucción inverso al de declaración: profileLock debe
++       soltar (y borrar) <profile>.lock ANTES de cerrar extLock, también si
++       la operación termina por excepción. */
 +    AutoCloseFD extLock;
 +    Descriptor extFd = -1;
++    std::unique_ptr<PathLocks> profileLock;
 +    Descriptor profileFd = -1;
++
++    ~TermuxProfileLocks()
++    {
++        profileLock.reset();
++    }
 +};
 +
 +class TermuxEnvGuard
@@ -249,7 +370,9 @@ diff --git a/src/nix/profile.cc b/src/nix/profile.cc
 +        locks.extFd = fd;
 +    } else {
 +        locks.extLock = openLockFile(bootstrapLockPath, true);
-+        lockFile(locks.extLock.get(), ltWrite, true);
++        /* Una adquisición interrumpida no autoriza a mutar el perfil. */
++        while (!lockFile(locks.extLock.get(), ltWrite, true))
++            checkInterrupt();
 +        locks.extFd = locks.extLock.get();
 +    }
 +
@@ -329,7 +452,7 @@ diff --git a/src/nix/profile.cc b/src/nix/profile.cc
 
      CmdProfileAdd()
      {
-@@ -347,6 +556,14 @@
+@@ -347,6 +567,14 @@ struct CmdProfileAdd : InstallablesCommand, MixDefaultProfile
              .labels = {"priority"},
              .handler = {&priority},
          });
@@ -344,7 +467,7 @@ diff --git a/src/nix/profile.cc b/src/nix/profile.cc
      };
 
      std::string description() override
-@@ -363,8 +580,40 @@
+@@ -363,8 +591,40 @@ struct CmdProfileAdd : InstallablesCommand, MixDefaultProfile
 
      void run(ref<Store> store, Installables && installables) override
      {
@@ -385,7 +508,7 @@ diff --git a/src/nix/profile.cc b/src/nix/profile.cc
          auto builtPaths = builtPathsPerInstallable(
              Installable::build2(getEvalStore(), store, Realise::Outputs, installables, bmNormal));
 
-@@ -472,6 +721,8 @@
+@@ -472,6 +732,8 @@ struct CmdProfileAdd : InstallablesCommand, MixDefaultProfile
                  conflictError.priority - 1,
                  conflictError.priority + 1);
          }
@@ -394,7 +517,7 @@ diff --git a/src/nix/profile.cc b/src/nix/profile.cc
      }
  };
 
-@@ -667,6 +918,9 @@
+@@ -667,6 +929,9 @@ struct CmdProfileRemove : virtual EvalCommand, MixProfileElementMatchers
 
      void run(ref<Store> store) override
      {
@@ -404,7 +527,7 @@ diff --git a/src/nix/profile.cc b/src/nix/profile.cc
          ProfileManifest oldManifest(*getEvalState(), *profile);
 
          ProfileManifest newManifest = oldManifest;
-@@ -688,6 +942,8 @@
+@@ -688,6 +953,8 @@ struct CmdProfileRemove : virtual EvalCommand, MixProfileElementMatchers
          printInfo("removed %d packages, kept %d packages", removedCount, newManifest.elements.size());
 
          updateProfile(*store, newManifest.build(store));
@@ -413,7 +536,7 @@ diff --git a/src/nix/profile.cc b/src/nix/profile.cc
      }
  };
 
-@@ -707,6 +963,9 @@
+@@ -707,6 +974,9 @@ struct CmdProfileUpgrade : virtual SourceExprCommand, MixProfileElementMatchers,
 
      void run(ref<Store> store) override
      {
@@ -423,7 +546,7 @@ diff --git a/src/nix/profile.cc b/src/nix/profile.cc
          fetchSettings.tarballTtl = 0;
          ProfileManifest manifest(*getEvalState(), *profile);
 
-@@ -800,6 +1059,8 @@
+@@ -800,6 +1070,8 @@ struct CmdProfileUpgrade : virtual SourceExprCommand, MixProfileElementMatchers,
          }
 
          updateProfile(*store, manifest.build(store));
@@ -432,7 +555,7 @@ diff --git a/src/nix/profile.cc b/src/nix/profile.cc
      }
  };
 
-@@ -954,7 +1215,19 @@
+@@ -954,7 +1226,19 @@ struct CmdProfileRollback : virtual StoreCommand, MixDefaultProfile, MixDryRun
 
      void run(ref<Store> store) override
      {

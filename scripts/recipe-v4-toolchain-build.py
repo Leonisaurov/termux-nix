@@ -147,11 +147,24 @@ def main() -> int:
         "sha256": export_sha,
         "paths": export_paths,
     }
+    seed_mod = load_module(
+        "recipe_v4_toolchain_seed_build",
+        ROOT / "scripts" / "recipe-v4-toolchain-seed.py")
+    seed_doc = seed_mod.build_descriptor(args.manifest, export_file)
+    seed_file = args.out_dir / "recipe-v4-toolchain-seed.json"
+    seed_file.write_text(
+        json.dumps(seed_doc, indent=2, sort_keys=True) + "\n")
+    evidence["seed"] = {
+        "file": seed_file.name,
+        "manifestSha256": seed_doc["manifestSha256"],
+        "exportSha256": seed_doc["exportSha256"],
+        "exportSize": seed_doc["exportSize"],
+    }
     ev_path = args.out_dir / "toolchain-build-evidence.json"
     ev_path.write_text(json.dumps(evidence, indent=2, sort_keys=True) + "\n")
     print(f"RESULTADO: PASS toolchain {manifest['arch']} "
           f"componentes={len(comps)} export={export_file} "
-          f"sha256={export_sha}")
+          f"sha256={export_sha} seed={seed_file}")
     return 0
 
 

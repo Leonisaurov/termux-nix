@@ -236,5 +236,96 @@ class ProfileLockContractTests(unittest.TestCase):
         self.assertEqual(self.profile_lock.stat().st_size, 0)
 
 
+class NativeProfileLockPatchContractTests(unittest.TestCase):
+    """Contrato estático del parche nativo 0008 (revisión 6)."""
+
+    PATCH = ROOT / "packages" / "nix" / "0008-termux-profile-hook.patch"
+    BUILD = ROOT / "packages" / "nix" / "build.sh"
+    MARKER = "termux-nix-build m13 revision 6 patch0008-native-lock-recovery"
+
+    def setUp(self):
+        self.patch = self.PATCH.read_text(encoding="utf-8")
+        self.build = self.BUILD.read_text(encoding="utf-8")
+
+    def test_native_lock_profile_uses_safe_content_recovery(self):
+        self.assertIn("lockPathsRecoveringStaleContent", self.patch)
+        self.assertIn(
+            "lock.lockPathsRecoveringStaleContent({profile}", self.patch)
+        # La vía nativa no debe delegar en el lockPaths upstream que reintenta
+        # indefinidamente un lock no vacío.
+        self.assertNotIn(
+            "+    lock.lockPaths({profile}, fmt(", self.patch)
+        method_start = self.patch.index(
+            "+bool PathLocks::lockPathsRecoveringStaleContent")
+        method_end = self.patch.index(
+            "diff --git a/src/libstore/profiles.cc", method_start)
+        method = self.patch[method_start:method_end]
+        self.assertIn("lockFile(fd.get(), ltWrite, false)", method)
+        self.assertIn("while (!lockFile(fd.get(), ltWrite, true))", method)
+        self.assertIn("ftruncate(fd.get(), 0)", method)
+        self.assertIn("fdSt.st_dev != pathSt.st_dev", method)
+        self.assertIn("fdSt.st_ino != pathSt.st_ino", method)
+        self.assertIn("stale", method)
+        # El truncado ocurre después de adquirir flock y verificar inodo.
+        self.assertLess(method.index("while (!lockFile(fd.get(), ltWrite, true))"),
+                        method.index("ftruncate(fd.get(), 0)"))
+        self.assertLess(method.index("fdSt.st_ino != pathSt.st_ino"),
+                        method.index("ftruncate(fd.get(), 0)"))
+
+    def test_inherited_lock_recovery_only_after_flock_ownership(self):
+        start = self.patch.index("termuxInheritedLockFdIsValid")
+        end = self.patch.index("void lockProfile", start)
+        block = self.patch[start:end]
+        self.assertIn("flock(fd, LOCK_EX | LOCK_NB)", block)
+        self.assertIn("ftruncate(fd, 0)", block)
+        self.assertLess(block.index("flock(fd, LOCK_EX | LOCK_NB)"),
+                        block.index("ftruncate(fd, 0)"))
+
+    def test_profile_lock_released_before_external_lock(self):
+        start = self.patch.index("+struct TermuxProfileLocks")
+        end = self.patch.index("+class TermuxEnvGuard", start)
+        block = self.patch[start:end]
+        self.assertIn("AutoCloseFD extLock;", block)
+        self.assertIn("std::unique_ptr<PathLocks> profileLock;", block)
+        self.assertLess(block.index("AutoCloseFD extLock;"),
+                        block.index("std::unique_ptr<PathLocks> profileLock;"))
+        self.assertIn("~TermuxProfileLocks()", block)
+        self.assertIn("profileLock.reset();", block)
+
+    def test_external_lock_acquisition_checks_lockfile_result(self):
+        start = self.patch.index("locks.extLock = openLockFile(")
+        end = self.patch.index("locks.extFd = locks.extLock.get();", start)
+        block = self.patch[start:end]
+        self.assertIn(
+            "while (!lockFile(locks.extLock.get(), ltWrite, true))", block)
+
+    def test_new_native_revision_is_identifiable(self):
+        self.assertIn("TERMUX_PKG_REVISION=6", self.build)
+        self.assertIn(self.MARKER, self.build)
+        for rel in (
+            "ci/install-test-nix.sh",
+            "ci/baseline-regression-runtime.sh",
+            "ci/baseline-microvm-final.sh",
+            ".github/workflows/baseline-regressions.yml",
+        ):
+            text = (ROOT / rel).read_text(encoding="utf-8")
+            self.assertIn(self.MARKER, text, rel)
+
+    def test_runtime_regressions_cover_direct_native_recovery(self):
+        runtime = (ROOT / "ci" / "baseline-regression-runtime.sh").read_text(
+            encoding="utf-8")
+        microvm = (ROOT / "ci" / "baseline-microvm-final.sh").read_text(
+            encoding="utf-8")
+        for text in (runtime, microvm):
+            self.assertIn("native_default_contaminated_add_direct", text)
+            self.assertIn("native_default_contaminated_remove_direct", text)
+            self.assertIn("native_default_contaminated_rollback_direct", text)
+            self.assertIn("truncating non-empty lock file", text)
+        self.assertIn("native_does_not_truncate_active_lock", runtime)
+        self.assertIn("native_contention_alternate_profiles_and_bootstrap",
+                      runtime)
+        self.assertIn("native_releases_profile_lock_before_ext_lock", runtime)
+
+
 if __name__ == "__main__":
     unittest.main()

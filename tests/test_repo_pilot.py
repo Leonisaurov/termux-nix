@@ -139,6 +139,35 @@ class PilotTests(unittest.TestCase):
             for dep in pkg.get("depends", []):
                 self.assertIn(dep, manifest)
 
+    def test_manifest_v4_mixto_requiere_toolchain_y_la_emite(self):
+        plan, plan_path = self._plan_for_export()
+        manifest_x86 = ROOT / "toolchains" / "recipe-v4" / "x86_64.json"
+        tc = json.loads(manifest_x86.read_text())
+        x11_path = self.cat / "repos/termux-x11/packages.json"
+        tgt = json.loads(x11_path.read_text())
+        tgt["xapp"].update({
+            "recipe_version": 4,
+            "toolchainId": tc["toolchainId"],
+            "toolchainDigest": tc["toolchainDigest"],
+        })
+        x11_path.write_text(json.dumps(tgt))
+        with self.assertRaises(rp.PilotError):
+            rp.build_manifest(self.cat, plan_path, self.root / "manifest-notc")
+        out = self.root / "manifest-v4"
+        rep = rp.build_manifest(
+            self.cat, plan_path, out, toolchain_manifest=manifest_x86)
+        self.assertEqual(rep["recipe_versions"], [1, 4])
+        self.assertEqual(rep["toolchainId"], tc["toolchainId"])
+        self.assertEqual(rep["toolchainDigest"], tc["toolchainDigest"])
+        self.assertEqual(
+            json.loads((out / "recipe-v4-toolchain.json").read_text()), tc)
+        default_nix = (out / "default.nix").read_text()
+        self.assertIn("importDebV4", default_nix)
+        self.assertIn(tc["toolchainDigest"], default_nix)
+        manifest = json.loads((out / "packages.json").read_text())
+        self.assertEqual(manifest["xapp"]["recipe_version"], 4)
+        self.assertEqual(manifest["hello"].get("recipe_version"), 1)
+
     def test_manifest_falla_cerrado_plan_derivado(self):
         plan, plan_path = self._plan_for_export()
         plan["closure"][0]["sha256"] = "0" * 64

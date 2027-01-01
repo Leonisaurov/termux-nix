@@ -98,7 +98,7 @@ def load_catalog_tsv(path: Path) -> dict[str, dict[str, str]]:
     return rows
 
 
-def load_flake(flake_dir: Path) -> tuple[dict[str, dict], dict[str, dict]]:
+def load_flake(flake_dir: Path) -> tuple[dict[str, dict], dict[str, dict], str, dict]:
     pkg_tsv = {}
     tsv = flake_dir / "packages.tsv"
     if not tsv.is_file():
@@ -123,7 +123,7 @@ def load_flake(flake_dir: Path) -> tuple[dict[str, dict], dict[str, dict]]:
     system = str(data.get("system", "") or "")
     if not system.endswith("-android"):
         die(f"catalog.json con system inesperado: {system!r}")
-    return pkg_tsv, packages, system
+    return pkg_tsv, packages, system, data
 
 
 def provider_bins(store_path: str) -> set[str]:
@@ -157,11 +157,13 @@ class ProfilePlan:
                 or not isinstance(self.manifest.get("elements"), dict):
             die("se requiere manifest.json v3 (perfil nix profile)")
         self.elements: dict[str, dict] = self.manifest["elements"]
-        self.pkg_tsv, self.packages, self.system = load_flake(flake_dir)
+        self.pkg_tsv, self.packages, self.system, self.catalog_data = \
+            load_flake(flake_dir)
         if system_arg and system_arg != self.system:
             die(f"system {system_arg!r} no coincide con catalog.json {self.system!r}")
         self.catalog = load_catalog_tsv(catalog_tsv)
         self.errors: list[str] = []
+        self._validate_mixed_generations()
         self.actions = {
             "remove_elements": [],
             "remove_reasons": {},
@@ -184,6 +186,66 @@ class ProfilePlan:
 
     def error(self, msg: str) -> None:
         self.errors.append(msg)
+
+    def _validate_mixed_generations(self) -> None:
+        """Valida metadata de generación y cierre lógico del catálogo mixto."""
+        contract = self.catalog_data.get("recipeV4Contract") or {}
+        counts = {"1": 0, "2": 0, "3": 0, "4": 0}
+        v4_packages: list[str] = []
+        apt_to_attr: dict[str, str] = {}
+        for attr, pkg in sorted(self.packages.items()):
+            if not isinstance(pkg, dict):
+                self.error(f"catalog.json entrada inválida: {attr}")
+                continue
+            apt = str(pkg.get("aptName", "") or "")
+            if apt:
+                if apt in apt_to_attr:
+                    self.error(f"catalog.json aptName duplicado: {apt}")
+                apt_to_attr[apt] = attr
+            rv = pkg.get("recipeVersion", 1)
+            if type(rv) is not int or rv not in (1, 2, 3, 4):
+                self.error(
+                    f"catalog.json recipeVersion no soportado en {attr}: {rv!r}")
+                continue
+            counts[str(rv)] += 1
+            if rv == 4:
+                v4_packages.append(attr)
+                for key in ("toolchainId", "toolchainDigest"):
+                    if not isinstance(pkg.get(key), str) or not pkg[key]:
+                        self.error(
+                            f"paquete Recipe v4 {attr} sin {key} obligatorio")
+                if contract:
+                    if pkg.get("toolchainId") != contract.get("toolchainId") \
+                            or pkg.get("toolchainDigest") \
+                            != contract.get("toolchainDigest"):
+                        self.error(
+                            f"toolchain de {attr} no coincide con "
+                            "recipeV4Contract del catálogo")
+            else:
+                for key in ("toolchainId", "toolchainDigest"):
+                    if key in pkg:
+                        self.error(
+                            f"paquete Recipe v{rv} {attr} declara {key} de v4")
+        for attr, pkg in sorted(self.packages.items()):
+            if not isinstance(pkg, dict):
+                continue
+            for dep in pkg.get("deps") or []:
+                dep = str(dep)
+                if dep == attr:
+                    continue
+                if dep not in self.packages:
+                    self.error(
+                        f"dependencia lógica {dep!r} de {attr} ausente del "
+                        "catálogo mixto")
+        self.generation_summary = {
+            "counts": counts,
+            "recipeV4Required": bool(v4_packages),
+            "toolchainId": contract.get("toolchainId", ""),
+            "toolchainDigest": contract.get("toolchainDigest", ""),
+            "catalogId": (self.catalog_data.get("provenance") or {}).get(
+                "catalogId", ""),
+            "v4Packages": len(v4_packages),
+        }
 
     def add_remove(self, name: str, reason: str) -> None:
         if name not in self.actions["remove_elements"]:
@@ -417,6 +479,14 @@ class ProfilePlan:
             "changed": changed and not self.errors,
             "system": self.system,
             "profile_manifest_sha256": sha256_file(str(self.manifest_path)),
+            "recipeGenerations": self.generation_summary["counts"],
+            "toolchain": {
+                "required": self.generation_summary["recipeV4Required"],
+                "recipeVersion": 4 if self.generation_summary["recipeV4Required"] else 1,
+                "toolchainId": self.generation_summary["toolchainId"],
+                "toolchainDigest": self.generation_summary["toolchainDigest"],
+            },
+            "catalogId": self.generation_summary["catalogId"],
             "actions": self.actions,
             "expected": self.expected,
             "counts": self.counts,
@@ -492,6 +562,24 @@ class ProfilePlan:
             die("manifest.json resultante no es v3")
         elements = data["elements"]
         errors: list[str] = []
+        # El catálogo activo no puede haber cambiado de generación entre el
+        # plan y la verificación (evita aplicar un plan v1/v4 sobre otro
+        # catálogo firmado).
+        self._validate_mixed_generations()
+        errors.extend(self.errors)
+        plan = getattr(self, "plan_doc", None) or {}
+        if plan:
+            if plan.get("recipeGenerations") \
+                    and plan["recipeGenerations"] \
+                    != self.generation_summary["counts"]:
+                errors.append("recipeGenerations del plan no coincide con el catálogo")
+            if plan.get("toolchain", {}).get("toolchainDigest") \
+                    and plan["toolchain"]["toolchainDigest"] \
+                    != self.generation_summary["toolchainDigest"]:
+                errors.append("toolchainDigest del plan no coincide con el catálogo")
+            if plan.get("catalogId") \
+                    and plan["catalogId"] != self.generation_summary["catalogId"]:
+                errors.append("catalogId del plan no coincide con el catálogo")
 
         def active_paths(el: dict) -> list[str]:
             return [p for p in (el.get("storePaths") or []) if isinstance(p, str)]
@@ -647,6 +735,7 @@ def main(argv: list[str] | None = None) -> int:
                                    args.system)
             helper.actions = plan["actions"]
             helper.expected = plan["expected"]
+            helper.plan_doc = plan
             result = helper.verify()
             if not result["ok"]:
                 for err in result["errors"]:

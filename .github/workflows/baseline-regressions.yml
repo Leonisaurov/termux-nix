@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       nix_build_run_id:
-        description: 'Run ID de build.yml con los .deb reconstruidos de Nix 2.36.0 (revisión 5)'
+        description: 'Run ID de build.yml con los .deb reconstruidos de Nix 2.36.0 (revisión 6)'
         required: false
         default: ''
   push:
@@ -280,7 +280,7 @@ jobs:
             --deb "$deb" \
             --out-tar "$RUNNER_TEMP/nix-payload-x86_64.tar.gz" \
             --json-out "$RUNNER_TEMP/nix-payload-x86_64.json" \
-            --expected-marker 'termux-nix-build m13 revision 5 patch0008-lock-fd'
+            --expected-marker 'termux-nix-build m13 revision 6 patch0008-native-lock-recovery'
 
       - name: Provision rootfs, prepared termux-nix env and fixed tools
         run: |
@@ -511,7 +511,7 @@ jobs:
             --deb "$deb" \
             --out-tar "$RUNNER_TEMP/nix-payload-aarch64.tar.gz" \
             --json-out "$RUNNER_TEMP/nix-payload-aarch64.json" \
-            --expected-marker 'termux-nix-build m13 revision 5 patch0008-lock-fd'
+            --expected-marker 'termux-nix-build m13 revision 6 patch0008-native-lock-recovery'
 
       - name: Prepare aarch64 termux-nix rootfs
         run: |

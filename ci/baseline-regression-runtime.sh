@@ -95,7 +95,7 @@ alt="$HOME/rv4-alt-profile"
 native="$HOME/rv4-native-profile"
 conc="$HOME/rv4-conc-profile"
 
-# Instalar el Nix reconstruido de la rama (revisión 5, parche 0008 corregido)
+# Instalar el Nix reconstruido de la rama (revisión 6, parche 0008 con recuperación nativa y orden de liberación)
 # antes de cualquier prueba; nunca el binario antiguo del bootstrap público.
 if [ -f "$HOME/install-test-nix.sh" ] && [ -f "$HOME/rv4-nix-payload.tar.gz" ]; then
     if timeout -k 10 300 bash "$HOME/install-test-nix.sh" \
@@ -121,7 +121,7 @@ rebuilt_bin=$(readlink -f "$PREFIX/bin/nix" 2>/dev/null || true)
 rebuilt_root=${rebuilt_bin%/bin/nix}
 rebuilt_marker=$(cat "$rebuilt_root/share/nix/termux-build-marker.txt" 2>/dev/null || true)
 if [ -n "$rebuilt_bin" ] && [ -x "$rebuilt_bin" ] \
-        && [ "$rebuilt_marker" = "termux-nix-build m13 revision 5 patch0008-lock-fd" ] \
+        && [ "$rebuilt_marker" = "termux-nix-build m13 revision 6 patch0008-native-lock-recovery" ] \
         && grep -aq 'TERMUX_NIX_PROFILE_LOCKED_FD' "$rebuilt_bin" \
         && grep -aq 'TERMUX_NIX_BOOTSTRAP_LOCKED_FD' "$rebuilt_bin" \
         && [ "$(readlink -f "$PROFILE/bin/nix" 2>/dev/null || true)" = "$rebuilt_bin" ]; then
@@ -131,6 +131,63 @@ else
     bad "nix_rebuilt_binary_identity (bin=$rebuilt_bin marker=$rebuilt_marker)"
     record nix_rebuilt_binary_identity 1 "bin=$rebuilt_bin marker=$rebuilt_marker"
 fi
+
+# ---------------------------------------------------------------------------
+# 0. Recuperación segura DIRECTA de default.lock contaminado (PID legacy) con
+#    `nix profile add/remove/rollback` a secas: sin `pkg` y sin limpieza
+#    manual del lock. El nativo debe mantener flock exclusivo e identidad
+#    pathname/inodo antes de truncar.
+# ---------------------------------------------------------------------------
+printf '12345\n' > "$profile_lock"
+install_fixed_tools
+run_cmd native_default_contaminated_add_direct 900 \
+    nix profile add --profile "$PROFILE" termux#hello
+if timeout 60 nix profile list --profile "$PROFILE" --json \
+        2>/dev/null | grep -q -- '-hello-'; then
+    ok "native_default_contaminated_add_direct_visible"
+    record native_default_contaminated_add_visible_ok 0 "hello en default"
+else
+    bad "native_default_contaminated_add_direct_visible"
+    record native_default_contaminated_add_visible_ok 1 "hello ausente"
+fi
+check_lock_empty lock_empty_after_native_direct_add "$profile_lock"
+check_fail_zero native_default_contaminated_add_recovered \
+    "$LOGS/native_default_contaminated_add_direct.log" \
+    'truncating non-empty lock file'
+
+printf '23456\n' > "$profile_lock"
+install_fixed_tools
+run_cmd native_default_contaminated_remove_direct 900 \
+    nix profile remove --profile "$PROFILE" hello
+if ! timeout 60 nix profile list --profile "$PROFILE" --json \
+        2>/dev/null | grep -q -- '-hello-'; then
+    ok "native_default_contaminated_remove_direct_absent"
+    record native_default_contaminated_remove_ok 0 "hello ausente"
+else
+    bad "native_default_contaminated_remove_direct_absent"
+    record native_default_contaminated_remove_ok 1 "hello presente"
+fi
+check_lock_empty lock_empty_after_native_direct_remove "$profile_lock"
+check_fail_zero native_default_contaminated_remove_recovered \
+    "$LOGS/native_default_contaminated_remove_direct.log" \
+    'truncating non-empty lock file'
+
+printf '34567\n' > "$profile_lock"
+install_fixed_tools
+run_cmd native_default_contaminated_rollback_direct 900 \
+    nix profile rollback --profile "$PROFILE"
+if timeout 60 nix profile list --profile "$PROFILE" --json \
+        2>/dev/null | grep -q -- '-hello-'; then
+    ok "native_default_contaminated_rollback_direct_restored"
+    record native_default_contaminated_rollback_ok 0 "hello restaurado"
+else
+    bad "native_default_contaminated_rollback_direct_restored"
+    record native_default_contaminated_rollback_ok 1 "hello ausente"
+fi
+check_lock_empty lock_empty_after_native_direct_rollback "$profile_lock"
+check_fail_zero native_default_contaminated_rollback_recovered \
+    "$LOGS/native_default_contaminated_rollback_direct.log" \
+    'truncating non-empty lock file'
 
 # ---------------------------------------------------------------------------
 # 1. Lock contaminado con PID: pkg debe truncarlo con flock y Nix nativo
@@ -169,6 +226,135 @@ run_cmd native_remove 300 nix profile remove --profile "$alt" "$hello_out"
 run_cmd native_rollback 300 nix profile rollback --profile "$alt"
 check_lock_empty alt_lock_after_native_ops "$alt.lock"
 
+# Un lock ACTIVO (flock exclusivo retenido por otro proceso) nunca se trunca
+# ni se desenlaza: la vía nativa espera, conserva el contenido del titular y
+# solo lo recupera/elimina cuando el titular libera.
+active_profile="$HOME/rv4-native-active-lock-profile"
+rm -f "$active_profile" "$active_profile.lock" "$active_profile"-*-link
+active_ready=$HOME/rv4-active-lock.ready
+active_release=$HOME/rv4-active-lock.release
+rm -f "$active_ready" "$active_release"
+( exec 6>>"$active_profile.lock"; flock 6
+  printf '424242\n' >&6; : > "$active_ready"
+  while [ ! -f "$active_release" ]; do sleep 0.1 6>&-; done ) &
+active_holder=$!
+for _i in $(seq 1 100); do [ -f "$active_ready" ] && break; sleep 0.1; done
+active_rcfile=$HOME/rv4-active-lock.rc
+rm -f "$active_rcfile"
+install_fixed_tools
+( timeout -k 10 300 nix profile add --profile "$active_profile" \
+    termux#hello > "$LOGS/native_waits_for_active_lock.log" 2>&1
+  echo $? > "$active_rcfile" ) &
+active_nixpid=$!
+sleep 2
+active_content=$(cat "$active_profile.lock" 2>/dev/null || true)
+active_alive=0
+kill -0 "$active_nixpid" 2>/dev/null && active_alive=1
+: > "$active_release"
+wait "$active_holder" 2>/dev/null || true
+wait "$active_nixpid" 2>/dev/null || true
+active_rc=$(cat "$active_rcfile" 2>/dev/null || echo 99)
+if [ "$active_content" = "424242" ] && [ "$active_alive" = 1 ] \
+        && [ "$active_rc" = 0 ] \
+        && timeout 60 nix profile list --profile "$active_profile" --json \
+            2>/dev/null | grep -q -- '-hello-'; then
+    ok "native_does_not_truncate_active_lock"
+    record native_does_not_truncate_active_lock 0 \
+        "content_preserved=1 blocked=1 rc=0"
+else
+    bad "native_does_not_truncate_active_lock (content=$active_content alive=$active_alive rc=$active_rc)"
+    record native_does_not_truncate_active_lock 1 \
+        "content=$active_content alive=$active_alive rc=$active_rc"
+fi
+check_lock_empty native_active_lock_release_clean "$active_profile.lock"
+
+# ---------------------------------------------------------------------------
+# 2b. Contención entre perfiles alternativos, operación nativa y una
+#     transacción bootstrap competidora (EXT_LOCK). Al liberar la transacción,
+#     cada operación nativa debe completar y el EXT_LOCK solo quedar libre
+#     cuando los locks de perfil ya se han limpiado.
+# ---------------------------------------------------------------------------
+alt_c1="$HOME/rv4-contention-profile-1"
+alt_c2="$HOME/rv4-contention-profile-2"
+rm -f "$alt_c1" "$alt_c1.lock" "$alt_c1"-*-link \
+      "$alt_c2" "$alt_c2.lock" "$alt_c2"-*-link
+c_ext_ready=$HOME/rv4-contention-ext.ready
+c_ext_release=$HOME/rv4-contention-ext.release
+rm -f "$c_ext_ready" "$c_ext_release"
+mkdir -p "$(dirname "$EXT_LOCK")"
+( exec 6>>"$EXT_LOCK"; flock 6; : > "$c_ext_ready"
+  while [ ! -f "$c_ext_release" ]; do sleep 0.1 6>&-; done ) &
+c_ext_holder=$!
+for _i in $(seq 1 100); do [ -f "$c_ext_ready" ] && break; sleep 0.1; done
+c1_rcfile=$HOME/rv4-contention-1.rc
+c2_rcfile=$HOME/rv4-contention-2.rc
+rm -f "$c1_rcfile" "$c2_rcfile"
+install_fixed_tools
+( timeout -k 10 300 nix profile add --profile "$alt_c1" termux#hello \
+    > "$LOGS/native_contention_alt1.log" 2>&1; echo $? > "$c1_rcfile" ) &
+c1_pid=$!
+( timeout -k 10 300 nix profile add --profile "$alt_c2" termux#bzip2 \
+    > "$LOGS/native_contention_alt2.log" 2>&1; echo $? > "$c2_rcfile" ) &
+c2_pid=$!
+sleep 3
+c1_alive=0; c2_alive=0
+kill -0 "$c1_pid" 2>/dev/null && c1_alive=1
+kill -0 "$c2_pid" 2>/dev/null && c2_alive=1
+c1_prof_held=0; c2_prof_held=0
+flock -n "$alt_c1.lock" -c true 2>/dev/null || c1_prof_held=1
+flock -n "$alt_c2.lock" -c true 2>/dev/null || c2_prof_held=1
+: > "$c_ext_release"
+wait "$c_ext_holder" 2>/dev/null || true
+wait "$c1_pid" "$c2_pid" 2>/dev/null || true
+c1_rc=$(cat "$c1_rcfile" 2>/dev/null || echo 99)
+c2_rc=$(cat "$c2_rcfile" 2>/dev/null || echo 99)
+if [ "$c1_alive" = 1 ] && [ "$c2_alive" = 1 ] \
+        && [ "$c1_prof_held" = 0 ] && [ "$c2_prof_held" = 0 ] \
+        && [ "$c1_rc" = 0 ] && [ "$c2_rc" = 0 ] \
+        && timeout 60 nix profile list --profile "$alt_c1" --json \
+            2>/dev/null | grep -q -- '-hello-' \
+        && timeout 60 nix profile list --profile "$alt_c2" --json \
+            2>/dev/null | grep -q -- '-bzip2-'; then
+    ok "native_contention_alternate_profiles_and_bootstrap"
+    record native_contention_alternate_profiles_and_bootstrap 0 \
+        "blocked=1 no_profile_lock_before_ext=1 rc1=$c1_rc rc2=$c2_rc"
+else
+    bad "native_contention_alternate_profiles_and_bootstrap (alive=$c1_alive/$c2_alive prof_held=$c1_prof_held/$c2_prof_held rc=$c1_rc/$c2_rc)"
+    record native_contention_alternate_profiles_and_bootstrap 1 \
+        "alive=$c1_alive/$c2_alive prof_held=$c1_prof_held/$c2_prof_held rc=$c1_rc/$c2_rc"
+fi
+check_lock_empty native_contention_alt1_lock "$alt_c1.lock"
+check_lock_empty native_contention_alt2_lock "$alt_c2.lock"
+
+# Competidor que adquiere EXT_LOCK en cuanto la operación nativa lo libera:
+# en ese instante el lock de perfil debe estar ya liberado y limpio.
+order_profile="$HOME/rv4-release-order-profile"
+rm -f "$order_profile" "$order_profile.lock" "$order_profile"-*-link
+install_fixed_tools
+order_comp_acquired=$HOME/rv4-order-comp.ready
+rm -f "$order_comp_acquired"
+( nix profile add --profile "$order_profile" termux#hello \
+    > "$LOGS/native_release_order.log" 2>&1 ) &
+order_nixpid=$!
+( while ! flock -w 0.2 "$EXT_LOCK" -c "echo acquired > '$order_comp_acquired'"; do
+    kill -0 "$order_nixpid" 2>/dev/null || break
+  done ) &
+order_comppid=$!
+wait "$order_nixpid" 2>/dev/null
+order_nix_rc=$?
+wait "$order_comppid" 2>/dev/null || true
+if [ "$order_nix_rc" = 0 ] && [ -f "$order_comp_acquired" ] \
+        && ( flock -n "$order_profile.lock" -c true 2>/dev/null ); then
+    ok "native_releases_profile_lock_before_ext_lock"
+    record native_releases_profile_lock_before_ext_lock 0 \
+        "competitor_acquired_ext=1 profile_lock_free_at_ext_release=1"
+else
+    bad "native_releases_profile_lock_before_ext_lock (rc=$order_nix_rc acquired=$( [ -f "$order_comp_acquired" ] && echo 1 || echo 0 ))"
+    record native_releases_profile_lock_before_ext_lock 1 \
+        "rc=$order_nix_rc acquired=$( [ -f "$order_comp_acquired" ] && echo 1 || echo 0 )"
+fi
+check_lock_empty native_release_order_profile_lock "$order_profile.lock"
+
 # Concurrencia de dos `nix profile add` sobre el mismo perfil: deben
 # serializarse con PathLocks y dejar ambos paquetes.
 install_fixed_tools
@@ -198,7 +384,7 @@ check_lock_empty conc_lock_after_concurrent "$conc.lock"
 # 2b. Interop sobre el MISMO perfil default activado:
 #     pkg -> nix profile (remove) -> pkg -> nix profile rollback -> pkg.
 #     Verifica desactivación/activación real del hook y que el binario
-#     reconstruido (revisión 5) siga siendo el usado en cada mutación.
+#     reconstruido (revisión 6) siga siendo el usado en cada mutación.
 # ---------------------------------------------------------------------------
 profile_target() { readlink -f "$PROFILE" 2>/dev/null || true; }
 profile_gens() { ls "$PROFILE"-*-link 2>/dev/null | sort | tr '\n' ' '; }
@@ -213,7 +399,7 @@ run_cmd native_default_remove_hello 900 \
 if [ ! -e "$PREFIX/bin/hello" ] && [ ! -L "$PREFIX/bin/hello" ] \
         && profile_nix_is_rebuilt; then
     ok "native_default_remove_deactivated"
-    record native_default_remove_deactivated 0 "hello ausente; nix revisión 5"
+    record native_default_remove_deactivated 0 "hello ausente; nix revisión 6"
 else
     bad "native_default_remove_deactivated"
     record native_default_remove_deactivated 1 "hello o nix inesperado"
@@ -234,7 +420,7 @@ run_cmd native_default_rollback 900 \
 if [ ! -e "$PREFIX/bin/hello" ] && [ ! -L "$PREFIX/bin/hello" ] \
         && profile_nix_is_rebuilt; then
     ok "native_default_rollback_deactivated"
-    record native_default_rollback_deactivated 0 "hello ausente; nix revisión 5"
+    record native_default_rollback_deactivated 0 "hello ausente; nix revisión 6"
 else
     bad "native_default_rollback_deactivated"
     record native_default_rollback_deactivated 1 "hello o nix inesperado"

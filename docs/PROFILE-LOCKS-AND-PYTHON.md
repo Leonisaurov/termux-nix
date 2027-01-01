@@ -61,6 +61,19 @@ saltaba la adquisición real del lock.
 - Orden de adquisición consistente en los cuatro helpers, Nix nativo y la
   activación: `EXT_LOCK` -> `<profile>.lock` -> `lock.flock` ->
   `activate.lock`.
+- **Revisión 6 (RV4-2)**: `lockProfile()` nativo usa
+  `PathLocks::lockPathsRecoveringStaleContent()` para recuperar
+  `<profile>.lock` contaminado solo tras obtener el `flock` exclusivo y
+  verificar `dev+ino` del pathname vigente (truncado por descriptor con
+  `ftruncate`; nunca toca el lock activo de otro proceso). Los retornos de
+  `lockFile()` se reintentan hasta obtener el lock real. `TermuxProfileLocks`
+  declara `extLock` antes que `profileLock` y su destructor resetea
+  `profileLock` primero, de modo que `<profile>.lock` se libera y borra antes
+  de soltar `EXT_LOCK` tanto en salida normal como por excepción. La
+  verificación runtime incluye `native_default_contaminated_lock_{add,remove,rollback}_direct`
+  sin `pkg`, `native_does_not_truncate_active_lock`,
+  `native_contention_alternate_profiles_and_bootstrap` y
+  `native_releases_profile_lock_before_ext_lock`.
 - Tests corregidos: `tests/test_m13_profile.py` ya no espera un PID dentro de
   `default.lock`; se añaden `tests/test_profile_lock_contract.py` (incluida la
   herencia verificada y el rechazo de flags sin fd) y casos en
@@ -135,6 +148,18 @@ intercepta los intérpretes Python del perfil (`bin/python`, `bin/python3`,
   directa (o `nix run`/`nix shell`) no obtiene la fusión del perfil; el
   wrapper solo actúa al invocar los enlaces públicos `$PREFIX/bin/python*`
   (y no puede aislar a un subproceso que ejecute el store path directo).
+
+### Migración de perfiles mixtos v1/v2/v3/v4 y rollback (RV4-2)
+
+`scripts/termux-nix-migrate-profile.py` valida `recipeVersion`,
+`toolchainId`/`toolchainDigest` y el cierre lógico del catálogo mixto, y
+registra `recipeGenerations`, `toolchain` y `catalogId` en el plan y en la
+verificación. `termux-nix migrate-profile` respalda antes de mutar el perfil,
+`activation.current`, `catalog.tsv(.sig)`, `snapshot.json(.sig)`, el flake
+firmado y `nix.conf`; cuando el Nix soporta `--remove-element` retira y añade en
+una única generación nativa, y `termux-nix migrate-profile --rollback DIR`
+restaura perfil, estado de activación, catálogo, metadatos firmados y caché
+(cobertura en `tests/test_profile_migration.py`).
 
 ### Evidencia CI (Termux Runtime Fast/PRoot/SELinux simulado + MicroVM enforcing)
 

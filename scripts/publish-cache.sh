@@ -947,6 +947,13 @@ if [ "$all_processed" -eq 1 ] && [ -n "${PACKAGES_JSON:-}" ] \
   recipe_version=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("recipe_version",""))' "$state_json" 2>/dev/null || true)
   [ -n "$converter_rev" ] || die "estado del catálogo sin converter_rev: $state_json"
   [ -n "$recipe_version" ] || die "estado del catálogo sin recipe_version: $state_json"
+  recipe_v4_args=()
+  if [ "$recipe_version" = 4 ]; then
+    tc_manifest=${RECIPE_V4_TOOLCHAIN_MANIFEST:-$SCRIPT_DIR/../toolchains/recipe-v4/$ARCH.json}
+    [ -f "$tc_manifest" ] \
+      || die "recipe v4 requiere RECIPE_V4_TOOLCHAIN_MANIFEST o $tc_manifest"
+    recipe_v4_args=(--recipe-v4-toolchain "$tc_manifest")
+  fi
   python3 "$SCRIPT_DIR/gen-flake.py" \
     --packages-json "$PACKAGES_JSON" \
     --catalog-tsv "$INDEX/catalog.tsv" \
@@ -956,6 +963,7 @@ if [ "$all_processed" -eq 1 ] && [ -n "${PACKAGES_JSON:-}" ] \
     --report "$WORK/flake-report-$ARCH.json" \
     --converter-rev "$converter_rev" \
     --recipe-version "$recipe_version" \
+    "${recipe_v4_args[@]}" \
     "${s2_args[@]}" "${reuse_args[@]}"
   if [ -z "${REUSE_FLAKE_TAR:-}" ]; then
     # Fail-closed: nunca sustituir un flake completo por uno parcial porque

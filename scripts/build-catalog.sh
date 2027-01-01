@@ -539,6 +539,10 @@ if [ -n "$manifest_dir" ]; then
   mkdir -p "$catalog_dir"
   cp -f "$manifest_dir/packages.json" "$catalog_dir/packages.json"
   cp -f "$manifest_dir/default.nix" "$catalog_dir/default.nix"
+  if [ -f "$manifest_dir/recipe-v4-toolchain.json" ]; then
+    cp -f "$manifest_dir/recipe-v4-toolchain.json" \
+      "$catalog_dir/recipe-v4-toolchain.json"
+  fi
   if [ -z "$abi" ]; then
     abi=$(python3 - "$catalog_dir/packages.json" <<'PY'
 import json, sys
@@ -569,21 +573,24 @@ else
 fi
 python3 - "$state_file" "$arch" "$prefix/nix/store" "$converter_rev" \
     "$index_sha256" "$recipe_version" "$abi" "$manifest_dir" \
-    "$catalog_dir/packages.json" "$repo_root/scripts/catalog-checkpoint.py" <<'PY'
+    "$catalog_dir/packages.json" "$repo_root/scripts/catalog-checkpoint.py" \
+    "$toolchain_manifest" <<'PY'
 import importlib.util
 import json
 import sys
 
 (path, arch, store_dir, conv, index_sha, recipe_version, abi, manifest_dir,
- packages_json_path, checkpoint_script) = sys.argv[1:11]
+ packages_json_path, checkpoint_script, toolchain_manifest) = sys.argv[1:12]
 try:
     spec = importlib.util.spec_from_file_location(
         "catalog_checkpoint", checkpoint_script)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     metadata_rev = mod.catalog_metadata_rev(json.load(open(packages_json_path)))
+    toolchain_digest = mod.load_toolchain_digest(toolchain_manifest or None)
 except Exception:
     metadata_rev = ""
+    toolchain_digest = ""
 try:
     state = json.load(open(path))
     if not isinstance(state, dict):
@@ -594,6 +601,10 @@ state["arch"] = arch
 state["store_dir"] = store_dir
 state["converter_rev"] = conv
 state["recipe_version"] = recipe_version
+if toolchain_digest:
+    state["toolchain_digest"] = toolchain_digest
+else:
+    state.pop("toolchain_digest", None)
 if metadata_rev:
     state["metadata_rev"] = metadata_rev
 else:
@@ -842,6 +853,7 @@ if [ ${#inventory_files[@]} -gt 0 ]; then
   done
   python3 "$repo_root/scripts/gen-batch-nix.py" \
     --packages-json "$catalog_dir/packages.json" --arch "$arch" \
+    "${toolchain_args[@]}" \
     "${inventory_args[@]}" --batch-file "$work_dir/batch-names.txt" \
     --out-dir "$work_dir/batch-nix" \
     > "$work_dir/batch-nix-summary.json" \

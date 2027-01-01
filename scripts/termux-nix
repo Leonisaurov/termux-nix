@@ -5271,14 +5271,67 @@ cmd_reconcile() {
         python3 "$script" "${pass[@]}"
 }
 
+migrate_backup_state() { # backup_dir
+    local bak=$1 p i=0
+    local -a paths=(
+        "$CONF_DIR/catalog.tsv"
+        "$CONF_DIR/catalog.tsv.sig"
+        "$CONF_DIR/nix.conf"
+        "$PREFIX/etc/nix/nix.conf"
+        "$STATE_DIR/activation.current"
+        "$CONF_DIR/current/snapshot.json"
+        "$CONF_DIR/current/snapshot.json.sig"
+        "$CONF_DIR/current/termux-flake.tar.gz"
+        "$CONF_DIR/current/termux-flake.tar.gz.sig"
+    )
+    : > "$bak/state.tsv"
+    for p in "${paths[@]}"; do
+        i=$((i + 1))
+        if [ -L "$p" ]; then
+            printf '%s\tlink\t%s\n' "$p" "$(readlink "$p")" >> "$bak/state.tsv"
+        elif [ -f "$p" ]; then
+            cp -p "$p" "$bak/state-$i" || return 1
+            printf '%s\tfile\tstate-%s\n' "$p" "$i" >> "$bak/state.tsv"
+        else
+            printf '%s\tabsent\t\n' "$p" >> "$bak/state.tsv"
+        fi
+    done
+    return 0
+}
+
+migrate_restore_state() { # backup_dir [skip_path]
+    local bak=$1 skip=${2:-} p kind src tmp
+    [ -f "$bak/state.tsv" ] || return 0
+    while IFS=$'\t' read -r p kind src; do
+        [ -n "$p" ] || continue
+        if [ -n "$skip" ] && [ "$p" = "$skip" ]; then
+            continue
+        fi
+        mkdir -p "$(dirname "$p")" 2>/dev/null || true
+        tmp="$p.migrate.$$"
+        case "$kind" in
+            link)
+                ln -sfn "$src" "$tmp" && mv -Tf "$tmp" "$p" || return 1 ;;
+            file)
+                cp -p "$bak/$src" "$tmp" && mv -Tf "$tmp" "$p" || return 1 ;;
+            absent)
+                rm -f "$p" || return 1 ;;
+        esac
+    done < "$bak/state.tsv"
+    return 0
+}
+
 cmd_migrate_profile() {
-    local dry_run=0 json_out=0
+    local dry_run=0 json_out=0 rollback_dir=''
     while [ $# -gt 0 ]; do
         case "$1" in
             --dry-run) dry_run=1; shift ;;
             --json) json_out=1; shift ;;
+            --rollback)
+                [ $# -ge 2 ] || die "falta directorio para --rollback"
+                rollback_dir=$2; shift 2 ;;
             -h|--help)
-                printf 'uso: termux-nix migrate-profile [--dry-run] [--json]\n'
+                printf 'uso: termux-nix migrate-profile [--dry-run] [--json] [--rollback DIR]\n'
                 return 0 ;;
             *) die "opción desconocida de migrate-profile: $1" ;;
         esac
@@ -5297,6 +5350,43 @@ cmd_migrate_profile() {
     fi
     [ -f "$helper" ] || die "falta termux-nix-migrate-profile.py (reinstala el payload)"
     lock_acquire
+    if [ -n "$rollback_dir" ]; then
+        [ -d "$rollback_dir" ] || die "no existe el respaldo: $rollback_dir"
+        local current_new target_before
+        current_new=$(profile_current_path) || die "no hay generación activa en $PROFILE"
+        target_before=$(cat "$rollback_dir/profile.target.before" 2>/dev/null || true)
+        [ -n "$target_before" ] \
+            || die "respaldo sin profile.target.before: $rollback_dir"
+        # activation.current se restaura DESPUÉS de reactivar: si se restaurara
+        # antes, activate_generation lo vería incoherente con el perfil vivo.
+        migrate_restore_state "$rollback_dir" "$STATE_DIR/activation.current" \
+            || die "no se pudieron restaurar catálogo/metadatos/caché"
+        profile_restore_target "$target_before" \
+            || die "no se pudo restaurar el enlace del perfil a $target_before"
+        profile_paths_invalidate
+        local restored
+        restored=$(profile_current_path) || die "no hay generación tras rollback"
+        if [ "$restored" != "$current_new" ]; then
+            # El estado de activación actual debe corresponder al perfil nuevo
+            # antes de reactivar el restaurado (contract de activate_generation).
+            write_activation_current "$current_new" 2>/dev/null || true
+            after_profile_change "$current_new" 1 \
+                || die "no se pudo reactivar la generación restaurada"
+        fi
+        # Restaura el estado exacto de activación respaldado (activation.current,
+        # catálogo firmado y configuración de caché).
+        migrate_restore_state "$rollback_dir" \
+            || die "no se pudo dejar el estado de activación del respaldo"
+        catalog_invalidate
+        profile_paths_invalidate
+        note "migración revertida al perfil y metadatos del respaldo: $rollback_dir"
+        if [ "$json_out" -eq 1 ]; then
+            printf '{"ok":true,"rollback":true,"backup":"%s","generation":"%s"}\n' \
+                "$rollback_dir" "$restored"
+        fi
+        lock_release
+        return 0
+    fi
     tmp="$STATE_DIR/.migrate.$$"
     rm -rf "$tmp"
     mkdir -p "$tmp/actions"
@@ -5340,28 +5430,57 @@ PY
     bak="$STATE_DIR/profile-migrations/$(date -u +%Y%m%dT%H%M%SZ)-$$"
     mkdir -p "$bak"
     cp "$prev/manifest.json" "$bak/manifest.before.json"
+    printf '%s\n' "$prev" > "$bak/profile.target.before"
+    migrate_backup_state "$bak" \
+        || die "no se pudo respaldar catálogo/metadatos/caché antes de migrar"
     profile_generation_links > "$bak/links.before" 2>/dev/null || true
     local links_before=$tmp/links.before links_snap=$tmp/links.snap
     profile_generation_links > "$links_before"
     profile_links_snapshot "$links_snap"
     TX_OLD_TARGET=$prev
-    if [ ${#remove_elems[@]} -gt 0 ]; then
-        if ! nix_tool_diag "nix profile remove (migración)" \
-                nix profile remove --profile "$PROFILE" "${remove_elems[@]}"; then
-            tx_revert_failed "$prev" "$links_before" "falló retirar elementos legacy"
-            profile_links_restore "$links_snap" || true
-            rm -rf "$tmp"; lock_release
-            die "falló retirar elementos legacy; el perfil no se modificó"
+    local atomic=0
+    if [ ${#remove_elems[@]} -gt 0 ] && [ ${#add_installables[@]} -gt 0 ]; then
+        if nix_tool nix profile add --help 2>&1 \
+                | grep -q -- '--remove-element'; then
+            atomic=1
         fi
     fi
-    if [ ${#add_installables[@]} -gt 0 ]; then
-        if ! nix_tool_diag "nix profile add (migración)" \
-                nix profile add --profile "$PROFILE" --option max-jobs 0 \
-                "${add_installables[@]}"; then
-            tx_revert_failed "$prev" "$links_before" "falló añadir elementos canónicos"
+    if [ "$atomic" -eq 1 ]; then
+        local -a remove_args=()
+        local _elem
+        for _elem in "${remove_elems[@]}"; do
+            remove_args+=(--remove-element "$_elem")
+        done
+        if ! nix_tool_diag "nix profile add --remove-element (migración)" \
+                nix profile add --profile "$PROFILE" "${remove_args[@]}" \
+                --option max-jobs 0 "${add_installables[@]}"; then
+            migrate_restore_state "$bak" || true
+            tx_revert_failed "$prev" "$links_before" "migración atómica"
             profile_links_restore "$links_snap" || true
             rm -rf "$tmp"; lock_release
-            die "falló añadir elementos canónicos; perfil revertido"
+            die "falló la migración atómica; perfil revertido"
+        fi
+    else
+        if [ ${#remove_elems[@]} -gt 0 ]; then
+            if ! nix_tool_diag "nix profile remove (migración)" \
+                    nix profile remove --profile "$PROFILE" "${remove_elems[@]}"; then
+                migrate_restore_state "$bak" || true
+                tx_revert_failed "$prev" "$links_before" "falló retirar elementos legacy"
+                profile_links_restore "$links_snap" || true
+                rm -rf "$tmp"; lock_release
+                die "falló retirar elementos legacy; el perfil no se modificó"
+            fi
+        fi
+        if [ ${#add_installables[@]} -gt 0 ]; then
+            if ! nix_tool_diag "nix profile add (migración)" \
+                    nix profile add --profile "$PROFILE" --option max-jobs 0 \
+                    "${add_installables[@]}"; then
+                migrate_restore_state "$bak" || true
+                tx_revert_failed "$prev" "$links_before" "falló añadir elementos canónicos"
+                profile_links_restore "$links_snap" || true
+                rm -rf "$tmp"; lock_release
+                die "falló añadir elementos canónicos; perfil revertido"
+            fi
         fi
     fi
     profile_paths_invalidate
@@ -5376,6 +5495,7 @@ PY
             --manifest "$new/manifest.json" --flake-dir "$fdir" \
             --catalog-tsv "$CATALOG" --store-dir "$NIX_ROOT/store" \
             --system "$system"; then
+        migrate_restore_state "$bak" || true
         tx_revert_failed "$prev" "$links_before" "migración"
         profile_links_restore "$links_snap" || true
         rm -rf "$tmp"; lock_release
