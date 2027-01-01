@@ -76,18 +76,18 @@ class FullParityTests(unittest.TestCase):
         self.eval_json = self.tmp / "eval.json"
         self.eval_json.write_text(json.dumps({
             "packages": {
-                "hello": {"drvPath": self.drv_hello,
-                           "outPath": self.out_hello},
-                "bash": {"drvPath": self.drv_bash,
-                          "outPath": self.out_bash},
-                "vim": {"drvPath": self.drv_vim_wrap,
-                         "outPath": self.out_vim_wrap},
-                "bashInteractive": {"drvPath": self.drv_bash,
-                                      "outPath": self.out_bash},
+                "hello": {"drv": self.drv_hello,
+                           "out": self.out_hello},
+                "bash": {"drv": self.drv_bash,
+                          "out": self.out_bash},
+                "vim": {"drv": self.drv_vim_wrap,
+                         "out": self.out_vim_wrap},
+                "bashInteractive": {"drv": self.drv_bash,
+                                      "out": self.out_bash},
             },
             "checks": {
-                "vim": {"drvPath": self.drv_vim_base,
-                         "outPath": self.out_vim_base},
+                "vim": {"drv": self.drv_vim_base,
+                         "out": self.out_vim_base},
             },
         }))
         self.drvs_json = self.tmp / "drvs.json"
@@ -173,7 +173,7 @@ class FullParityTests(unittest.TestCase):
 
     def test_detecta_outpath_o_drv_content_alterado(self):
         doc = json.loads(self.eval_json.read_text())
-        doc["packages"]["hello"]["outPath"] = self.out_hello + ".x"
+        doc["packages"]["hello"]["out"] = self.out_hello + ".x"
         self.eval_json.write_text(json.dumps(doc))
         proc, report = self.run_parity("parity-bad.json")
         self.assertNotEqual(proc.returncode, 0)
@@ -182,7 +182,7 @@ class FullParityTests(unittest.TestCase):
                             for m in report["mismatches"]))
         # Contenido del .drv materializado alterado.
         doc = json.loads(self.eval_json.read_text())
-        doc["packages"]["hello"]["outPath"] = self.out_hello
+        doc["packages"]["hello"]["out"] = self.out_hello
         self.eval_json.write_text(json.dumps(doc))
         drvs = json.loads(self.drvs_json.read_text())
         drvs[Path(self.drv_hello).name] = "Derive(alterado)"
@@ -194,7 +194,7 @@ class FullParityTests(unittest.TestCase):
 
     def test_detecta_base_de_repair_alterada(self):
         doc = json.loads(self.eval_json.read_text())
-        doc["checks"]["vim"]["outPath"] = self.out_vim_base + ".x"
+        doc["checks"]["vim"]["out"] = self.out_vim_base + ".x"
         self.eval_json.write_text(json.dumps(doc))
         proc, report = self.run_parity("parity-bad-repair.json")
         self.assertNotEqual(proc.returncode, 0)

@@ -142,9 +142,12 @@ def main(argv: list[str] | None = None) -> int:
         if nix_version.returncode != 0:
             raise ParityError(
                 f"no se pudo ejecutar {args.nix}: {nix_version.stderr.strip()}")
+        # Nix 2.36 "peels" attrsets con outPath/__toString al serializar JSON
+        # (printValueAsJSON -> peelToStringOutPath), así que se usan claves
+        # `drv`/`out` que no se convierten en cadena.
         apply_expr = (
             'ps: builtins.mapAttrs (n: p: { '
-            'drvPath = p.drvPath; outPath = p.outPath; '
+            'drv = p.drvPath; out = p.outPath; '
             '}) ps')
         def eval_attrs(selector: str) -> tuple[dict, list[str]]:
             cmd = [
@@ -197,17 +200,17 @@ def main(argv: list[str] | None = None) -> int:
                 if not isinstance(base, dict):
                     missing.append(f"{attr} (check base)")
                     continue
-                if base.get("drvPath") != expected_drv \
-                        or base.get("outPath") != expected_out:
+                if base.get("drv") != expected_drv \
+                        or base.get("out") != expected_out:
                     mismatches.append({
                         "attr": attr, "kind": "repair-base",
                         "expectedDrvPath": expected_drv,
-                        "actualDrvPath": base.get("drvPath"),
+                        "actualDrvPath": base.get("drv"),
                         "expectedOutPath": expected_out,
-                        "actualOutPath": base.get("outPath"),
+                        "actualOutPath": base.get("out"),
                     })
-                wrapper_drv = str(got.get("drvPath") or "")
-                wrapper_out = str(got.get("outPath") or "")
+                wrapper_drv = str(got.get("drv") or "")
+                wrapper_out = str(got.get("out") or "")
                 wrapper_ok = (
                     wrapper_drv != expected_drv
                     and wrapper_out != expected_out
@@ -248,14 +251,14 @@ def main(argv: list[str] | None = None) -> int:
                     else:
                         drv_content_checked += 1
                 continue
-            if got.get("drvPath") != expected_drv \
-                    or got.get("outPath") != expected_out:
+            if got.get("drv") != expected_drv \
+                    or got.get("out") != expected_out:
                 mismatches.append({
                     "attr": attr, "kind": "package",
                     "expectedDrvPath": expected_drv,
-                    "actualDrvPath": got.get("drvPath"),
+                    "actualDrvPath": got.get("drv"),
                     "expectedOutPath": expected_out,
-                    "actualOutPath": got.get("outPath"),
+                    "actualOutPath": got.get("out"),
                 })
                 continue
             drv_file = Path(args.store_dir) / Path(expected_drv).name
