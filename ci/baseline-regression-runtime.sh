@@ -336,22 +336,29 @@ rm -f "$order_comp_acquired"
 ( nix profile add --profile "$order_profile" termux#hello \
     > "$LOGS/native_release_order.log" 2>&1 ) &
 order_nixpid=$!
-( while ! flock -w 0.2 "$EXT_LOCK" -c "echo acquired > '$order_comp_acquired'"; do
+( while ! flock -w 0.2 "$EXT_LOCK" -c \
+    "if flock -n '$order_profile.lock' -c true 2>/dev/null; then
+       echo acquired_profile_free > '$order_comp_acquired'
+     else
+       echo acquired_profile_busy > '$order_comp_acquired'
+     fi"; do
     kill -0 "$order_nixpid" 2>/dev/null || break
   done ) &
 order_comppid=$!
 wait "$order_nixpid" 2>/dev/null
 order_nix_rc=$?
 wait "$order_comppid" 2>/dev/null || true
-if [ "$order_nix_rc" = 0 ] && [ -f "$order_comp_acquired" ] \
+order_comp_result=$(cat "$order_comp_acquired" 2>/dev/null || true)
+if [ "$order_nix_rc" = 0 ] \
+        && [ "$order_comp_result" = "acquired_profile_free" ] \
         && ( flock -n "$order_profile.lock" -c true 2>/dev/null ); then
     ok "native_releases_profile_lock_before_ext_lock"
     record native_releases_profile_lock_before_ext_lock 0 \
         "competitor_acquired_ext=1 profile_lock_free_at_ext_release=1"
 else
-    bad "native_releases_profile_lock_before_ext_lock (rc=$order_nix_rc acquired=$( [ -f "$order_comp_acquired" ] && echo 1 || echo 0 ))"
+    bad "native_releases_profile_lock_before_ext_lock (rc=$order_nix_rc comp=$order_comp_result)"
     record native_releases_profile_lock_before_ext_lock 1 \
-        "rc=$order_nix_rc acquired=$( [ -f "$order_comp_acquired" ] && echo 1 || echo 0 )"
+        "rc=$order_nix_rc comp=$order_comp_result"
 fi
 check_lock_empty native_release_order_profile_lock "$order_profile.lock"
 
