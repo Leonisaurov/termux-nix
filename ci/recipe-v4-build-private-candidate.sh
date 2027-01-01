@@ -29,7 +29,7 @@ runtime_backend=fast
 # aporta su .deb a la cache para construir su derivación v4 en runtime.
 _system_seeds=$(grep -vE '^[[:space:]]*(#|$)' "$repo_root/scripts/system-seeds.txt" | tr '\n' ' ')
 profile_seeds="${_system_seeds} python-pip python-yt-dlp python-ensurepip-wheels python-msgpack git ripgrep hello"
-cache_seeds="${profile_seeds} vim neovim sl"
+cache_seeds="${profile_seeds} vim neovim sl fortune"
 build_only_debs="figlet"
 source_commit=
 source_ref=
@@ -159,7 +159,7 @@ mkdir -p "$v1_out"
 echo "== [$arch] preparar fixture v1 pre-v4"
 python3 "$repo_root/scripts/termux-apt-to-nix.py" \
   --index "$index" \
-  --arch "$arch" --seed hello --seed bzip2 --seed readline \
+  --arch "$arch" --seed fortune \
   --recipe-version 1 --out-dir "$v1_out/convert" \
   > "$v1_out/convert.stdout"
 mapfile -t v1_attrs < <(python3 -c \

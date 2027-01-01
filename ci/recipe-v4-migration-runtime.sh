@@ -53,6 +53,7 @@ V1_EXPORT=${V1_EXPORT:-$HOME/rv4-v1-export.nar}
 V1_FLAKE_TAR=${V1_FLAKE_TAR:-$HOME/rv4-v1-flake.tar.gz}
 V1_FLAKE=${V1_FLAKE:-$HOME/rv4-v1-flake}
 CONF="$PREFIX/nix/etc"
+export NIX_CONF_DIR="$CONF"
 REGISTRY="$CONF/flake-registry.json"
 PROFILE="$PREFIX/nix/var/nix/profiles/default"
 export TERMUX_NIX_ARCH="${TERMUX_NIX_ARCH:-$(uname -m)}"
@@ -96,32 +97,56 @@ rm -f "$ALT_PROFILE" "$ALT_PROFILE"-*-link 2>/dev/null || true
 run_cmd create_prev4_canonical_profile 900 nix --extra-experimental-features \
   'nix-command flakes' profile add --profile "$ALT_PROFILE" \
   --option max-jobs 0 --option substituters '' \
-  termux#hello termux#bzip2 termux#readline
+  termux#fortune
 cp -p "$HOME/rv4-v4-registry.backup.json" "$REGISTRY"
 
-# Propios del bootstrap (nix/libblake3/termux-nix) y v4 python/sl en el perfil
-# alternativo: conservan el prefijo usable cuando migrate-profile active la
-# generación migrada y permiten un perfil mixto v1+v4 real.
+# Propios del bootstrap (nix/libblake3/termux-nix) y todas las semillas v4 del
+# perfil, más v4 sl: el perfil alternativo es un perfil real v4 con un elemento
+# canónico v1 (`fortune`), de modo que activarlo conserva el prefijo y la
+# migración selectiva reemplaza solo fortune mientras sl/python siguen v4.
 mapfile -t own_paths < <("$PREFIX/bin/python3" - "$PROFILE" <<'PY'
-import json, subprocess, sys
+import json, os, subprocess, sys
 proc = subprocess.run(["nix", "profile", "list", "--profile", sys.argv[1],
                         "--json"], capture_output=True, text=True)
 assert proc.returncode == 0, proc.stderr
+own = []
 for name, el in sorted(json.loads(proc.stdout)["elements"].items()):
-    if not el.get("attrPath"):
-        print(el["storePaths"][0])
+    if el.get("attrPath"):
+        continue
+    for path in el.get("storePaths") or []:
+        meta = os.path.join(path, "nix-support", "termux-meta")
+        pkg = ""
+        try:
+            for line in open(meta, encoding="utf-8", errors="replace"):
+                if line.startswith("pkg="):
+                    pkg = line.strip().split("=", 1)[1]
+                    break
+        except OSError:
+            pass
+        if pkg in ("nix", "libblake3", "termux-nix") and path not in own:
+            own.append(path)
+assert len(own) == 3, own
+for path in own:
+    print(path)
 PY
 )
-[ ${#own_paths[@]} -eq 3 ] || { bad "own_paths_before_migration"; exit 1; }
+[ ${#own_paths[@]} -eq 3 ] || { bad "own_paths_before_migration (${#own_paths[@]} encontrados)"; exit 1; }
 run_cmd add_own_paths_to_mixed_profile 600 nix --extra-experimental-features \
   'nix-command flakes' profile add --profile "$ALT_PROFILE" \
   --option max-jobs 0 --option substituters '' "${own_paths[@]}"
-run_cmd add_v4_python_to_mixed_profile 1200 nix --extra-experimental-features \
+mapfile -t profile_installables < <("$PREFIX/bin/python3" - "$EXPECTED" <<'PY'
+import json, sys
+exp = json.load(open(sys.argv[1], encoding="utf-8"))
+for attr in exp["profileSeeds"]:
+    print("termux#" + attr)
+PY
+)
+run_cmd add_v4_seeds_to_mixed_profile 1800 nix --extra-experimental-features \
   'nix-command flakes' profile add --profile "$ALT_PROFILE" \
   --option max-jobs 0 --option substituters "http://127.0.0.1:$CACHE_PORT" \
-  --option require-sigs true termux#python termux#sl
+  --option require-sigs true -- "${profile_installables[@]}" termux#sl
 
-# Comprobar perfil mixto inicial (v1 canónico + v4) y guardar su identidad.
+# Comprobar perfil mixto inicial (v1 canónico fortune + v4) y su identidad.
 run_cmd verify_mixed_profile_before_migration 120 "$PREFIX/bin/python3" - \
   "$ALT_PROFILE" "$EXPECTED" "$V1_FLAKE" <<'PY'
 import json, subprocess, sys
@@ -140,16 +165,18 @@ for name, el in elements.items():
         by_attr[ap.rsplit(".", 1)[-1]] = el
     else:
         own.append(name)
-for attr in ("hello", "bzip2", "readline"):
-    assert attr in by_attr, (attr, sorted(by_attr))
-    assert by_attr[attr].get("originalUrl") in ("flake:termux", "termux"), by_attr[attr]
-    got = by_attr[attr]["storePaths"][0]
-    assert got == v1["packages"][attr]["outPath"], (attr, got)
-    assert got != expected["packages"][attr]["outPath"], (attr, "no difiere de v4")
+fortune = by_attr.get("fortune")
+assert fortune is not None, sorted(by_attr)[:10]
+assert fortune.get("originalUrl") in ("flake:termux", "termux"), fortune
+assert fortune["storePaths"] == [v1["packages"]["fortune"]["outPath"]], fortune
+assert fortune["storePaths"] != [expected["packages"]["fortune"]["outPath"]], (
+    "fortune v1 no difiere de v4")
 for attr in ("sl", "python"):
     assert by_attr[attr]["storePaths"] == [expected["packages"][attr]["outPath"]], (attr, by_attr[attr])
+for attr in expected["profileSeeds"]:
+    assert attr in by_attr, f"falta semilla v4 {attr} en perfil mixto"
 assert len(own) == 3, own
-print("perfil mixto v1/v4 OK:", sorted(by_attr), "own=", sorted(own))
+print("perfil mixto v1/v4 OK:", len(by_attr), "attrs; own=", len(own))
 PY
 
 # Activar la generación pre-v4 del perfil alternativo para que el estado de
@@ -164,8 +191,8 @@ run_cmd activate_prev4_profile 900 env TERMUX_NIX_PROFILE="$ALT_PROFILE" \
 # Dry-run explícito: solo hello/bzip2/readline/sl. sl ya es v4 y se conserva.
 timeout -k 15 300 env TERMUX_NIX_PROFILE="$ALT_PROFILE" \
   "$PREFIX/bin/termux-nix" migrate-profile --dry-run --json \
-  --target-recipe-version 4 --package hello --package bzip2 \
-  --package readline --package sl \
+  --target-recipe-version 4 --package fortune --package python \
+  --package sl \
   > "$HOME/rv4-migration-plan.json" 2> "$LOGS/migrate_dry_run.log"
 dry_rc=$?
 if [ "$dry_rc" -eq 0 ]; then
@@ -185,34 +212,33 @@ assert plan["changed"] is True
 assert plan["target"]["policy"] == "explicit-packages", plan["target"]
 assert plan["target"]["effectiveRecipeVersion"] == 4, plan["target"]
 assert set(plan["target"]["selectedPackages"]) == {
-    "hello", "bzip2", "readline", "sl"}, plan["target"]
-assert plan["counts"]["canonical_migrated"] == 3, plan["counts"]
+    "fortune", "python", "sl"}, plan["target"]
+assert plan["counts"]["canonical_migrated"] == 1, plan["counts"]
 assert plan["counts"]["legacy_migrated"] == 0, plan["counts"]
-assert plan["actions"]["add_installables"] == sorted(
-    ["termux#hello", "termux#bzip2", "termux#readline"]), plan["actions"]
-assert sorted(plan["actions"]["remove_elements"]) == sorted(
-    ["hello", "bzip2", "readline"]), plan["actions"]
+assert plan["actions"]["add_installables"] == [
+    "termux#fortune"], plan["actions"]
+assert plan["actions"]["remove_elements"] == ["fortune"], plan["actions"]
 by_attr = {m["attr"]: m for m in plan["migrations"]}
-for attr in ("hello", "bzip2", "readline"):
-    m = by_attr[attr]
-    assert m["action"] == "replace-canonical", m
-    assert m["oldElements"][0]["kind"] == "canonical-flake", m
-    assert m["oldElements"][0]["storePaths"] == [
-        v1["packages"][attr]["outPath"]], m
-    assert m["target"]["outPath"] == expected["packages"][attr]["outPath"], m
-    assert m["target"]["drvPath"] == expected["packages"][attr]["drvPath"], m
-    assert m["target"]["publishedDrvPath"] == \
-        expected["packages"][attr]["publishedDrvPath"], m
-    assert m["target"]["recipeVersion"] == 4, m
+m = by_attr["fortune"]
+assert m["action"] == "replace-canonical", m
+assert m["oldElements"][0]["kind"] == "canonical-flake", m
+assert m["oldElements"][0]["storePaths"] == [
+    v1["packages"]["fortune"]["outPath"]], m
+assert m["target"]["outPath"] == expected["packages"]["fortune"]["outPath"], m
+assert m["target"]["drvPath"] == expected["packages"]["fortune"]["drvPath"], m
+assert m["target"]["publishedDrvPath"] == \
+    expected["packages"]["fortune"]["publishedDrvPath"], m
+assert m["target"]["recipeVersion"] == 4, m
 assert by_attr["sl"]["action"] == "keep", by_attr["sl"]
-print("plan de migración verificado: 3 reemplazos + 1 v4 conservado")
+assert by_attr["python"]["action"] == "keep", by_attr["python"]
+print("plan de migración verificado: 1 reemplazo v1->v4 + 2 v4 conservados")
 PY
 
 # Aplicar migración generacional real.
 timeout -k 15 1800 env TERMUX_NIX_PROFILE="$ALT_PROFILE" \
   "$PREFIX/bin/termux-nix" migrate-profile --json \
-  --target-recipe-version 4 --package hello --package bzip2 \
-  --package readline --package sl \
+  --target-recipe-version 4 --package fortune --package python \
+  --package sl \
   > "$HOME/rv4-migration-result.json" 2> "$LOGS/migrate_apply.log"
 apply_rc=$?
 if [ "$apply_rc" -eq 0 ]; then
@@ -237,7 +263,7 @@ for name, el in elements.items():
     ap = el.get("attrPath") or ""
     if ap.startswith("packages." + expected["system"] + "."):
         by_attr[ap.rsplit(".", 1)[-1]] = el
-for attr in ("hello", "bzip2", "readline", "sl", "python"):
+for attr in ("fortune", "sl", "python"):
     el = by_attr.get(attr)
     assert el is not None, f"falta {attr}"
     assert el.get("originalUrl") in ("flake:termux", "termux"), el
@@ -247,7 +273,9 @@ for attr in ("hello", "bzip2", "readline", "sl", "python"):
     out = el["storePaths"][0]
     assert out.startswith("/data/data/com.termux/files/usr/nix/store/"), out
     assert os.path.isdir(out), out
-print("perfil migrado a v4 OK:", sorted(by_attr))
+for attr in expected["profileSeeds"]:
+    assert attr in by_attr, f"falta {attr} tras migrar"
+print("perfil migrado a v4 OK:", len(by_attr), "attrs")
 PY
 
 # Localizar el respaldo de la migración y verificar identidad/estructura.
@@ -295,12 +323,13 @@ for name, el in elements.items():
     ap = el.get("attrPath") or ""
     if ap.startswith("packages." + expected["system"] + "."):
         by_attr[ap.rsplit(".", 1)[-1]] = el
-for attr in ("hello", "bzip2", "readline"):
-    assert by_attr[attr]["storePaths"] == [v1["packages"][attr]["outPath"]], (
-        attr, by_attr[attr]["storePaths"], v1["packages"][attr]["outPath"])
+assert by_attr["fortune"]["storePaths"] == [
+    v1["packages"]["fortune"]["outPath"]], by_attr["fortune"]
 for attr in ("sl", "python"):
     assert by_attr[attr]["storePaths"] == [
         expected["packages"][attr]["outPath"]], (attr, by_attr[attr])
+for attr in expected["profileSeeds"]:
+    assert attr in by_attr, f"falta {attr} tras rollback"
 assert open(conf).read() == open(before).read(), "nix.conf no restaurado"
 assert "# mutacion-ajena-tras-migracion" not in open(conf).read()
 print("rollback OK: perfil pre-v4 y metadatos restaurados")
@@ -310,10 +339,11 @@ PY
 run_cmd migrate_rollback_repeat 1200 env TERMUX_NIX_PROFILE="$ALT_PROFILE" \
   "$PREFIX/bin/termux-nix" migrate-profile --rollback "$bak" --json
 run_cmd verify_rollback_repeated 180 "$PREFIX/bin/python3" - \
-  "$ALT_PROFILE" "$V1_FLAKE" <<'PY'
+  "$ALT_PROFILE" "$V1_FLAKE" "$EXPECTED" <<'PY'
 import json, subprocess, sys
-profile, v1_flake = sys.argv[1:3]
+profile, v1_flake, expected_path = sys.argv[1:4]
 v1 = json.load(open(v1_flake + "/catalog.json", encoding="utf-8"))
+expected = json.load(open(expected_path, encoding="utf-8"))
 proc = subprocess.run(["nix", "profile", "list", "--profile", profile,
                         "--json"], capture_output=True, text=True)
 assert proc.returncode == 0, proc.stderr
@@ -323,8 +353,10 @@ for name, el in elements.items():
     ap = el.get("attrPath") or ""
     if ap.startswith("packages."):
         by_attr[ap.rsplit(".", 1)[-1]] = el
-for attr in ("hello", "bzip2", "readline"):
-    assert by_attr[attr]["storePaths"] == [v1["packages"][attr]["outPath"]], attr
+assert by_attr["fortune"]["storePaths"] == [
+    v1["packages"]["fortune"]["outPath"]], by_attr["fortune"]
+for attr in expected["profileSeeds"]:
+    assert attr in by_attr, f"falta {attr} en rollback repetido"
 print("rollback repetido OK")
 PY
 
