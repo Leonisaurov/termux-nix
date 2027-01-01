@@ -28,7 +28,7 @@ runtime_backend=fast
 # reparación), sl solo se cachea para prueba de sustitución, y figlet solo
 # aporta su .deb a la cache para construir su derivación v4 en runtime.
 _system_seeds=$(grep -vE '^[[:space:]]*(#|$)' "$repo_root/scripts/system-seeds.txt" | tr '\n' ' ')
-profile_seeds="${_system_seeds} python-pip python-yt-dlp python-ensurepip-wheels python-msgpack git ripgrep"
+profile_seeds="${_system_seeds} python-pip python-yt-dlp python-ensurepip-wheels python-msgpack git ripgrep hello"
 cache_seeds="${profile_seeds} vim neovim sl figlet"
 build_only_debs="figlet"
 source_commit=
