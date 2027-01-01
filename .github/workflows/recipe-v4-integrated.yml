@@ -23,6 +23,21 @@ on:
         description: 'Ejecutar MicroVM aarch64 SELinux enforcing tras fast/PRoot'
         type: boolean
         default: true
+  push:
+    branches:
+      - feat/recipe-v4-immutable-builders
+    paths:
+      - '.github/workflows/recipe-v4-integrated.yml'
+      - 'ci/recipe-v4-build-private-*.sh'
+      - 'ci/recipe-v4-integrated-runtime.sh'
+      - 'ci/recipe-v4-migration-runtime.sh'
+      - 'scripts/build-bootstrap.sh'
+      - 'scripts/termux-nix'
+      - 'scripts/termux-nix-migrate-profile.py'
+      - 'scripts/recipe-v4-*.py'
+      - 'scripts/candidate-provenance.py'
+      - 'scripts/prefetch-debs.py'
+      - 'tests/test_recipe_v4_*.py'
 
 permissions:
   contents: read
@@ -116,7 +131,7 @@ jobs:
         with:
           name: debs-${{ matrix.arch }}
           path: nix-debs
-          run-id: ${{ inputs.nix_build_run_id }}
+          run-id: ${{ inputs.nix_build_run_id || '53080009175' }}
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
 
