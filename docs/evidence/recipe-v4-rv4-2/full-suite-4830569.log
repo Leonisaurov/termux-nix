@@ -1,0 +1,69 @@
+/home/leonisauro/Develop/Termux/wt-recipe-v4/tests/test_activation.py:1504: ResourceWarning: unclosed file <_io.TextIOWrapper name=5 encoding='UTF-8'>
+  self.run_engine_killed(signal_mod.SIGKILL)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/leonisauro/Develop/Termux/wt-recipe-v4/tests/test_activation.py:1504: ResourceWarning: unclosed file <_io.TextIOWrapper name=3 encoding='UTF-8'>
+  self.run_engine_killed(signal_mod.SIGKILL)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/leonisauro/Develop/Termux/wt-recipe-v4/tests/test_activation.py:1495: ResourceWarning: unclosed file <_io.TextIOWrapper name=5 encoding='UTF-8'>
+  self.run_engine_killed(signal_mod.SIGTERM)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/leonisauro/Develop/Termux/wt-recipe-v4/tests/test_activation.py:1495: ResourceWarning: unclosed file <_io.TextIOWrapper name=3 encoding='UTF-8'>
+  self.run_engine_killed(signal_mod.SIGTERM)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.14/unittest/case.py:615: ResourceWarning: unclosed file <_io.TextIOWrapper name=5 encoding='UTF-8'>
+  result = method()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.14/unittest/case.py:615: ResourceWarning: unclosed file <_io.TextIOWrapper name=3 encoding='UTF-8'>
+  result = method()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+filter-cache: zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz: storePath incoherente: /data/data/com.termux/files/usr/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-x
+filter-cache: plan sin closure
+filter-cache: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.narinfo: StorePath incoherente o ausente
+/usr/lib/python3.14/unittest/case.py:615: ResourceWarning: unclosed file <_io.TextIOWrapper name=5 encoding='UTF-8'>
+  result = method()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.14/unittest/case.py:615: ResourceWarning: unclosed file <_io.TextIOWrapper name=3 encoding='UTF-8'>
+  result = method()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+FALLO one x86_64: offline
+FALLO two x86_64: offline
+inventario: /home/leonisauro/Develop/.tmp/nix-rv42-tests/tmpc29pxk7j/inventory.json
+2 fuente(s) fallaron
+termux-link: colisión en /home/leonisauro/Develop/.tmp/nix-rv42-tests/tmps4do0vf6/prefix/bin/hello
+termux-link: error durante rollback; se conserva el journal /home/leonisauro/Develop/.tmp/nix-rv42-tests/tmpnftwwne8/broken-backup.journal: [Errno 2] No such file or directory: '/home/leonisauro/Develop/.tmp/nix-rv42-tests/tmpnftwwne8/no-existe-backup'
+termux-link: journal /home/leonisauro/Develop/.tmp/nix-rv42-tests/tmpwp7yh33w/bad-syntax.journal:1 con JSON inválido: Expecting property name enclosed in double quotes: line 1 column 2 (char 1)
+termux-link: journal /home/leonisauro/Develop/.tmp/nix-rv42-tests/tmpwp7yh33w/bad-top-level.journal:1 no es un objeto JSON
+termux-link: journal /home/leonisauro/Develop/.tmp/nix-rv42-tests/tmpwp7yh33w/bad-sin-path.journal:1 sin 'path' válido
+termux-link: journal /home/leonisauro/Develop/.tmp/nix-rv42-tests/tmpwp7yh33w/bad-kind.journal:1 con kind inválido: 'desconocido'
+termux-link: journal /home/leonisauro/Develop/.tmp/nix-rv42-tests/tmpwp7yh33w/bad-sha.journal:1 sin sha256
+----------------------------------------------------------------------
+Ran 1549 tests in 911.126s
+
+OK (skipped=1)
+{"nar_bytes_excluded": 76, "nar_bytes_kept": 72, "narinfos_excluded": 1, "narinfos_in": 2, "narinfos_kept": 1}
+{"nar_bytes_excluded": 0, "nar_bytes_kept": 148, "narinfos_excluded": 0, "narinfos_in": 2, "narinfos_kept": 2}
+{"nar_bytes_excluded": 152, "nar_bytes_kept": 72, "narinfos_excluded": 2, "narinfos_in": 3, "narinfos_kept": 1}
+{"nar_bytes_excluded": 76, "nar_bytes_kept": 72, "narinfos_excluded": 1, "narinfos_in": 2, "narinfos_kept": 1}
+{
+  "arch": "x86_64",
+  "components": 54,
+  "toolchainDigest": "sha256:819b0a64f585ce603525271ffb360c1ffc17526a8fdf497d3b350cea70ded416",
+  "toolchainId": "termux-recipe-v4-x86_64-819b0a64f585ce60"
+}
+termux-link: 3 entradas creadas, journal /home/leonisauro/Develop/.tmp/nix-rv42-tests/tmpubxyag0g/journal
+termux-link: 1 entradas creadas, journal /home/leonisauro/Develop/.tmp/nix-rv42-tests/tmpubxyag0g/journal
+termux-link: 1 entradas revertidas, 0 conffiles conservados
+termux-link: 3 entradas creadas, journal /home/leonisauro/Develop/.tmp/nix-rv42-tests/tmp2zpziotk/journal
+termux-link: 3 entradas revertidas, 0 conffiles conservados
+termux-link: 2 entradas creadas, journal /home/leonisauro/Develop/.tmp/nix-rv42-tests/tmp9ifwu2vf/journal
+termux-link: 0 entradas creadas, journal /home/leonisauro/Develop/.tmp/nix-rv42-tests/tmp9ifwu2vf/journal
+termux-link: 2 entradas creadas, journal /home/leonisauro/Develop/.tmp/nix-rv42-tests/tmpglauv8q_/journal
+termux-link: 2 entradas revertidas, 0 conffiles conservados
+termux-link: 1 entradas creadas, journal /home/leonisauro/Develop/.tmp/nix-rv42-tests/tmp6_m1mxt_/journal
+termux-link: 1 entradas creadas, journal /home/leonisauro/Develop/.tmp/nix-rv42-tests/tmp6_m1mxt_/journal
+termux-link: 1 entradas revertidas, 0 conffiles conservados
+termux-link: 1 entradas creadas, journal /home/leonisauro/Develop/.tmp/nix-rv42-tests/tmpcm8x7a9i/journal
+termux-link: 0 entradas creadas, journal /home/leonisauro/Develop/.tmp/nix-rv42-tests/tmpcm8x7a9i/journal
+termux-link: 1 entradas creadas, journal /home/leonisauro/Develop/.tmp/nix-rv42-tests/tmpsegpm1rw/journal
+termux-link: 1 entradas creadas, journal /home/leonisauro/Develop/.tmp/nix-rv42-tests/tmpsegpm1rw/journal
+termux-link: 1 entradas revertidas, 0 conffiles conservados

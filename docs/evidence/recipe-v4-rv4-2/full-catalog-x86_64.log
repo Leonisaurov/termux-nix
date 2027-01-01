@@ -1,0 +1,23 @@
+== [x86_64] verificar toolchain
+== [x86_64] convertir catálogo completo Recipe v4
+WARNING: 1 restricciones de versión no satisfechas en el cierre
+WARNING: 49 conflictos dentro del cierre seleccionado
+== [x86_64] reconstruir derivaciones y generar flake privado
+== [x86_64] catálogo canónico y verificación de paridad
+parity: catalog.tsv canónico con 3071 filas
+== [x86_64] empaquetar flake
+== [x86_64] resumen de cobertura, reconstrucción, exclusiones y motivos
+{
+  "aptStanzas": 3077,
+  "arch": "x86_64",
+  "catalogId": "6aedf2898d06064a3291c6a65d230d23a5f5037efb113909feef0f735e319724",
+  "derivationReconstructionOk": 3071,
+  "excluded": 0,
+  "exposedPackages": 3071,
+  "hiddenDrvs": 54,
+  "toolchainDigest": "sha256:819b0a64f585ce603525271ffb360c1ffc17526a8fdf497d3b350cea70ded416",
+  "toolchainId": "termux-recipe-v4-x86_64-819b0a64f585ce60"
+}
+== [x86_64] snapshot privado
+snapshot privado: 77aff0e2c458f76051402b2356f13b6e509f2564b293e59bfd0df2060544b7e0
+== [x86_64] OK en 18s: /home/leonisauro/Develop/.tmp/rv4-full/full-x86_64
