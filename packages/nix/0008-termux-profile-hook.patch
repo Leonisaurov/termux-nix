@@ -15,13 +15,16 @@ index dbb75a6..677a66c 100644
 
  struct FdLock
 diff --git a/src/libstore/pathlocks.cc b/src/libstore/pathlocks.cc
-index d20fe91..7c4f27d 100644
+index d20fe91..9b1fd13 100644
 --- a/src/libstore/pathlocks.cc
 +++ b/src/libstore/pathlocks.cc
-@@ -1,8 +1,11 @@
+@@ -1,8 +1,14 @@
  #include "nix/store/pathlocks.hh"
- #include "nix/util/util.hh"
++#include "nix/util/file-system-at.hh"
 +#include "nix/util/logging.hh"
++#include "nix/util/signals.hh"
++#include "nix/util/system-error.hh"
+ #include "nix/util/util.hh"
 
  #include <cerrno>
  #include <cstdlib>
@@ -30,7 +33,7 @@ index d20fe91..7c4f27d 100644
 
  namespace nix {
 
-@@ -31,4 +34,88 @@ void PathLocks::setDeletion(bool deletePaths)
+@@ -31,4 +37,88 @@ void PathLocks::setDeletion(bool deletePaths)
      this->deletePaths = deletePaths;
  }
 
