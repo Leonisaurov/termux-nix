@@ -496,8 +496,11 @@ assert all(x.startswith("/data/data/com.termux/files/usr/nix/store/")
 assert "/data/data/com.termux/files/usr/bin" not in path_parts
 figlet_bin = os.path.join(out, "bin", "figlet")
 assert os.path.isfile(figlet_bin) and os.access(figlet_bin, os.X_OK), figlet_bin
-proc = subprocess.run([figlet_bin, "RV4"], capture_output=True, text=True)
-assert proc.returncode == 0 and proc.stdout.strip(), proc.stderr
+font_dir = os.path.join(out, "share", "figlet")
+cmd = [figlet_bin] + (["-d", font_dir] if os.path.isdir(font_dir) else [])     + ["RV4"]
+proc = subprocess.run(cmd, capture_output=True, text=True)
+assert proc.returncode == 0 and proc.stdout.strip(), (
+    proc.returncode, proc.stderr[-300:])
 print("figlet v4 real OK builder=" + builder)
 PY
 

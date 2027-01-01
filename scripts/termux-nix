@@ -5650,7 +5650,7 @@ PY
         done
         if ! nix_tool_diag "nix profile add --remove-element (migración)" \
                 nix profile add --profile "$PROFILE" "${remove_args[@]}" \
-                --option max-jobs 0 "${add_installables[@]}"; then
+                --option max-jobs 0 -- "${add_installables[@]}"; then
             migrate_restore_backup "$bak" || true
             tx_revert_failed "$prev" "$links_before" "migración atómica"
             profile_links_restore "$links_snap" || true
@@ -5675,7 +5675,7 @@ PY
         if [ ${#add_installables[@]} -gt 0 ]; then
             if ! nix_tool_diag "nix profile add (migración)" \
                     nix profile add --profile "$PROFILE" --option max-jobs 0 \
-                    "${add_installables[@]}"; then
+                    -- "${add_installables[@]}"; then
                 migrate_restore_backup "$bak" || true
                 tx_revert_failed "$prev" "$links_before" "falló añadir elementos canónicos"
                 profile_links_restore "$links_snap" || true
