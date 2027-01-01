@@ -5819,8 +5819,8 @@ remoto (`result/bin/hello`) funcionan.
     `version_violations=1` (`tsduck-plugins` → `libtsduck = 3.45.4798-2`,
     índice `3.46.5001`), `closure_conflicts=49`, ciclos 0; `gen-flake
     skipped=0`. No se redujo cobertura.
-- **Pruebas locales**: batería focalizada de 12 módulos → **Ran 250 tests,
-  OK**; suite completa con `tcr` → **Ran 1549 tests in 911.126s, OK
+- **Pruebas locales**: batería focalizada de 12 módulos → **Ran 250 tests in
+  29.015s, OK**; suite completa con `tcr` → **Ran 1549 tests in 911.126s, OK
   (skipped=1)** (log en `docs/evidence/recipe-v4-rv4-2/full-suite-4830569.log`).
 - **CI**: `recipe-v4-catalog` push `53078080760` sobre `f8240d4` **success**:
   `unit` `164361059049`, `full-catalog (x86_64)` `164361193691` y
@@ -5829,8 +5829,16 @@ remoto (`result/bin/hello`) funcionan.
   con `keys/catalog-metadata.pub.pem`; primer intento `53077874592` falló en
   `unit` por invocar `py_compile` sobre un `.sh` (corregido en `f8240d4`).
   `recipe-v4-pilot` push `53077874424` **success** (host x86_64/aarch64,
-  paridad 7/7). `build` push `53077874409` (72bbda8) en curso al escribir esta
-  entrada; resultados finales de build/baseline en HANDOFF y evidencia.
+  paridad 7/7). `build` push `53080009175` sobre `dfeedcc` **success**:
+  `nix_2.36.0-6_x86_64.deb` sha256
+  `51e2853e405b77ac55004a9fcb62c07a33be76fcb7b5b2405d0856c6eb5f131c` y
+  `nix_2.36.0-6_aarch64.deb` sha256
+  `d76486a36a1f6065ae2d9e136eecc376c59e5c85791d31f7338e94baf57af598`,
+  ELF PASS. `baseline-regressions` dispatch `53083323341` sobre `d59eca5`
+  con `nix_build_run_id=53080009175` **success**: PRoot 113/113, Fast 113/113,
+  Fast-SELinux-sim 113/113 y MicroVM aarch64 SELinux enforcing 53/53; todas
+  las regresiones nuevas de locks PASS. `lint` push `53080177572` success.
+  Detalle y SHAs en `docs/evidence/recipe-v4-rv4-2-2026-12-31.md`.
 - **Límites**: NPS-006 sigue STAGED; 16 KiB sigue abierto; no se ejecutó
   teléfono físico ni Docker/QEMU/MicroVM/AVD local; no se publicó nada.
 - **Evidencia**: `docs/evidence/recipe-v4-rv4-2-2026-12-31.md`,

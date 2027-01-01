@@ -9,9 +9,9 @@ criterios de aceptación.
 - **Estado Git**: rama `feat/recipe-v4-immutable-builders`, PR #14 draft
   abierto y sin fusionar. Base `d6da47d036c7f2aba3d172e36583dd76f9e070ac`;
   head previo `b8f7ca63723d4eae486da6e34da49fdbc47b7f36`; producción RV4-2
-  `72bbda8a6fd94897e9374601f51f021a4e98d990`; head posterior con solo el
-  arreglo del workflow `f8240d4`. `main` remoto, `v0.4.2-m22`, tags, Releases,
-  Pages, S2 bindings y cachés públicas sin cambios.
+  `72bbda8a6fd94897e9374601f51f021a4e98d990` más correcciones
+  `7bdce18`, `4830569`, `dfeedcc` y `d59eca5`. `main` remoto, `v0.4.2-m22`,
+  tags, Releases, Pages, S2 bindings y cachés públicas sin cambios.
 - **Locks RV4-2 (Nix revisión 6)**: `lockProfile()` usa
   `PathLocks::lockPathsRecoveringStaleContent()` (flock exclusivo → verificación
   `fstat`/`stat` dev+ino → `ftruncate` por descriptor solo bajo el flock →
@@ -56,10 +56,17 @@ criterios de aceptación.
 - **Verificación local**: batería focalizada de 12 módulos de test → **Ran 250
   tests, OK**; suite completa con `tcr` → **Ran 1549 tests in 911.126s, OK
   (skipped=1)**.
-- **CI**: resultados y run IDs finales en la sección de cierre de la sesión y en
-  `docs/evidence/recipe-v4-rv4-2-2026-12-31.md`. Primer `recipe-v4-catalog`
-  push `53077874592` falló en `unit` por `py_compile` sobre un `.sh`, corregido
-  en `f8240d4`.
+- **CI verificada**: `recipe-v4-catalog` run `53078080760` **success**
+  (artefactos privados firmados x86_64/aarch64); `build` run `53080009175`
+  **success** (`nix_2.36.0-6_x86_64.deb` `51e2853e…`, `nix_2.36.0-6_aarch64.deb`
+  `d76486a3…`, ELF PASS); `baseline-regressions` run `53083323341` **success**
+  con `nix_build_run_id=53080009175`: PRoot/Fast/Fast-SELinux-sim **113/113**
+  y MicroVM aarch64 SELinux enforcing **53/53**, incluidas las regresiones de
+  recuperación nativa directa de `default.lock` contaminado, no truncado de
+  lock activo, contención de perfiles alternativos/bootstrap y orden de
+  liberación. `lint` push `53080177572` success. Evidencia en
+  `docs/evidence/recipe-v4-rv4-2-2026-12-31.md` y
+  `docs/evidence/recipe-v4-rv4-2/`.
 - **Límites**: NPS-006 sigue STAGED; limitación Android 16 KiB abierta; sin
   tocar teléfono físico, sin Docker/QEMU/MicroVM/AVD local, sin publicar nada.
 

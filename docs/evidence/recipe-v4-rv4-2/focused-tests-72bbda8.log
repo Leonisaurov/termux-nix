@@ -6,7 +6,7 @@ ResourceWarning: Enable tracemalloc to get the object allocation traceback
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 .............
 ----------------------------------------------------------------------
-Ran 250 tests in 42.405s
+Ran 250 tests in 29.015s
 
 OK
 {
