@@ -489,7 +489,8 @@ builder = entry.get("builder", "")
 path_parts = [x for x in str((entry.get("env") or {}).get("PATH", "")).split(":") if x]
 assert "/data/data/com.termux/files/usr/bin/bash" not in builder, builder
 assert builder.startswith("/data/data/com.termux/files/usr/nix/store/"), builder
-assert builder == exp["toolchainBashOutPath"], (builder, exp["toolchainBashOutPath"])
+assert builder == exp["toolchainBashBuilder"], (
+    builder, exp["toolchainBashBuilder"])
 assert all(x.startswith("/data/data/com.termux/files/usr/nix/store/")
            for x in path_parts), path_parts[:3]
 assert "/data/data/com.termux/files/usr/bin" not in path_parts

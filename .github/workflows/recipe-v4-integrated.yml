@@ -512,7 +512,7 @@ jobs:
   microvm-aarch64:
     name: Termux Runtime MicroVM aarch64 (SELinux enforcing) integrated v4
     needs: [build-private, runtime-x86_64]
-    if: github.event_name == 'workflow_dispatch' && (inputs.run_microvm == true || inputs.run_microvm == 'true')
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.run_microvm == true || inputs.run_microvm == 'true'))
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 300
     env:

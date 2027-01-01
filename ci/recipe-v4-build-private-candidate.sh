@@ -449,7 +449,7 @@ expected = {
     "toolchainId": manifest["toolchainId"],
     "toolchainDigest": manifest["toolchainDigest"],
     "toolchainBashOutPath": comps["bash"]["outPath"],
-    "toolchainBzip2OutPath": comps["bzip2"]["outPath"],
+    "toolchainBashBuilder": comps["bash"]["outPath"].rstrip("/") + "/bin/bash",
     "cachePublicKey": Path(cache_pubkey).read_text(encoding="utf-8").strip(),
     "configCacheUrl": "http://127.0.0.1:18080",
     "profileSeeds": seeds,
