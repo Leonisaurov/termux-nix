@@ -22,9 +22,15 @@ public_bootstrap_sha=
 out_dir=
 work_dir=
 runtime_backend=fast
-cache_seeds="bash coreutils findutils sed grep gawk tar gzip xz-utils diffutils less procps dash util-linux termux-tools termux-exec ca-certificates openssl-tool resolv-conf python python-pip python-yt-dlp python-ensurepip-wheels python-msgpack vim neovim hello git ripgrep sl"
-profile_seeds="bash coreutils findutils sed grep gawk tar gzip xz-utils diffutils less procps dash util-linux termux-tools termux-exec ca-certificates openssl-tool resolv-conf python python-pip python-yt-dlp python-ensurepip-wheels python-msgpack hello git ripgrep"
-build_only_debs="bzip2 libbz2"
+# Semillas del perfil = conjunto de referencia del bootstrap (system-seeds.txt,
+# que cubre las bibliotecas del payload de Nix) + paquetes representativos de
+# Python/compilados. vim/neovim se instalan luego por pkg (wrappers de
+# reparación), sl solo se cachea para prueba de sustitución, y figlet solo
+# aporta su .deb a la cache para construir su derivación v4 en runtime.
+_system_seeds=$(grep -vE '^[[:space:]]*(#|$)' "$repo_root/scripts/system-seeds.txt" | tr '\n' ' ')
+profile_seeds="${_system_seeds} python-pip python-yt-dlp python-ensurepip-wheels python-msgpack git ripgrep"
+cache_seeds="${profile_seeds} vim neovim sl figlet"
+build_only_debs="figlet"
 source_commit=
 source_ref=
 generated=
@@ -425,7 +431,7 @@ for attr in seed_info["closure"]:
 runtime_tested = []
 for name in ["hello", "python", "python-pip", "python-yt-dlp",
              "python-msgpack", "python-ensurepip-wheels", "git", "ripgrep",
-             "vim", "neovim", "sl", "bzip2"]:
+             "vim", "neovim", "sl", "bzip2", "figlet"]:
     attr = resolve(name)
     assert attr in packages, attr
     if attr not in runtime_tested:

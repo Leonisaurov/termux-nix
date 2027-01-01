@@ -10,7 +10,7 @@
 #   - Python, python-pip, python-yt-dlp; paquetes compilados (git, ripgrep);
 #   - Vim y Neovim funcionales (wrapper de reparación);
 #   - sustitución autenticada desde la substituter privada firmada;
-#   - ejecución real de una derivación v4 (bzip2) sin output en la cache;
+#   - ejecución real de una derivación v4 (figlet) sin output en la cache;
 #   - pkg/nix interop, reinstalación, y supervivencia de los inputs inmutables
 #     del builder tras una recolección de basura.
 set -uo pipefail
@@ -329,19 +329,26 @@ for attr in expected["runtimeTestedPackages"]:
     p = expected["packages"][attr]
     out = subprocess.run(
         ["nix", "--extra-experimental-features", "nix-command flakes",
-         "eval", "--raw", f"path:{flake}#packages.{expected['system']}.{attr}.drvPath"],
+         "eval", "--json", "--apply",
+         "p: { drv = p.drvPath; out = p.outPath; }",
+         f"path:{flake}#packages.{expected['system']}.{attr}"],
         capture_output=True, text=True)
     assert out.returncode == 0, (attr, out.stderr[-500:])
-    drv = out.stdout.strip()
+    got = json.loads(out.stdout)
+    drv = got["drv"]
     if p.get("flakeOutPath"):
         assert drv != p["drvPath"], (attr, "wrapper drv no difiere de base")
-        tested[attr] = {"drvPath": drv, "outPath": p["flakeOutPath"],
+        assert got["out"] == p["flakeOutPath"], (
+            attr, got["out"], p["flakeOutPath"])
+        tested[attr] = {"drvPath": drv, "outPath": got["out"],
                          "baseDrvPath": p["drvPath"],
                          "baseOutPath": p["outPath"],
                          "repairWrapper": True}
     else:
         assert drv == p["drvPath"], (attr, drv, p["drvPath"])
-        tested[attr] = {"drvPath": drv, "outPath": p["outPath"],
+        assert got["out"] == p["outPath"], (
+            attr, got["out"], p["outPath"])
+        tested[attr] = {"drvPath": drv, "outPath": got["out"],
                          "publishedDrvPath": p["publishedDrvPath"],
                          "repairWrapper": False}
 open(os.path.join(os.environ.get("EVID", "."),
@@ -421,22 +428,21 @@ kill "$TAMPER_PID" 2>/dev/null || true
 trap 'kill "$CACHE_PID" 2>/dev/null || true' EXIT
 
 # ---------------------------------------------------------------------------
-# 5. Ejecución REAL de una derivación v4 (bzip2) con solo su .deb en la cache.
+# 5. Ejecución REAL de una derivación v4 (figlet) con solo su .deb en la cache.
 # ---------------------------------------------------------------------------
-run_cmd real_v4_build_bzip2 1200 nix --extra-experimental-features \
+run_cmd real_v4_build_figlet 1200 nix --extra-experimental-features \
   'nix-command flakes' build --no-link --print-out-paths \
   --option substituters "http://127.0.0.1:$CACHE_PORT" \
-  --option require-sigs true termux#bzip2
-bzip2_out=$(tail -n 1 "$LOGS/real_v4_build_bzip2.log" 2>/dev/null || true)
-run_cmd verify_real_v4_build_bzip2 180 "$PREFIX/bin/python3" - \
-  "$EXPECTED" "$bzip2_out" "$PREFIX" <<'PY'
+  --option require-sigs true termux#figlet
+figlet_out=$(tail -n 1 "$LOGS/real_v4_build_figlet.log" 2>/dev/null || true)
+run_cmd verify_real_v4_build_figlet 180 "$PREFIX/bin/python3" - \
+  "$EXPECTED" "$figlet_out" "$PREFIX" <<'PY'
 import json, os, subprocess, sys
 exp = json.load(open(sys.argv[1], encoding="utf-8"))
 out = sys.argv[2].strip()
 prefix = sys.argv[3]
-p = exp["packages"]["bzip2"]
+p = exp["packages"]["figlet"]
 assert out == p["outPath"], (out, p["outPath"])
-assert out != exp["toolchainBzip2OutPath"], "se usó el output S1 del toolchain"
 meta_path = os.path.join(out, "nix-support/termux-meta")
 assert os.path.isfile(meta_path), meta_path
 meta = {}
@@ -444,10 +450,9 @@ for line in open(meta_path, encoding="utf-8"):
     if "=" in line:
         k, v = line.rstrip("\n").split("=", 1)
         meta[k] = v
-assert meta.get("pkg") == "bzip2", meta
-assert meta.get("version") == "1.0.8-8", meta
+assert meta.get("pkg") == "figlet", meta
 # El .deb fijado se obtuvo de la cache privada y está en el store.
-deb = exp["packages"]["bzip2"]["debPath"]
+deb = p["debPath"]
 assert os.path.exists(deb), f"falta inputSrc .deb en store: {deb}"
 r = subprocess.run(["nix-store", "--verify-path", deb],
                     capture_output=True, text=True)
@@ -456,7 +461,7 @@ assert r.returncode == 0, r.stderr[-300:]
 flake = os.path.join(prefix, "nix/etc/termux-flake")
 ev = subprocess.run(
     ["nix", "--extra-experimental-features", "nix-command flakes",
-     "eval", "--raw", f"path:{flake}#packages.{exp['system']}.bzip2.drvPath"],
+     "eval", "--raw", f"path:{flake}#packages.{exp['system']}.figlet.drvPath"],
     capture_output=True, text=True)
 assert ev.returncode == 0, ev.stderr[-500:]
 assert ev.stdout.strip() == p["drvPath"], (ev.stdout.strip(), p["drvPath"])
@@ -475,7 +480,11 @@ assert builder == exp["toolchainBashOutPath"], (builder, exp["toolchainBashOutPa
 assert all(x.startswith("/data/data/com.termux/files/usr/nix/store/")
            for x in path_parts), path_parts[:3]
 assert "/data/data/com.termux/files/usr/bin" not in path_parts
-print("bzip2 v4 real OK builder=" + builder)
+figlet_bin = os.path.join(out, "bin", "figlet")
+assert os.path.isfile(figlet_bin) and os.access(figlet_bin, os.X_OK), figlet_bin
+proc = subprocess.run([figlet_bin, "RV4"], capture_output=True, text=True)
+assert proc.returncode == 0 and proc.stdout.strip(), proc.stderr
+print("figlet v4 real OK builder=" + builder)
 PY
 
 # ---------------------------------------------------------------------------
