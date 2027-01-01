@@ -136,22 +136,48 @@ intercepta los intérpretes Python del perfil (`bin/python`, `bin/python3`,
   wrapper solo actúa al invocar los enlaces públicos `$PREFIX/bin/python*`
   (y no puede aislar a un subproceso que ejecute el store path directo).
 
-### Evidencia CI (Termux Runtime Fast/PRoot)
+### Evidencia CI (Termux Runtime Fast/PRoot/SELinux simulado + MicroVM enforcing)
 
-- Run `52971832322` (commit `4f324e5`, workflow `baseline-regressions`;
-  también verdes en `52954122748` y `52952253696`):
+- Run `53058542659` (commit `d3dfb80`, workflow `baseline-regressions`,
+  `nix_build_run_id=53037473158` con Nix reconstruido revisión 5):
   `Termux Runtime proot`, `fast` y `fast-selinux-sim` terminaron **success**
-  con **59/59** comprobaciones cada uno (`ok: true`), incluyendo:
-  `pkg_install_hello_contaminated` + `lock_recovered_message`,
-  `native_add_after_pkg`, `native_upgrade_all`, `native_remove`,
-  `native_rollback`, `native_concurrent_same_profile`,
-  `pkg_install_python_ytdlp`, `python_pip_profile`, `python_import_yt_dlp`,
-  `ytdlp_cli`, `python_compiled_extensions`, `python_pth_handling`,
-  `venv_create`, `venv_python_prefix`, `venv_pip`,
-  `venv_isolated_from_profile`, `store_python_isolated_from_profile`,
-  `pkg_remove_python_ytdlp`, `pkg_rollback_restores_python`,
-  `python_pip_after_rollback`, `pkg_concurrent_same_profile`,
-  `external_bootstrap_lock_fails_closed` y todos los `sim_lock_*`.
+  con **94/94** comprobaciones cada uno (`ok: true`). Entre ellas:
+  - `install_test_nix`, `nix_rebuilt_binary_identity` (store
+    `fqa99r8inm2inpr1wypvj6l6j00y0pqk-nix-2.36.0-termux`, marcador
+    `termux-nix-build m13 revision 5 patch0008-lock-fd`, distinto del Nix
+    revisión 4 del bootstrap público).
+  - Perfil default activado: `native_default_remove_hello`,
+    `native_default_remove_deactivated`, `pkg_install_hello_after_native`,
+    `native_default_rollback`, `native_default_rollback_deactivated`,
+    `pkg_install_hello_after_native_rollback`.
+  - Coordinación externa y herencia:
+    `native_waits_for_external_bootstrap_lock_before_mutation`,
+    `native_takes_ext_lock_before_profile_lock`,
+    `native_rejects_unverified_bootstrap_flag`,
+    `native_rejects_unverified_inherited_flags`,
+    `native_accepts_verified_inherited_profile_fd`.
+  - Python: `python_grouped_BS_isolated`,
+    `python_option_arg_then_I_isolated`, `python_option_arg_then_E_isolated`,
+    `python_grouped_Wattach_S_isolated`,
+    `python_option_arg_then_c_profile_compat`,
+    `python_subprocess_isolated_no_inherit`,
+    `python_subprocess_shell_env_clean`, `nix_run_python_standalone`,
+    `nix_run_python_isolated_from_profile`.
+  - `pkg_install_hello_contaminated` + `lock_recovered_message`,
+    `native_add_after_pkg`, `native_upgrade_all`, `native_remove`,
+    `native_rollback`, `native_concurrent_same_profile`,
+    `pkg_install_python_ytdlp`, `python_pip_profile`, `python_import_yt_dlp`,
+    `ytdlp_cli`, `python_compiled_extensions`, `python_pth_handling`,
+    `venv_create`, `venv_python_prefix`, `venv_pip`,
+    `venv_isolated_from_profile`, `store_python_isolated_from_profile`,
+    `pkg_remove_python_ytdlp`, `pkg_rollback_restores_python`,
+    `python_pip_after_rollback`, `pkg_concurrent_same_profile`,
+    `external_bootstrap_lock_fails_closed` y todos los `sim_lock_*`.
+- MicroVM final aarch64 SELinux enforcing (run `53058542659`, job
+  `164304988205`): **success**; `RESULTADO: FAILS=0 PASS=44`;
+  `BASELINE_REGRESSION_SUMMARY_JSON={"backend":"microvm-aarch64-selinux-enforcing","failed":[],"ok":true,"passed":44,"total":44}`;
+  `selinux_enforcing_verified=true`, `context=u:r:untrusted_app_27:s0:c1,c256,c512,c768`,
+  `enforce=1`, `enforce_boot=1`, `pty=true`, `accel=tcg`.
 - `python_info` idéntico en los tres backends:
   `executable=/data/data/com.termux/files/usr/bin/python3`,
   `prefix=/data/data/com.termux/files/usr`,
@@ -163,7 +189,7 @@ intercepta los intérpretes Python del perfil (`bin/python`, `bin/python3`,
   `python-msgpack` presente en output y perfil pero `import msgpack` con
   `ModuleNotFoundError`; `pkg install python-yt-dlp` falló en el postinst de
   `python-pip` con `ModuleNotFoundError: No module named 'pip'`.
-- Evidencia de MicroVM final (SELinux enforcing) en
+- Evidencia detallada (incluido MicroVM final) en
   `docs/evidence/recipe-v4-2026-12-31.md`.
 
 ### Interacción con el postinst de Python y directorios materializados

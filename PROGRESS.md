@@ -5643,3 +5643,115 @@ remoto (`result/bin/hello`) funcionan.
 - **Evidencia**: `docs/RECIPE-V4.md`, `docs/PROFILE-LOCKS-AND-PYTHON.md`,
   `docs/evidence/recipe-v4-2026-12-31.md`,
   `docs/adr/0013-recipe-v4-immutable-builder-toolchain.md`.
+
+### Cierre de gaps de cualificación RV4-1 (sesión 71 continuación, 2026-12-31)
+
+- **Objetivo**: cerrar los gaps señalados en revisión antes de RV4-2:
+  locking nativo con el binario reconstruido real, herencia de locks
+  verificada, orden `EXT_LOCK`->perfil, wrapper Python para flags agrupadas y
+  opciones con argumento, subprocesos aislados, distinción perfil activo vs
+  `nix run`, y privacidad del serial físico.
+- **Commits** en `feat/recipe-v4-immutable-builders` (PR #14 draft, sin
+  merge): `5311025`, `bbeb0df`, `c18b504`, `9655226`, `6408b6c`, `3e1b87c`,
+  `b33bc88`, `e9b40d4`. `main` local: `e54a0e1` (solo redacción documental,
+  sin push).
+- **Nix reconstruido (revisión 5)**:
+  - `packages/nix/build.sh`: `TERMUX_PKG_REVISION=5` y marcador
+    `termux-nix-build m13 revision 5 patch0008-lock-fd`.
+  - `packages/nix/0008-termux-profile-hook.patch`: adquiere `EXT_LOCK` antes
+    de `<profile>.lock`; verifica fds heredados (`fstat`/`stat` dev+ino y
+    `flock(LOCK_EX|LOCK_NB)` real); `PathLocks::getDescriptor`; el hook y los
+    `nix profile` anidados reciben los locks mediante `spawnProgram` +
+    `FdRedirection`; `lockProfile` verifica el fd heredado en rollback.
+  - Build CI run `53037473158` (`build` push sobre `b33bc88`): **success**
+    x86_64 y aarch64, `Validate ELF` → `RESULTADO: PASS` (14 ELF).
+    `nix_2.36.0-5_x86_64.deb` sha256
+    `45bab07bf0ba363b18a83196e8e1cf4794784e91d1ca84ff0337469cf3396e66`;
+    `nix_2.36.0-5_aarch64.deb` sha256
+    `32c533545d77f0e280ebd856b6c5b9c169cd35f77018c890f4c74408c7023c4f`.
+- **Locks nativos (shell + Nix)**:
+  - `scripts/termux-nix` exporta `TERMUX_NIX_BOOTSTRAP_LOCKED_FD=7` y
+    `TERMUX_NIX_PROFILE_LOCKED_FD=8`; el hook solo acepta locks heredados si el
+    descriptor sujeta el inodo vigente con flock exclusivo. Flag/path sin fd
+    válido falla cerrado.
+  - Run CI `53058542659` (`workflow_dispatch` sobre `d3dfb80` con
+    `nix_build_run_id=53037473158`):
+    `Termux Runtime fast` `164240020070`,
+    `fast-selinux-sim` `164240020047`, `proot` `164240020096`:
+    **3 × 94 PASS / 0 FAIL** (`RESULTADO: FAILS=0 PASS=94`,
+    `BASELINE_REGRESSION_SUMMARY_JSON` con `ok:true`, `total:94`). Identidad
+    común: store x86_64
+    `fqa99r8inm2inpr1wypvj6l6j00y0pqk-nix-2.36.0-termux`, `bin/nix` sha256
+    `7da81cd34f65ee6bc6e42a811a0493ca347a301fb9f21259db0e312271780c18`,
+    distinto del Nix revisión 4 del bootstrap público
+    `sz8hwmx6w1g4d4c2q5mhbyd1yw0hfn0b-nix-2.36.0-termux`.
+  - Comprobaciones nuevas: mismo perfil default `pkg install hello` -> bare
+    `nix profile remove hello` -> `pkg install hello` -> bare
+    `nix profile rollback` -> `pkg install hello`, con activación/desactivación
+    del hook; `native_waits_for_external_bootstrap_lock_before_mutation`;
+    `native_takes_ext_lock_before_profile_lock`;
+    `native_rejects_unverified_bootstrap_flag`;
+    `native_rejects_unverified_inherited_flags`;
+    `native_accepts_verified_inherited_profile_fd`.
+  - MicroVM aarch64 SELinux enforcing: job `164304988205`, **success**;
+    `RESULTADO: FAILS=0 PASS=44`;
+    `BASELINE_REGRESSION_SUMMARY_JSON={"backend":"microvm-aarch64-selinux-enforcing","failed":[],"ok":true,"passed":44,"total":44}`;
+    `NIX_TEST_IDENTITY` con store
+    `88sngsryma9xxfaivzabb57fjls4rar6-nix-2.36.0-termux` y `bin/nix` sha256
+    `a36ba672144207074181c325325b4dc53aa01d76578c3006c99d063e83d09ef6`;
+    `selinux_enforcing_verified=true`, `enforce=1`, `enforce_boot=1`,
+    `pty=true`, `accel=tcg`, `timed_out=false`. El primer intento de MicroVM
+    (`53040412529`) falló por inyectar el payload en `$HOME` efímero y el
+    segundo (`53052417350`) por timeout TCG de 20 min; corregidos en
+    `86f85eb`/`d3dfb80`.
+- **Python**:
+  - `scripts/termux-nix-activate`: analizador de flags del wrapper con flags
+    agrupadas (`-BS`), `-I*|-E*|-S*`, opciones con argumento (`-W`, `-X`,
+    `--check-hash-based-pycs`) antes de `-I/-E/-S`, y parada en `-c`/`-m`/`--`/
+    primer no-opción; fast path y fallback bash equivalentes.
+  - Tests nuevos en `tests/test_activation.py` y runtime:
+    `python_grouped_BS_isolated`, `python_option_arg_then_I_isolated`,
+    `python_option_arg_then_E_isolated`, `python_grouped_Wattach_S_isolated`,
+    `python_option_arg_then_c_profile_compat`,
+    `python_subprocess_isolated_no_inherit`,
+    `python_subprocess_shell_env_clean`, `nix_run_python_standalone`,
+    `nix_run_python_isolated_from_profile`: PASS en los tres backends.
+  - **Distinción**: el perfil activo (`$PREFIX/bin/python*`) obtiene la
+    fusión (`sys.prefix=$PREFIX`, módulos del perfil); `nix run
+    termux#python` usa el intérprete inmutable del store (`sys.prefix` en
+    `nix/store`, sin `yt_dlp` del perfil, sin `PYTHONHOME`/`PYTHONPATH`).
+    **Limitación restante**: ejecutar el binario del store directamente no
+    pasa por el wrapper y por tanto no obtiene la fusión del perfil; el
+    wrapper solo actúa en los enlaces públicos `$PREFIX/bin/python*`.
+- **Privacidad**:
+  - Serial físico sustituido por `ANON-DEVICE-01` en 41 ficheros rastreados
+    (83 ocurrencias) de documentación y evidencia, conservando modelo
+    SM-G781U, Android 13 (SDK 33), arm64-v8a/aarch64, PAGE_SIZE 4096,
+    kernel 4.19.113, Seccomp 2 y SELinux enforcing.
+  - Búsqueda de los SHA256 previos de los 41 ficheros en el árbol rastreado:
+    0 referencias; los ficheros `SHA256SUMS`/`staged-SHA256SUMS` no cubren los
+    documentos redactados y los existentes siguen verificando
+    (`sha256sum -c SHA256SUMS` OK en `workstream-g-physical-2026-12-31`).
+  - `main` local: commit `e54a0e1` con idéntico reemplazo exacto
+    (documentación/evidencia, sin push); no se reescribió historia ni se
+    tocaron tags.
+- **Pruebas locales y CI**:
+  - Local: `tests.test_activation` + `tests.test_m13_profile` +
+    `tests.test_profile_lock_contract` → **210 tests OK**;
+    `tests.test_m21_m22_upgrade` + `test_bootstrap_prefix` +
+    `test_bootstrap_switch` → **116 tests OK**; `tests.test_recipe_v4` +
+    `test_gen_flake` + `test_converter` → **69 tests OK**;
+    `tests.test_docs_commands` + `test_tools_payload` → **14 tests OK**.
+    Smoke local en Termux Runtime PRoot (`rv4-local2`) con el Nix revisión 5:
+    **94/94 PASS** (`RESULTADO: FAILS=0 PASS=94`,
+    `BASELINE_REGRESSION_SUMMARY_JSON={"backend":"local-proot","failed":[],"ok":true,"passed":94,"total":94}`).
+  - Lint CI push `53037626832` sobre `e9b40d4` (job `164229035936`):
+    **success**; `Ran 1528 tests in 556.518s` / `OK (skipped=15)`;
+    ShellCheck OK.
+- **Límites/siguiente**: MicroVM final confirmado (44/44 PASS); NPS-006 sigue
+  STAGED; la brecha 16 KiB sigue abierta; no se tocó el teléfono físico ni se
+  publicó ningún artefacto; PR #14 queda sin fusionar. Restricción Python
+  restante: el wrapper solo cubre `$PREFIX/bin/python*`; `nix run` usa el store
+  inmutable y no fusiona el perfil.
+- **Evidencia**: `docs/evidence/recipe-v4-2026-12-31.md` §5–§6,
+  `docs/PROFILE-LOCKS-AND-PYTHON.md`, `docs/PATCHES.md`.

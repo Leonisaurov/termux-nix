@@ -4,6 +4,69 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
+## Cierre de gaps RV4-1 (2026-12-31, continuación de sesión 71)
+
+- **Estado**: rama `feat/recipe-v4-immutable-builders`, PR draft #14 abierto
+  y **sin merge**. `v0.4.2-m22` y `origin/main` intactos. `main` local tiene
+  el commit documental `e54a0e1` (misma redacción del serial; sin push).
+- **Commits nuevos sobre la cualificación previa**:
+  `5311025` (locks verificados por fd + EXT_LOCK antes de mutar),
+  `bbeb0df` (wrapper Python con flags agrupadas y opciones con argumento),
+  `c18b504` (serial -> `ANON-DEVICE-01`), `9655226` (rechazo de flags sin fd),
+  `6408b6c` (paths lógicos/canónicos), `3e1b87c` (fallback al build de la
+  rama), `b33bc88` (`spawnProgram` preserva fds de lock al invocar el hook) y
+  `e9b40d4` (test de retención de fds).
+- **Nix reconstruido real**: build run `53037473158` (push sobre `b33bc88`)
+  **success**; `nix_2.36.0-5_x86_64.deb` sha256
+  `45bab07bf0ba363b18a83196e8e1cf4794784e91d1ca84ff0337469cf3396e66`,
+  `nix_2.36.0-5_aarch64.deb` sha256
+  `32c533545d77f0e280ebd856b6c5b9c169cd35f77018c890f4c74408c7023c4f`;
+  marcador `termux-nix-build m13 revision 5 patch0008-lock-fd`. La cualificación
+  runtime usa este artefacto (store x86_64
+  `fqa99r8inm2inpr1wypvj6l6j00y0pqk-nix-2.36.0-termux`), no el Nix revisión 4
+  del bootstrap público.
+- **Locks nativos**:
+  - `termuxLockProfile` adquiere `EXT_LOCK` -> `<profile>.lock` antes de mutar;
+    `lockProfile` verifica el fd heredado por inodo + `flock` real.
+  - `pkg` exporta los fds 7/8; el hook y el Nix anidado solo omiten locks con
+    descriptor verificado. `termuxActivateProfile` retiene ambos fds con
+    `spawnProgram` + `FdRedirection`.
+  - Run `53058542659`: Fast/PRoot/SELinux simulado **3 × 94 PASS / 0 FAIL**,
+    incluyendo pkg -> bare `nix profile` -> pkg sobre el mismo perfil default,
+    activación, rollback nativo, bloqueo por `EXT_LOCK`, orden
+    `EXT_LOCK`->perfil y rechazo de flags sin fd/ fd inválido.
+  - MicroVM aarch64 enforcing job `164304988205`: **success**;
+    `RESULTADO: FAILS=0 PASS=44`;
+    `BASELINE_REGRESSION_SUMMARY_JSON={"backend":"microvm-aarch64-selinux-enforcing","failed":[],"ok":true,"passed":44,"total":44}`.
+- **Python**:
+  - Wrapper parsea flags agrupadas (`-BS`) y opciones con argumento (`-W`,
+    `-X`, `--check-hash-based-pycs`) antes de `-I`/`-E`/`-S`.
+  - Subprocesos aislados no heredan `PYTHONHOME`/`PYTHONPATH` inyectados.
+  - `nix run termux#python` es ejecución autónoma del store (no ve yt-dlp del
+    perfil, entorno limpio). Límite: wrapper solo cubre `$PREFIX/bin/python*`;
+    ejecutar el binario del store directamente no obtiene fusión del perfil.
+- **Privacidad**: serial físico sustituido por `ANON-DEVICE-01` en 41
+  ficheros rastreados (83 ocurrencias), conservando SM-G781U, Android 13 SDK
+  33, arm64-v8a/aarch64, 4 KiB, kernel 4.19.113, Seccomp 2 y SELinux
+  enforcing. Sin referencias a los hashes previos de los ficheros redactados;
+  checksums del repo verificados sin cambios. Sin reescribir historia ni tags.
+- **Verificación de cierre**:
+  - Build Nix (revisión 5): `53037473158` success, Validate ELF PASS.
+  - Baseline runtime + MicroVM final: `53058542659`; Fast/PRoot/SELinux sim
+    **94/94** cada uno; MicroVM aarch64 enforcing job `164304988205`
+    **44/44 PASS**.
+  - Lint push sobre `e9b40d4`: `53037626832` success,
+    `Ran 1528 tests in 556.518s` / `OK (skipped=15)`, ShellCheck OK.
+- **RV4-1**: lista para revisión/fusión posterior del PR #14 dentro de su
+  alcance acotado; **NPS-006 sigue STAGED** y no se declara resuelto para el
+  catálogo completo. Requisitos RV4-2 en `docs/RECIPE-V4.md` §8 (selección de
+  catálogo v4, flake canónico, bootstrap seeds, binary cache v4 firmada,
+  compatibilidad mixta, migración reversible de perfiles, rollback, transición
+  de distribución pública, integración reuse/snapshot/batch/repo-pilot y
+  cualificación nativa aarch64/payloads).
+- **Evidencia**: `docs/evidence/recipe-v4-2026-12-31.md` §5–§6,
+  `docs/PROFILE-LOCKS-AND-PYTHON.md`, `docs/PATCHES.md`.
+
 ## Recipe v4 RV4-1 y correcciones base de locks/Python (2026-12-31, sesión 71)
 
 - **Estado Git**: rama `feat/recipe-v4-immutable-builders` sobre `main`
