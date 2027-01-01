@@ -147,6 +147,29 @@ if [ -n "$recipe_v4_seed" ] || [ -n "$recipe_v4_manifest" ] \
   note "toolchain Recipe v4 importado: $(python3 -c \
     'import json,sys; d=json.load(open(sys.argv[1])); print(d["toolchainId"], "componentes="+str(d["components"]))' \
     "$WORK/recipe-v4-toolchain-seed-import.json")"
+  # Raíces GC: los inputs inmutables del builder (54 outputs + 54 .drv) deben
+  # sobrevivir a `nix store gc` / `nix-collect-garbage` tras la instalación.
+  python3 - "$recipe_v4_manifest" \
+      "$PREFIX/nix/var/nix/gcroots/recipe-v4-toolchain" <<'GCROOTS'
+import json, os, sys
+manifest = json.load(open(sys.argv[1], encoding="utf-8"))
+root_dir = sys.argv[2]
+os.makedirs(root_dir, exist_ok=True)
+count = 0
+for name, comp in sorted((manifest.get("components") or {}).items()):
+    for key in ("outPath", "drvPath"):
+        target = comp.get(key)
+        if not isinstance(target, str) or not target:
+            continue
+        link = os.path.join(root_dir, f"{name}-{key}")
+        tmp = link + ".tmp"
+        if os.path.lexists(tmp):
+            os.unlink(tmp)
+        os.symlink(target, tmp)
+        os.replace(tmp, link)
+        count += 1
+print(count)
+GCROOTS
 fi
 
 METADATA_PUBKEY_FILE=${METADATA_PUBKEY_FILE:-$REPO_ROOT/keys/catalog-metadata.pub.pem}
@@ -700,6 +723,10 @@ if [ -n "$recipe_v4_seed" ]; then
     "$PREFIX/nix/etc/recipe-v4-toolchain.json"
   install -m 644 "$recipe_v4_seed" \
     "$PREFIX/nix/etc/recipe-v4-toolchain-seed.json"
+  [ -f "$recipe_v4_manifest.sig" ] && install -m 644 \
+    "$recipe_v4_manifest.sig" "$PREFIX/nix/etc/recipe-v4-toolchain.json.sig" || true
+  [ -f "$recipe_v4_seed.sig" ] && install -m 644 \
+    "$recipe_v4_seed.sig" "$PREFIX/nix/etc/recipe-v4-toolchain-seed.json.sig" || true
 fi
 
 # Catálogo pkg del bootstrap: en modo flake es el publicado y ya verificado

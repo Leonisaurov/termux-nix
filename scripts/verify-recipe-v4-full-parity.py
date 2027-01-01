@@ -175,6 +175,11 @@ def main(argv: list[str] | None = None) -> int:
         repair_wrappers = {}
         matched = 0
         drv_content_checked = 0
+        sample_eval = {
+            k: {"type": type(eval_packages[k]).__name__,
+                "value": str(eval_packages[k])[:200]}
+            for k in sorted(eval_packages)[:3]
+        }
         for attr in sorted(packages):
             pkg = packages[attr]
             if not isinstance(pkg, dict):
@@ -315,6 +320,7 @@ def main(argv: list[str] | None = None) -> int:
             "missing": sorted(missing),
             "mismatches": mismatches,
             "repairWrappers": repair_wrappers,
+            "evalSample": sample_eval,
             "allowedAliases": sorted(allowed_aliases),
             "evaluatedJsonSha256": eval_json_sha,
             "reconciliation": reconciliation,

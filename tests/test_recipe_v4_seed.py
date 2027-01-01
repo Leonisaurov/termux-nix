@@ -110,6 +110,14 @@ class ToolchainSeedTests(unittest.TestCase):
         self.assertIn("deben indicarse juntos", text)
         self.assertIn("recipe-v4-toolchain.json", text)
         self.assertIn("recipe-v4-toolchain-seed.json", text)
+        # RV4-GAP-001/5: el catálogo v4 exige seed autenticado y coherente,
+        # y las raíces GC y firmas del toolchain se conservan en el prefijo.
+        self.assertIn("recipe_v4_catalog_verdict", text)
+        self.assertIn("el catálogo requiere Recipe v4 y falta el seed", text)
+        self.assertIn("recipeV4Contract no coincide", text)
+        self.assertIn("gcroots/recipe-v4-toolchain", text)
+        self.assertIn("recipe-v4-toolchain.json.sig", text)
+        self.assertIn("recipe-v4-toolchain-seed.json.sig", text)
 
     def test_import_verifica_todos_los_componentes_y_no_muta_sin_firma(self):
         log = self.base / "nix-store.log"
