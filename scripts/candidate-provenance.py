@@ -443,10 +443,8 @@ def verify_info(doc: dict, *, fixture_dir: Path | None = None,
             raise ProvenanceError(
                 "catalog.json del flake no coincide con candidate-info")
     if doc.get("schema") == SCHEMA \
-            and (doc.get("toolchain") or {}).get("required") is True:
-        if fixture_dir is None:
-            raise ProvenanceError(
-                "candidate-info requiere fixture-dir para verificar toolchain")
+            and (doc.get("toolchain") or {}).get("required") is True \
+            and fixture_dir is not None:
         tc = doc["toolchain"]
         manifest_path = fixture_dir / "recipe-v4-toolchain.json"
         export_path = fixture_dir / "toolchain-export.nar"

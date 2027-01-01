@@ -15,10 +15,13 @@ index dbb75a6..677a66c 100644
 
  struct FdLock
 diff --git a/src/libstore/pathlocks.cc b/src/libstore/pathlocks.cc
-index d20fe91..14c82b9 100644
+index d20fe91..7c4f27d 100644
 --- a/src/libstore/pathlocks.cc
 +++ b/src/libstore/pathlocks.cc
-@@ -3,6 +3,8 @@
+@@ -1,8 +1,11 @@
+ #include "nix/store/pathlocks.hh"
+ #include "nix/util/util.hh"
++#include "nix/util/logging.hh"
 
  #include <cerrno>
  #include <cstdlib>
@@ -27,7 +30,7 @@ index d20fe91..14c82b9 100644
 
  namespace nix {
 
-@@ -31,4 +33,88 @@ void PathLocks::setDeletion(bool deletePaths)
+@@ -31,4 +34,88 @@ void PathLocks::setDeletion(bool deletePaths)
      this->deletePaths = deletePaths;
  }
 
@@ -117,14 +120,15 @@ index d20fe91..14c82b9 100644
 +
  } // namespace nix
 diff --git a/src/libstore/profiles.cc b/src/libstore/profiles.cc
-index c5c9047..ffd5597 100644
+index c5c9047..159312a 100644
 --- a/src/libstore/profiles.cc
 +++ b/src/libstore/profiles.cc
-@@ -3,9 +3,14 @@
+@@ -3,9 +3,15 @@
  #include "nix/store/globals.hh"
  #include "nix/store/local-fs-store.hh"
  #include "nix/util/users.hh"
 +#include "nix/util/environment-variables.hh"
++#include "nix/util/logging.hh"
 +
 +#include <cerrno>
 +#include <cstdlib>
@@ -135,7 +139,7 @@ index c5c9047..ffd5597 100644
  #include <unistd.h>
 
  namespace nix {
-@@ -276,9 +281,74 @@ void switchGeneration(const std::filesystem::path & profile, std::optional<Gener
+@@ -276,9 +282,74 @@ void switchGeneration(const std::filesystem::path & profile, std::optional<Gener
      switchLink(profile, dst->path);
  }
 
