@@ -182,23 +182,20 @@ PY
 # Activar la generación pre-v4 del perfil alternativo para que el estado de
 # activación del prefijo corresponda al perfil que se va a migrar (igual que
 # en una instalación real, donde perfil y activación son coherentes).
-alt_gen=$(readlink "$ALT_PROFILE" 2>/dev/null || true)
+alt_link=$ALT_PROFILE
 alt_hops=0
-while [ -n "$alt_gen" ] && [ -L "$alt_gen" ]; do
+while [ -L "$alt_link" ]; do
   alt_hops=$((alt_hops + 1))
-  [ "$alt_hops" -le 40 ] || { alt_gen=''; break; }
-  alt_target=$(readlink "$alt_gen") || { alt_gen=''; break; }
+  [ "$alt_hops" -le 40 ] || { alt_link=''; break; }
+  alt_target=$(readlink "$alt_link") || { alt_link=''; break; }
   case "$alt_target" in
-    /*) alt_gen=$alt_target ;;
-    *) alt_gen="$(dirname "$alt_gen")/$alt_target" ;;
+    /*) alt_link=$alt_target ;;
+    *) alt_link="$(dirname "$alt_link")/$alt_target" ;;
   esac
 done
-# readlink sin canonicalizar conserva la ruta lógica /data/data/... que usa
-# profile_current_path() en termux-nix (no /data/com.termux/...).
-if [ -n "$alt_gen" ] && [ ! -L "$alt_gen" ] && [ ! -e "$alt_gen" ] \
-    && [ -L "$ALT_PROFILE" ]; then
-  alt_gen=$(readlink "$ALT_PROFILE")
-fi
+# Resolución lógica (sin canonicalizar) para conservar la ruta /data/data/...
+# que usa profile_current_path() en termux-nix.
+alt_gen=$alt_link
 [ -n "$alt_gen" ] || { bad "alt_profile_generation"; exit 1; }
 run_cmd activate_prev4_profile 900 env TERMUX_NIX_PROFILE="$ALT_PROFILE" \
   "$PREFIX/bin/termux-nix" activate --generation "$alt_gen" \
