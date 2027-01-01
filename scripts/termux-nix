@@ -5498,7 +5498,6 @@ cmd_migrate_profile() {
     done
     command -v python3 >/dev/null 2>&1 \
         || die "falta python3 para migrar el perfil"
-    profile_modern || die "se requiere el backend nix profile para migrar"
     local system helper fdir plan tmp changed bak prev
     helper=$NIX_ROOT/bin/termux-nix-migrate-profile.py
     if [ ! -f "$helper" ]; then
@@ -5506,12 +5505,13 @@ cmd_migrate_profile() {
     fi
     [ -f "$helper" ] || die "falta termux-nix-migrate-profile.py (reinstala el payload)"
     # Los locks de la transacción se adquieren ANTES de leer/fijar el perfil,
-    # el flake y el catálogo objetivo.
+    # el flake, el catálogo objetivo o el propio backend del perfil.
     TERMUX_NIX_ALLOW_MIGRATE_TX_RECOVERY=1 lock_acquire
     if ! migrate_tx_recover; then
         lock_release
         die "no se pudo recuperar la transacción de migración pendiente"
     fi
+    profile_modern || { lock_release; die "se requiere el backend nix profile para migrar"; }
     if [ "$recover_only" -eq 1 ]; then
         note "sin transacciones de migración pendientes"
         lock_release

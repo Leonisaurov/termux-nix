@@ -1,0 +1,30 @@
+{
+  "arch": "x86_64",
+  "catalogId": "448f745b21d379c814821671013624b0a13cdced867fd6b912fba63fed9863fd",
+  "components": {
+    "catalog.tsv": {
+      "sha256": "de8b4d18eff684590d51e9c74faceb3669955dee5b9e1f4106a6b3d54cdec6ba",
+      "size": 386098
+    },
+    "catalog.tsv.sig": {
+      "sha256": "5b862e33c511c96eb3fa998eea4771e62abc314f66d30c7c6985be6e320b9f1e",
+      "size": 64
+    },
+    "termux-flake.tar.gz": {
+      "sha256": "b4207b9d93c51b0448e9badc2d22a56c9d390317ca4ad12435d07dc1d51111a7",
+      "size": 14279379
+    },
+    "termux-flake.tar.gz.sig": {
+      "sha256": "b9f82ae66a7331f257eafac206d3c3f8dba38edfcde060ba2fff3e725f406212",
+      "size": 64
+    }
+  },
+  "generated": "2027-01-01T21:30:40Z",
+  "privateOnly": true,
+  "published": false,
+  "recipeVersion": 4,
+  "schema": 1,
+  "snapshot": "ad020842c35772d261b5191954bf8d0adc097c148ce54d93d4aff33024dfea87",
+  "toolchainDigest": "sha256:819b0a64f585ce603525271ffb360c1ffc17526a8fdf497d3b350cea70ded416",
+  "toolchainId": "termux-recipe-v4-x86_64-819b0a64f585ce60"
+}

@@ -377,3 +377,99 @@ bash ci/recipe-v4-full-catalog.sh --arch x86_64 \
 gh workflow run recipe-v4-catalog.yml --repo Leonisaurov/termux-nix \
   --ref feat/recipe-v4-immutable-builders -f arch=both
 ```
+
+## 10. Cierre de integración RV4-3 (2027-01-01)
+
+### 10.1 Snapshot consumible y procedencia (RV4-GAP-001)
+
+- `scripts/recipe-v4-private-catalog.py` es el cierre firmado único:
+  1. firma `catalog.tsv`, `termux-flake.tar.gz`, manifiesto/export/descriptor
+     del toolchain con la clave Ed25519 de metadatos;
+  2. construye `snapshot.json` con el conjunto completo de componentes
+     obligatorios (`catalog.tsv`, `catalog.tsv.sig`, `termux-flake.tar.gz`,
+     `termux-flake.tar.gz.sig`), calcula el id canónico con la misma fórmula
+     que `snapshot_check()` de `scripts/termux-nix` y firma el snapshot ya
+     completado;
+  3. ata el seed autenticado y la identidad del toolchain a la misma
+     generación;
+  4. genera y firma `candidate-info.json` schema 2;
+  5. verifica el artefacto con los consumidores reales:
+     `snapshot_check()` de `scripts/termux-nix`, `candidate-provenance.py` y
+     `recipe-v4-toolchain-seed.py`.
+- `ci/recipe-v4-full-catalog.sh` usa ese cierre con `--key-file` obligatorio y
+  `--pubkey`; `ci/recipe-v4-catalog.yml` pasa clave pública, commit/ref fuente
+  y `--nix-parity`. Casos negativos cubiertos en
+  `tests/test_recipe_v4_private_catalog.py`: firma incorrecta/ausente,
+  arquitectura incorrecta, toolchain incorrecto, componente alterado,
+  metadata v4 obligatoria ausente y seed ausente.
+
+### 10.2 Migración real entre generaciones (RV4-GAP-002)
+
+- `scripts/termux-nix-migrate-profile.py` migra elementos planos legacy **y**
+  elementos canónicos de generaciones anteriores cuyo `outPath` no coincide con
+  el catálogo objetivo. Política `all-termux-catalog` o selección explícita
+  `--package NAME`; `--target-recipe-version N` restringe la generación
+  objetivo. Un paquete no seleccionado se preserva sin tocar; prioridades y
+  elementos inactivos se conservan.
+- El plan registra `source` (hashes del manifiesto, catálogo, flake y
+  `catalogId`/generaciones/toolchain) y, por paquete, `oldElements` (elemento,
+  tipo, storePaths, prioridad, estado) y `target` (outPath, drvPath,
+  publishedDrvPath, toolchain, receta).
+- `termux-nix migrate-profile` adquiere `EXT_LOCK` → `$PROFILE.lock` →
+  `$STATE_DIR/lock.flock` **antes** de leer o fijar el perfil, el flake y el
+  catálogo. Antes de mutar revalida el pin exacto con el subcomando
+  `verify-source` (rechaza plan obsoleto o mutación competidora). Admite
+  `--plan-out FILE`, `--apply-plan FILE` y `--recover`; la aplicación sigue
+  usando `nix profile add --remove-element` atómico cuando el Nix lo soporta.
+
+### 10.3 Rollback transaccional del catálogo (RV4-GAP-003)
+
+- El respaldo de migración conserva: `$CONF_DIR/current` (puntero al snapshot
+  content-addressed), `catalog.tsv(.sig)`, la vista estable
+  `$CONF_DIR/termux-flake` (por `dir-sync` desde el snapshot cuando coincide),
+  `flake-registry.json`, manifiesto/seed del toolchain (y firmas),
+  `nix.conf` de `$CONF_DIR` y `$PREFIX/etc/nix`, `activation.current` y
+  `activation.tsv`.
+- **Nunca** se sobrescriben ficheros dentro de `$CONF_DIR/snapshots/<sid>`: el
+  rollback solo restaura el enlace `current` y materializa la vista estable
+  desde el snapshot inmutable correspondiente.
+- Transacción durable en `$STATE_DIR/.profile-migrate.tx` con fases
+  (`prepared`, `mutating`, `mutated`, `activating`, `committed`,
+  `rolled-back`) y registro en `<backup>/phases.tsv`. Cualquier operación con
+  tx pendiente falla cerrado; `migrate-profile` la recupera antes de continuar
+  (`--recover` explícito también). La recuperación y el rollback son
+  idempotentes.
+- Tests en `tests/test_profile_migration.py`: migración canónica v1→v4 y mixta,
+  selección explícita, plan obsoleto/mutación de perfil y catálogo, espera de
+  locks antes de leer el perfil, rollback completo con dos snapshots
+  content-addressed intactos y rollback repetido, recuperación de tx tras
+  interrupción y fallo en activación.
+
+### 10.4 Paridad Nix del catálogo completo
+
+- `scripts/verify-recipe-v4-full-parity.py` evalúa con Nix 2.36 el attrset
+  completo `packages.<system>` (y `checks.<system>` para los dos wrappers de
+  reparación `vim`/`neovim`) con 2 procesos Nix por arquitectura, compara
+  `drvPath`/`outPath` con `catalog.json`, verifica el contenido materializado
+  de cada `.drv` y reconcilia stanzas APT crudas contra paquetes únicos
+  seleccionados. Conserva `versionViolations`/`closureConflicts` y marca
+  explícitamente `installabilityClaimed=false`.
+
+### 10.5 Bootstrap, cache y cualificación integrada
+
+- `.github/workflows/recipe-v4-integrated.yml` construye para x86_64 y aarch64:
+  toolchain S1 v1, catálogo privado v4 completo firmado (snapshot + schema 2),
+  cache binaria privada firmada con derivaciones v4 reales construidas en
+  Termux Runtime, y bootstrap privado con Nix revisión 6, scripts actuales,
+  seed autenticado y perfil sembrado.
+- `scripts/build-bootstrap.sh` exige seed autenticado cuando el catálogo declara
+  Recipe v4, rechaza desajustes catálogo/toolchain y sin autenticación, y crea
+  raíces GC para los 108 inputs inmutables (54 outputs + 54 `.drv`).
+- `ci/recipe-v4-integrated-runtime.sh` cualifica en Termux Runtime (sin Nix
+  simulado): identidad Nix revisión 6, bootstrap/snapshot/toolchain firmados,
+  perfil fresco v4, Python/python-pip/python-yt-dlp, git/ripgrep, Vim/Neovim
+  funcionales, sustitución autenticada desde la cache privada, rechazo de
+  narinfo sin firma, ejecución real de `bzip2` v4 desde su `.deb` en la cache,
+  `pkg`/`nix profile` interop, reinstalación, GC y persistencia entre sesiones.
+- `ci/recipe-v4-migration-runtime.sh` crea con Nix real un perfil canónico v1
+  + v4, ejecuta la migración a v4 y el rollback.

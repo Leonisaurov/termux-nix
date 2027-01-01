@@ -276,7 +276,6 @@ python3 -m http.server "$port" --bind 127.0.0.1 --directory "$stage" \
 server_pid=$!
 cleanup_server() {
   kill "$server_pid" 2>/dev/null || true
-  rm -rf "$prefix" 2>/dev/null || true
 }
 trap cleanup_server EXIT
 ready=0
@@ -289,6 +288,10 @@ done
 [ "$ready" -eq 1 ] || die "servidor local de cache no respondió"
 
 echo "== [$arch] construir bootstrap privado con build-bootstrap.sh"
+# El store de la fase de catálogo/fixture tiene directorios de solo lectura;
+# build-bootstrap comienza recreando $PREFIX desde cero.
+chmod -R u+w "$prefix" 2>/dev/null || true
+rm -rf "$prefix" 2>/dev/null || true
 boot_out="$out_dir/bootstrap-$arch.tar.gz"
 boot_work="$work_dir/bootstrap-work-$arch"
 rm -rf "$boot_work"

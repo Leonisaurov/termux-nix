@@ -1,0 +1,517 @@
+{
+  "allowedAliases": [
+    "bashInteractive"
+  ],
+  "arch": "aarch64",
+  "catalogPackages": 3078,
+  "commands": [
+    [
+      "nix",
+      "--extra-experimental-features",
+      "nix-command flakes",
+      "eval",
+      "--json",
+      "--apply",
+      "ps: builtins.mapAttrs (n: p: { drv = p.drvPath; out = p.outPath; }) ps",
+      "path:/home/runner/work/_temp/rv4-catalog-aarch64/flake#packages.aarch64-android"
+    ],
+    [
+      "nix",
+      "--extra-experimental-features",
+      "nix-command flakes",
+      "eval",
+      "--json",
+      "--apply",
+      "ps: builtins.mapAttrs (n: p: { drv = p.drvPath; out = p.outPath; }) ps",
+      "path:/home/runner/work/_temp/rv4-catalog-aarch64/flake#checks.aarch64-android"
+    ]
+  ],
+  "drvContentChecked": 3078,
+  "evalSample": {
+    "0verkill": {
+      "type": "dict",
+      "value": "{'drv': '/data/data/com.termux/files/usr/nix/store/mx9d20ys8hx4g50v5zmnllsnwxz6gxxg-termux-0verkill-1_0.16-1-aarch64.drv', 'out': '/data/data/com.termux/files/usr/nix/store/db2vdk57vpgfn3aq1a9yy12paf5"
+    },
+    "2048-c": {
+      "type": "dict",
+      "value": "{'drv': '/data/data/com.termux/files/usr/nix/store/rvbq611ixpkyhl1210xcfihn386kdqwc-termux-2048-c-1_1.0.5-aarch64.drv', 'out': '/data/data/com.termux/files/usr/nix/store/ibai0fc8pkh6kspmvyvwgknkbm8ly3"
+    },
+    "2ping": {
+      "type": "dict",
+      "value": "{'drv': '/data/data/com.termux/files/usr/nix/store/61a73y93p7q27sf9aacfg2j9283ml44m-termux-2ping-4.6.1-1-all.drv', 'out': '/data/data/com.termux/files/usr/nix/store/87wrbiwvi9dzc53sdvpxxx2wvd8blgrb-te"
+    }
+  },
+  "evaluatedJsonSha256": "c23219f08a0a22a9b9b6a5959fe3e5d493bb558e5685a04bd3a7fbc3986b1839",
+  "evaluatedPackages": 3079,
+  "evaluationProcesses": 2,
+  "explicitFailureReasons": {
+    "closureConflicts": [
+      {
+        "found": "17.0.21.1",
+        "kind": "breaks",
+        "op": null,
+        "other": "openjdk-17",
+        "package": "bazel",
+        "version": null
+      },
+      {
+        "found": "3.8.2-4",
+        "kind": "conflicts",
+        "op": null,
+        "other": "bison",
+        "package": "byacc",
+        "version": null
+      },
+      {
+        "found": "8.0.34-2",
+        "kind": "conflicts",
+        "op": null,
+        "other": "dotnet-host-8.0",
+        "package": "dotnet-host-10.0",
+        "version": null
+      },
+      {
+        "found": "9.0.23-3",
+        "kind": "conflicts",
+        "op": null,
+        "other": "dotnet-host-9.0",
+        "package": "dotnet-host-10.0",
+        "version": null
+      },
+      {
+        "found": "8.0.34-2",
+        "kind": "conflicts",
+        "op": null,
+        "other": "dotnet-host-8.0",
+        "package": "dotnet-host-11.0",
+        "version": null
+      },
+      {
+        "found": "9.0.23-3",
+        "kind": "conflicts",
+        "op": null,
+        "other": "dotnet-host-9.0",
+        "package": "dotnet-host-11.0",
+        "version": null
+      },
+      {
+        "found": "10.0.16-2",
+        "kind": "conflicts",
+        "op": null,
+        "other": "dotnet-host-10.0",
+        "package": "dotnet-host-11.0",
+        "version": null
+      },
+      {
+        "found": "8.0.34-2",
+        "kind": "conflicts",
+        "op": null,
+        "other": "dotnet-host-8.0",
+        "package": "dotnet-host-9.0",
+        "version": null
+      },
+      {
+        "found": "8.0.34-2",
+        "kind": "conflicts",
+        "op": null,
+        "other": "dotnet8.0",
+        "package": "dotnet10.0",
+        "version": null
+      },
+      {
+        "found": "9.0.23-3",
+        "kind": "conflicts",
+        "op": null,
+        "other": "dotnet9.0",
+        "package": "dotnet10.0",
+        "version": null
+      },
+      {
+        "found": "8.0.34-2",
+        "kind": "conflicts",
+        "op": null,
+        "other": "dotnet8.0",
+        "package": "dotnet11.0",
+        "version": null
+      },
+      {
+        "found": "9.0.23-3",
+        "kind": "conflicts",
+        "op": null,
+        "other": "dotnet9.0",
+        "package": "dotnet11.0",
+        "version": null
+      },
+      {
+        "found": "10.0.16-2",
+        "kind": "conflicts",
+        "op": null,
+        "other": "dotnet10.0",
+        "package": "dotnet11.0",
+        "version": null
+      },
+      {
+        "found": "8.0.34-2",
+        "kind": "conflicts",
+        "op": null,
+        "other": "dotnet8.0",
+        "package": "dotnet9.0",
+        "version": null
+      },
+      {
+        "found": "10.7p2",
+        "kind": "conflicts",
+        "op": null,
+        "other": "openssh",
+        "package": "dropbear",
+        "version": null
+      },
+      {
+        "found": "18.11.10",
+        "kind": "conflicts",
+        "op": null,
+        "other": "teleport-tsh",
+        "package": "etsh",
+        "version": null
+      },
+      {
+        "found": "3.1jupp41-4",
+        "kind": "conflicts",
+        "op": null,
+        "other": "jupp",
+        "package": "joe",
+        "version": null
+      },
+      {
+        "found": "4.8",
+        "kind": "conflicts",
+        "op": null,
+        "other": "joe",
+        "package": "jupp",
+        "version": null
+      },
+      {
+        "found": "2.3.14-1",
+        "kind": "conflicts",
+        "op": null,
+        "other": "unixodbc",
+        "package": "libiodbc",
+        "version": null
+      },
+      {
+        "found": "1:1.5.8.pl02",
+        "kind": "conflicts",
+        "op": null,
+        "other": "xorriso",
+        "package": "libisoburn",
+        "version": null
+      },
+      {
+        "found": "1:6.4.2",
+        "kind": "conflicts",
+        "op": null,
+        "other": "libblocksruntime",
+        "package": "libobjc2",
+        "version": null
+      },
+      {
+        "found": "3.45.4798-2",
+        "kind": "breaks",
+        "op": null,
+        "other": "tsduck-plugins",
+        "package": "libtsduck",
+        "version": null
+      },
+      {
+        "found": "4.4.1-2",
+        "kind": "conflicts",
+        "op": null,
+        "other": "make-guile",
+        "package": "make",
+        "version": null
+      },
+      {
+        "found": "4.4.1-1",
+        "kind": "conflicts",
+        "op": null,
+        "other": "make",
+        "package": "make-guile",
+        "version": null
+      },
+      {
+        "found": "4.3.0",
+        "kind": "conflicts",
+        "op": null,
+        "other": "mp3cat-go",
+        "package": "mp3cat",
+        "version": null
+      },
+      {
+        "found": "0.5-2",
+        "kind": "conflicts",
+        "op": null,
+        "other": "mp3cat",
+        "package": "mp3cat-go",
+        "version": null
+      },
+      {
+        "found": "2.13.0-1",
+        "kind": "conflicts",
+        "op": null,
+        "other": "ncdu2",
+        "package": "ncdu",
+        "version": null
+      },
+      {
+        "found": "2.13.0-1",
+        "kind": "breaks",
+        "op": null,
+        "other": "ncdu2",
+        "package": "ncdu",
+        "version": null
+      },
+      {
+        "found": "1.24.1-1",
+        "kind": "conflicts",
+        "op": null,
+        "other": "ncdu",
+        "package": "ncdu2",
+        "version": null
+      },
+      {
+        "found": "1.24.1-1",
+        "kind": "breaks",
+        "op": null,
+        "other": "ncdu",
+        "package": "ncdu2",
+        "version": null
+      },
+      {
+        "found": "0.14.0~dev-198+g3b6b2a30f4-0",
+        "kind": "conflicts",
+        "op": null,
+        "other": "neovim-nightly",
+        "package": "neovim",
+        "version": null
+      },
+      {
+        "found": "0.14.0~dev-198+g3b6b2a30f4-0",
+        "kind": "breaks",
+        "op": null,
+        "other": "neovim-nightly",
+        "package": "neovim",
+        "version": null
+      },
+      {
+        "found": "0.13.0-1",
+        "kind": "conflicts",
+        "op": null,
+        "other": "neovim",
+        "package": "neovim-nightly",
+        "version": null
+      },
+      {
+        "found": "0.13.0-1",
+        "kind": "breaks",
+        "op": null,
+        "other": "neovim",
+        "package": "neovim-nightly",
+        "version": null
+      },
+      {
+        "found": "8.0.34-2",
+        "kind": "conflicts",
+        "op": null,
+        "other": "netstandard-targeting-pack-2.1-8.0",
+        "package": "netstandard-targeting-pack-2.1-9.0",
+        "version": null
+      },
+      {
+        "found": "4.0.0-4",
+        "kind": "conflicts",
+        "op": null,
+        "other": "pick",
+        "package": "nmh",
+        "version": null
+      },
+      {
+        "found": "24.24.0-1",
+        "kind": "conflicts",
+        "op": null,
+        "other": "nodejs-lts",
+        "package": "nodejs",
+        "version": null
+      },
+      {
+        "found": "26.15.1",
+        "kind": "conflicts",
+        "op": null,
+        "other": "nodejs",
+        "package": "nodejs-lts",
+        "version": null
+      },
+      {
+        "found": "2026.95",
+        "kind": "conflicts",
+        "op": null,
+        "other": "dropbear",
+        "package": "openssh",
+        "version": null
+      },
+      {
+        "found": "1.8-4",
+        "kind": "conflicts",
+        "op": null,
+        "other": "nmh",
+        "package": "pick",
+        "version": null
+      },
+      {
+        "found": "9.2.2-1",
+        "kind": "conflicts",
+        "op": null,
+        "other": "valkey",
+        "package": "redis",
+        "version": null
+      },
+      {
+        "found": "9.2.2-1",
+        "kind": "breaks",
+        "op": null,
+        "other": "valkey",
+        "package": "redis",
+        "version": null
+      },
+      {
+        "found": "8.6.0-1",
+        "kind": "conflicts",
+        "op": null,
+        "other": "tsu",
+        "package": "sudo",
+        "version": null
+      },
+      {
+        "found": "5.4.0-2",
+        "kind": "conflicts",
+        "op": null,
+        "other": "etsh",
+        "package": "teleport-tsh",
+        "version": null
+      },
+      {
+        "found": "6.14.1-3",
+        "kind": "conflicts",
+        "op": null,
+        "other": "mono",
+        "package": "tin-summer",
+        "version": null
+      },
+      {
+        "found": "3.52.16-2",
+        "kind": "conflicts",
+        "op": null,
+        "other": "libiodbc",
+        "package": "unixodbc",
+        "version": null
+      },
+      {
+        "found": "1:8.12.2-1",
+        "kind": "conflicts",
+        "op": null,
+        "other": "redis",
+        "package": "valkey",
+        "version": null
+      },
+      {
+        "found": "1:8.12.2-1",
+        "kind": "breaks",
+        "op": null,
+        "other": "redis",
+        "package": "valkey",
+        "version": null
+      },
+      {
+        "found": "30",
+        "kind": "conflicts",
+        "op": null,
+        "other": "vulkan-loader-android",
+        "package": "vulkan-loader-generic",
+        "version": null
+      }
+    ],
+    "converterUnresolved": [],
+    "missingDependencies": [],
+    "versionViolations": [
+      {
+        "candidate": "libtsduck",
+        "dependency": "libtsduck",
+        "found": "3.46.5001",
+        "op": "=",
+        "package": "tsduck-plugins",
+        "wanted": "3.45.4798-2"
+      }
+    ]
+  },
+  "installabilityClaimed": false,
+  "kind": "termux-nix-recipe-v4-full-nix-eval-parity",
+  "matchedPackages": 3078,
+  "mismatches": [],
+  "missing": [],
+  "nixVersion": "nix (Nix) 2.36.0",
+  "note": "La paridad de evaluaci\u00f3n demuestra drvPath/outPath del inventario expuesto; no demuestra instalabilidad completa.",
+  "ok": true,
+  "reconciliation": {
+    "aptStanzas": 3080,
+    "arch": "aarch64",
+    "architectures": {
+      "aarch64": 2809,
+      "all": 271
+    },
+    "converterSelected": 3078,
+    "differenceExplanation": "stanzas crudas = nombres \u00fanicos + 2 stanzas duplicadas (se elige la versi\u00f3n m\u00e1s reciente por paquete)",
+    "duplicateExtraStanzas": 2,
+    "duplicates": {
+      "vim": {
+        "architectures": [
+          "aarch64"
+        ],
+        "stanzas": 2,
+        "versions": [
+          "9.2.1600",
+          "9.2.1650"
+        ]
+      },
+      "xxd": {
+        "architectures": [
+          "aarch64"
+        ],
+        "stanzas": 2,
+        "versions": [
+          "9.2.1600",
+          "9.2.1650"
+        ]
+      }
+    },
+    "exposedPackages": 3078,
+    "selectedEqualsUniqueNames": true,
+    "uniquePackageNames": 3078
+  },
+  "repairWrappers": {
+    "neovim": {
+      "baseDrvPath": "/data/data/com.termux/files/usr/nix/store/a38kg9dxl42qld6n4n2aj2cfddq1argw-termux-neovim-0.13.0-1-aarch64.drv",
+      "baseOutPath": "/data/data/com.termux/files/usr/nix/store/hl72w4rplbyy0a2zdfwl2g7kppnxp15f-termux-neovim-0.13.0-1-aarch64",
+      "wrapperDiffersFromBase": true,
+      "wrapperDrvPath": "/data/data/com.termux/files/usr/nix/store/1k3ql056csqxckw9vp83wwz39lg5ddy2-termux-neovim-0.13.0-1-aarch64-termux-repair.drv",
+      "wrapperOutPath": "/data/data/com.termux/files/usr/nix/store/zcrkmlrm4ixpdznwn97g2r7mn5n6gfhj-termux-neovim-0.13.0-1-aarch64-termux-repair"
+    },
+    "vim": {
+      "baseDrvPath": "/data/data/com.termux/files/usr/nix/store/2adb28yg1aqzkg59m2pknqzsc9gw3wih-termux-vim-9.2.1650-aarch64.drv",
+      "baseOutPath": "/data/data/com.termux/files/usr/nix/store/j2jkb039n68vmaydh065biyfpixppm9r-termux-vim-9.2.1650-aarch64",
+      "wrapperDiffersFromBase": true,
+      "wrapperDrvPath": "/data/data/com.termux/files/usr/nix/store/xx9hymzfjx2m0xsh89zgh74s2k8a9azz-termux-vim-9.2.1650-aarch64-termux-repair.drv",
+      "wrapperOutPath": "/data/data/com.termux/files/usr/nix/store/0swr09l5h3gr23kxciwr7ji5w1wi8ahf-termux-vim-9.2.1650-aarch64-termux-repair"
+    }
+  },
+  "schema": 1,
+  "system": "aarch64-android"
+}
