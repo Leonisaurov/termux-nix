@@ -47,8 +47,7 @@ jobs:
             scripts/termux-apt-to-nix.py scripts/gen-flake.py \
             scripts/gen-batch-nix.py scripts/repo-pilot.py \
             scripts/multirepo-catalog.py scripts/catalog-checkpoint.py \
-            scripts/candidate-provenance.py \
-            ci/recipe-v4-full-catalog.sh
+            scripts/candidate-provenance.py
           bash -n ci/recipe-v4-full-catalog.sh scripts/build-catalog.sh
           python3 -m unittest tests.test_recipe_v4 \
             tests.test_recipe_v4_seed tests.test_gen_flake \
