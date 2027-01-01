@@ -43,7 +43,9 @@ mkdir -p "$OUT_DIR" "$LOGS" "$CACHE_DIR"
 die() { echo "cache-build: $*" >&2; exit 1; }
 
 for f in flake/flake.nix convert/packages.json recipe-v4-toolchain.json \
+         recipe-v4-toolchain.json.sig \
          toolchain-export.nar recipe-v4-toolchain-seed.json \
+         recipe-v4-toolchain-seed.json.sig \
          keys/catalog-metadata.pub.pem cache-secret.key cache-public.key \
          scripts/recipe-v4-toolchain-seed.py scripts/prefetch-debs.py \
          scripts/gen-flake.py; do
