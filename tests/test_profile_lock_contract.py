@@ -325,6 +325,14 @@ class NativeProfileLockPatchContractTests(unittest.TestCase):
         self.assertIn("native_contention_alternate_profiles_and_bootstrap",
                       runtime)
         self.assertIn("native_releases_profile_lock_before_ext_lock", runtime)
+        # El hook nativo necesita el closure.py actual (subcomando `closure`).
+        for text in (runtime, microvm):
+            self.assertIn("termux-nix-closure.py", text)
+        workflow = (ROOT / ".github" / "workflows" /
+                    "baseline-regressions.yml").read_text(encoding="utf-8")
+        self.assertIn("termux-nix/scripts/$f:/data/data/com.termux/files/"
+                      "usr/share/rv4-fixed-tools/$f", workflow)
+        self.assertIn("termux-nix-closure.py", workflow)
 
 
 if __name__ == "__main__":

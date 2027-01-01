@@ -319,7 +319,8 @@ jobs:
           ft="$rootfs/data/com.termux/files/home/rv4-fixed-tools"
           mkdir -p "$ft"
           for f in termux-nix termux-nix-activate termux-nix-profile-hook \
-                   termux-nix-bootstrap nix-bootstrap-init; do
+                   termux-nix-bootstrap nix-bootstrap-init \
+                   termux-nix-closure.py; do
             install -m 755 "termux-nix/scripts/$f" "$ft/$f"
           done
           cp termux-nix/ci/baseline-regression-runtime.sh \
@@ -533,7 +534,8 @@ jobs:
           set -euo pipefail
           extra_args=()
           for f in termux-nix termux-nix-activate termux-nix-profile-hook \
-                   termux-nix-bootstrap nix-bootstrap-init; do
+                   termux-nix-bootstrap nix-bootstrap-init \
+                   termux-nix-closure.py; do
             extra_args+=(--extra "termux-nix/scripts/$f:/data/data/com.termux/files/usr/share/rv4-fixed-tools/$f")
           done
           extra_args+=(--extra "termux-nix/ci/baseline-microvm-final.sh:/data/data/com.termux/files/usr/bin/rv4-baseline-runtime.sh")

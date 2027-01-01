@@ -30,7 +30,8 @@ record() { printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> "$RESULTS"; }
 install_fixed_tools() {
     local f
     for f in termux-nix termux-nix-activate termux-nix-profile-hook \
-             termux-nix-bootstrap nix-bootstrap-init; do
+             termux-nix-bootstrap nix-bootstrap-init \
+             termux-nix-closure.py; do
         [ -f "$FIXED_TOOLS/$f" ] || {
             echo "FAIL: falta fixed tool $FIXED_TOOLS/$f" >&2
             return 1

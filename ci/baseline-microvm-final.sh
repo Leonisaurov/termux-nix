@@ -26,7 +26,8 @@ install_fixed_tools() {
     local f
     [ -d "$FIXED_TOOLS" ] || return 0
     for f in termux-nix termux-nix-activate termux-nix-profile-hook \
-             termux-nix-bootstrap nix-bootstrap-init; do
+             termux-nix-bootstrap nix-bootstrap-init \
+             termux-nix-closure.py; do
         [ -f "$FIXED_TOOLS/$f" ] || continue
         install -m 755 "$FIXED_TOOLS/$f" "$PREFIX/nix/bin/$f" || return 1
     done
