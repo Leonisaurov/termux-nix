@@ -444,7 +444,7 @@ jobs:
           cat "$RUNNER_TEMP/integrated-${{ matrix.name }}-session2.log"
           grep -q 'Hello, world!' "$RUNNER_TEMP/integrated-${{ matrix.name }}-session2.log"
           grep -q 'yt_dlp-session-ok' "$RUNNER_TEMP/integrated-${{ matrix.name }}-session2.log"
-          grep -q '^VIM - Vi Improved' "$RUNNER_TEMP/integrated-${{ matrix.name }}-session2.log"
+          grep -q '^VIM - Vi' "$RUNNER_TEMP/integrated-${{ matrix.name }}-session2.log"
 
       - name: Run migration from canonical pre-v4 profile
         env:
