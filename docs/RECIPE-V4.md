@@ -469,7 +469,7 @@ gh workflow run recipe-v4-catalog.yml --repo Leonisaurov/termux-nix \
   simulado): identidad Nix revisión 6, bootstrap/snapshot/toolchain firmados,
   perfil fresco v4, Python/python-pip/python-yt-dlp, git/ripgrep, Vim/Neovim
   funcionales, sustitución autenticada desde la cache privada, rechazo de
-  narinfo sin firma, ejecución real de `bzip2` v4 desde su `.deb` en la cache,
+  narinfo sin firma, ejecución real de `figlet` v4 desde su `.deb` en la cache,
   `pkg`/`nix profile` interop, reinstalación, GC y persistencia entre sesiones.
 - `ci/recipe-v4-migration-runtime.sh` crea con Nix real un perfil canónico v1
   + v4, ejecuta la migración a v4 y el rollback.
