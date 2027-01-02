@@ -183,6 +183,9 @@ jobs:
           from pathlib import Path
           out = Path(sys.argv[1])
           summary = json.loads((out / "catalog-summary.json").read_text())
+          parity = json.loads(
+              (out / "nix-eval-parity.json").read_text())
+          info = json.loads((out / "candidate-info.json").read_text())
           print(json.dumps({
               "arch": summary["arch"],
               "inventory": summary["inventory"],
@@ -190,6 +193,22 @@ jobs:
               "toolchainDigest": summary["toolchain"]["toolchainDigest"],
               "catalogId": summary["catalogId"],
               "snapshotId": summary.get("snapshotId"),
+              "candidateInfoSchema": info.get("schema"),
+              "nixEvalParity": {
+                  "ok": parity["ok"],
+                  "catalogPackages": parity["catalogPackages"],
+                  "evaluatedPackages": parity["evaluatedPackages"],
+                  "matchedPackages": parity["matchedPackages"],
+                  "drvContentChecked": parity["drvContentChecked"],
+                  "evaluationProcesses": parity["evaluationProcesses"],
+                  "repairWrappers": sorted(parity["repairWrappers"]),
+                  "reconciliation": {
+                      k: parity["reconciliation"][k]
+                      for k in ("aptStanzas", "uniquePackageNames",
+                                "duplicateExtraStanzas",
+                                "selectedEqualsUniqueNames")
+                  } if parity.get("reconciliation") else None,
+              },
               "privateOnly": summary["privateOnly"],
               "published": summary["published"],
           }, indent=2, sort_keys=True))
@@ -198,12 +217,12 @@ jobs:
           assert summary["inventory"]["exposedPackages"] > 3000
           assert summary["inventory"]["derivationReconstructionOk"] \
               == summary["inventory"]["exposedPackages"]
-          parity = json.loads(
-              (out / "nix-eval-parity.json").read_text())
           assert parity["ok"] is True, parity.get("mismatches")
           assert parity["matchedPackages"] == parity["catalogPackages"]
           assert parity["evaluationProcesses"] == 2
           assert parity["installabilityClaimed"] is False
+          assert info.get("schema") == 2
+          assert info["toolchain"]["required"] is True
           PY
 
       - name: Verificar firmas privadas y consumidores de producción
