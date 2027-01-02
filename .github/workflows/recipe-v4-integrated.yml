@@ -429,6 +429,23 @@ jobs:
           grep -q 'RESULTADO: FAILS=0' "$RUNNER_TEMP/integrated-${{ matrix.name }}.log"
           grep -q 'RV4_INTEGRATED_SUMMARY_JSON=' "$RUNNER_TEMP/integrated-${{ matrix.name }}.log"
 
+      - name: Verify session persistence (second Termux Runtime session)
+        run: |
+          set -euo pipefail
+          case "${{ matrix.fidelity }}" in
+            proot) termux_args=(--env "integrated-${{ matrix.name }}" --backend proot) ;;
+            fast)
+              termux_args=(--env "integrated-${{ matrix.name }}" --profile android --fidelity fast)
+              if [ "${{ matrix.selinux }}" = simulated ]; then
+                termux_args+=(--selinux simulated)
+              fi ;;
+          esac
+          bash proot-termux/termux-runtime/termux run "${termux_args[@]}" --             bash -lc 'test -x /data/data/com.termux/files/usr/bin/vim && hello && python3 -c "import yt_dlp, msgpack; print(\"yt_dlp-session-ok\")" && vim --version | head -1'             > "$RUNNER_TEMP/integrated-${{ matrix.name }}-session2.log" 2>&1
+          cat "$RUNNER_TEMP/integrated-${{ matrix.name }}-session2.log"
+          grep -q 'Hello, world!' "$RUNNER_TEMP/integrated-${{ matrix.name }}-session2.log"
+          grep -q 'yt_dlp-session-ok' "$RUNNER_TEMP/integrated-${{ matrix.name }}-session2.log"
+          grep -q '^VIM - Vi Improved' "$RUNNER_TEMP/integrated-${{ matrix.name }}-session2.log"
+
       - name: Run migration from canonical pre-v4 profile
         env:
           BACKEND_LABEL: termux-runtime-${{ matrix.name }}-migration-x86_64
@@ -452,25 +469,6 @@ jobs:
           echo "integrated migration rc=$rc"
           [ "$rc" -eq 0 ]
           grep -q 'RESULTADO: FAILS=0' "$RUNNER_TEMP/integrated-migration-${{ matrix.name }}.log"
-
-      - name: Verify session persistence (second Termux Runtime session)
-        run: |
-          set -euo pipefail
-          case "${{ matrix.fidelity }}" in
-            proot) termux_args=(--env "integrated-${{ matrix.name }}" --backend proot) ;;
-            fast)
-              termux_args=(--env "integrated-${{ matrix.name }}" --profile android --fidelity fast)
-              if [ "${{ matrix.selinux }}" = simulated ]; then
-                termux_args+=(--selinux simulated)
-              fi ;;
-          esac
-          bash proot-termux/termux-runtime/termux run "${termux_args[@]}" -- \
-            bash -lc 'hello && python3 -c "import yt_dlp, msgpack; print(\"yt_dlp-session-ok\")" && vim --version | head -1' \
-            > "$RUNNER_TEMP/integrated-${{ matrix.name }}-session2.log" 2>&1
-          cat "$RUNNER_TEMP/integrated-${{ matrix.name }}-session2.log"
-          grep -q 'Hello, world!' "$RUNNER_TEMP/integrated-${{ matrix.name }}-session2.log"
-          grep -q 'yt_dlp-session-ok' "$RUNNER_TEMP/integrated-${{ matrix.name }}-session2.log"
-          grep -qi 'VIM' "$RUNNER_TEMP/integrated-${{ matrix.name }}-session2.log"
 
       - name: Extract runtime evidence
         if: always() && !cancelled()
