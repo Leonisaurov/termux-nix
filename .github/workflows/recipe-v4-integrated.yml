@@ -638,6 +638,7 @@ jobs:
             --mode auto --timeout 14400 --network --pty \
             --json-out "$RUNNER_TEMP/integrated-microvm-exec.json" \
             --env RV4_BACKEND_LABEL=microvm-aarch64-selinux-enforcing-integrated-v4 \
+            --env RV4_LOW_MEMORY=1 \
             --env EXPECTED=/data/data/com.termux/files/usr/share/rv4-integrated/expected-v4.json \
             --env RV4_PRIVATE_CACHE_DIR=/data/data/com.termux/files/usr/share/rv4-integrated/private-cache \
             --env RV4_NEOVIM_GATE=/data/data/com.termux/files/usr/share/rv4-integrated/android-neovim-functional-gate.sh \

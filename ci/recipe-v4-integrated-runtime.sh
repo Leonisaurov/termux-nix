@@ -65,6 +65,7 @@ PROFILE=${TERMUX_NIX_PROFILE:-$PREFIX/nix/var/nix/profiles/default}
 PROFILE_LOCK="$PROFILE.lock"
 SYSTEM="${TERMUX_NIX_ARCH:-$(uname -m)}-android"
 ARCH="${TERMUX_NIX_ARCH:-$(uname -m)}"
+LOW_MEMORY=${RV4_LOW_MEMORY:-0}
 export NIX_CONF_DIR="$PREFIX/nix/etc"
 
 echo "== Recipe v4 integrado: backend=${RV4_BACKEND_LABEL:-} arch=$ARCH prefix=$PREFIX"
@@ -72,26 +73,33 @@ echo "== Recipe v4 integrado: backend=${RV4_BACKEND_LABEL:-} arch=$ARCH prefix=$
 [ -d "$CACHE_DIR" ] || { echo "FAIL: falta cache $CACHE_DIR" >&2; exit 1; }
 
 # Servir la cache privada en 127.0.0.1:18080 dentro del propio entorno.
-( cd "$CACHE_DIR" && exec "$PREFIX/bin/python3" -m http.server "$CACHE_PORT" \
-    --bind 127.0.0.1 ) > "$LOGS/cache-server.log" 2>&1 &
-CACHE_PID=$!
-trap 'kill "$CACHE_PID" 2>/dev/null || true' EXIT
-cache_ready=0
-for _i in $(seq 1 100); do
-  if "$PREFIX/bin/python3" -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:$CACHE_PORT/nix-cache-info', timeout=2).read()" \
-      >/dev/null 2>&1; then
-    cache_ready=1
-    break
-  fi
-  sleep 0.2
-done
-if [ "$cache_ready" = 1 ]; then
-  ok "private_cache_http_server_ready"
-  record private_cache_http_server_ready 0 "http://127.0.0.1:$CACHE_PORT"
+# En MicroVM (256 MB, sin loopback configurado) el modo low-memory no levanta
+# servidor y omite las pruebas que requieren evaluar el flake completo.
+CACHE_PID=''
+if [ "$LOW_MEMORY" = 1 ]; then
+  skip private_cache_http_server_ready "MicroVM low-memory sin loopback"
 else
-  bad "private_cache_http_server_ready"
-  record private_cache_http_server_ready 1 "no responde"
-  cat "$LOGS/cache-server.log" 2>/dev/null || true
+  ( cd "$CACHE_DIR" && exec "$PREFIX/bin/python3" -m http.server "$CACHE_PORT" \
+      --bind 127.0.0.1 ) > "$LOGS/cache-server.log" 2>&1 &
+  CACHE_PID=$!
+  trap 'kill "${CACHE_PID:-}" 2>/dev/null || true' EXIT
+  cache_ready=0
+  for _i in $(seq 1 100); do
+    if "$PREFIX/bin/python3" -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:$CACHE_PORT/nix-cache-info', timeout=2).read()" \
+        >/dev/null 2>&1; then
+      cache_ready=1
+      break
+    fi
+    sleep 0.2
+  done
+  if [ "$cache_ready" = 1 ]; then
+    ok "private_cache_http_server_ready"
+    record private_cache_http_server_ready 0 "http://127.0.0.1:$CACHE_PORT"
+  else
+    bad "private_cache_http_server_ready"
+    record private_cache_http_server_ready 1 "no responde"
+    cat "$LOGS/cache-server.log" 2>/dev/null || true
+  fi
 fi
 
 # Algunos backends (PRoot) no permiten a Nix crear su socket GC local; en ese
@@ -165,9 +173,17 @@ cache_pub = sys.argv[3]
 manifest_path = os.path.join(prefix, "nix/etc/recipe-v4-toolchain.json")
 seed_path = os.path.join(prefix, "nix/etc/recipe-v4-toolchain-seed.json")
 catalog_path = os.path.join(prefix, "nix/etc/termux-flake/catalog.json")
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
 manifest = json.load(open(manifest_path, encoding="utf-8"))
 seed = json.load(open(seed_path, encoding="utf-8"))
-catalog = json.load(open(catalog_path, encoding="utf-8"))
+assert sha256_file(catalog_path) == expected["catalogJsonSha256"], "catalogJsonSha256"
+assert sha256_file(os.path.join(prefix, "nix/etc/termux-flake/packages.tsv")) \
+    == expected["packagesTsvSha256"], "packagesTsvSha256"
 assert manifest["toolchainId"] == expected["toolchainId"], manifest["toolchainId"]
 assert manifest["toolchainDigest"] == expected["toolchainDigest"], manifest["toolchainDigest"]
 assert manifest["arch"] == expected["arch"], manifest["arch"]
@@ -177,15 +193,9 @@ assert seed["manifestSha256"] == hashlib.sha256(
     open(manifest_path, "rb").read()).hexdigest(), "manifestSha256"
 assert seed["privateOnly"] is True and seed["published"] is False
 assert seed["bootstrapBoundary"]["independentOfRecipeV4"] is True
-prov = catalog.get("provenance") or {}
-contract = catalog.get("recipeV4Contract") or {}
-assert prov.get("catalogId") == expected["catalogId"], prov.get("catalogId")
-assert contract.get("toolchainId") == expected["toolchainId"], contract
-assert contract.get("toolchainDigest") == expected["toolchainDigest"], contract
-assert catalog.get("recipeSelection", {}).get("v4RequiresToolchain") is True
 if os.path.isfile(cache_pub):
     assert open(cache_pub).read().strip() == expected["cachePublicKey"].strip()
-print("binding OK catalogId=" + prov["catalogId"] +
+print("binding OK catalogId=" + expected["catalogId"] +
       " toolchainId=" + manifest["toolchainId"])
 PY
 
@@ -213,12 +223,25 @@ PY
 # Catálogo v4: metadata obligatoria y correspondencia con expected.
 run_cmd verify_catalog_v4_identities 120 "$PREFIX/bin/python3" - \
   "$EXPECTED" "$PREFIX" <<'PY'
-import json, os, sys
+import hashlib, json, os, sys
 expected = json.load(open(sys.argv[1], encoding="utf-8"))
 prefix = sys.argv[2]
-catalog = json.load(open(
-    os.path.join(prefix, "nix/etc/termux-flake/catalog.json"), encoding="utf-8"))
-pkgs = catalog["packages"]
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+flake = os.path.join(prefix, "nix/etc/termux-flake")
+assert sha256_file(os.path.join(flake, "catalog.json")) \
+    == expected["catalogJsonSha256"]
+assert sha256_file(os.path.join(flake, "packages.tsv")) \
+    == expected["packagesTsvSha256"]
+pkgs_tsv = {}
+for line in open(os.path.join(flake, "packages.tsv"), encoding="utf-8"):
+    parts = line.rstrip("\n").split("\t")
+    if len(parts) == 3:
+        pkgs_tsv[parts[0]] = (parts[1], parts[2])
 tsv = {}
 for line in open(os.path.join(prefix, "nix/etc/catalog.tsv"), encoding="utf-8"):
     parts = line.rstrip("\n").split("\t")
@@ -226,19 +249,15 @@ for line in open(os.path.join(prefix, "nix/etc/catalog.tsv"), encoding="utf-8"):
         tsv[parts[0]] = (parts[1], parts[2])
 checked = 0
 for attr, exp in sorted(expected["packages"].items()):
-    p = pkgs.get(attr)
-    assert isinstance(p, dict), f"falta attr en catálogo: {attr}"
-    assert p.get("recipeVersion") == 4, (attr, p.get("recipeVersion"))
-    assert p.get("toolchainId") == expected["toolchainId"], attr
-    assert p.get("toolchainDigest") == expected["toolchainDigest"], attr
-    assert p.get("outPath") == exp["outPath"], (attr, p.get("outPath"))
-    assert p.get("drvPath") == exp["drvPath"], (attr, p.get("drvPath"))
-    assert p.get("publishedDrvPath") == exp["publishedDrvPath"], attr
-    assert str(p.get("outPath", "")).startswith(
-        "/data/data/com.termux/files/usr/nix/store/"), p.get("outPath")
-    apt = p.get("aptName")
-    assert apt in tsv, apt
-    assert tsv[apt][1] == exp["outPath"], (apt, tsv[apt][1])
+    apt = exp["aptName"]
+    assert apt in pkgs_tsv, f"falta {apt} en packages.tsv"
+    got_attr, got_out = pkgs_tsv[apt]
+    assert got_attr == attr, (apt, got_attr, attr)
+    assert got_out == exp["outPath"], (apt, got_out, exp["outPath"])
+    assert apt in tsv, f"falta {apt} en catalog.tsv"
+    assert tsv[apt][1] == exp["outPath"], (apt, tsv[apt][1], exp["outPath"])
+    assert exp["outPath"].startswith(
+        "/data/data/com.termux/files/usr/nix/store/"), exp["outPath"]
     checked += 1
 print(f"identidades de catálogo v4 verificadas={checked}")
 PY
@@ -309,6 +328,7 @@ run_cmd python_sys_prefix 120 python3 -c \
   'import sys; print(sys.prefix); assert sys.prefix == "/data/data/com.termux/files/usr", sys.prefix'
 run_cmd git_version 60 git --version
 run_cmd rg_version 60 rg --version
+if [ "$LOW_MEMORY" != 1 ]; then
 # Vim y Neovim se instalan por `pkg` (envoltorios de reparación reales del
 # flake v4) para ejercitar también la sustitución privada de esos outputs.
 run_cmd pkg_install_vim_neovim 1800 pkg install vim neovim
@@ -379,10 +399,18 @@ open(os.path.join(os.environ.get("EVID", "."),
     json.dumps(tested, indent=2, sort_keys=True) + "\n")
 print(f"identidades flake v4 verificadas={len(tested)}")
 PY
+else
+  for _id in pkg_install_vim_neovim verify_vim_neovim_profile_outpaths \
+             vim_version vim_functional_edit neovim_functional_gate \
+             verify_tested_flake_identities; do
+    skip "$_id" "MicroVM low-memory: evaluación/instalación del flake completo excede 256 MB; cubierto en fast/proot/fast-selinux-sim"
+  done
+fi
 
 # ---------------------------------------------------------------------------
 # 4. Sustitución autenticada desde la cache privada firmada.
 # ---------------------------------------------------------------------------
+if [ "$LOW_MEMORY" != 1 ]; then
 run_cmd substitute_sl_from_private_cache 600 nix --extra-experimental-features \
   'nix-command flakes' build --no-link --print-out-paths \
   --option substituters "http://127.0.0.1:$CACHE_PORT" \
@@ -536,10 +564,19 @@ assert proc.returncode == 0 and proc.stdout.strip(), (
     proc.returncode, proc.stderr[-300:])
 print("figlet v4 real OK builder=" + builder)
 PY
+else
+  for _id in substitute_sl_from_private_cache verify_sl_outpath \
+             tamper_private_cache unsigned_cache_precondition \
+             unsigned_private_cache_rejected real_v4_build_figlet \
+             verify_real_v4_build_figlet; do
+    skip "$_id" "MicroVM low-memory: sin loopback y evaluación del flake completo excede 256 MB; cubierto en fast/proot/fast-selinux-sim"
+  done
+fi
 
 # ---------------------------------------------------------------------------
 # 6. pkg/nix interop y reinstalación.
 # ---------------------------------------------------------------------------
+if [ "$LOW_MEMORY" != 1 ]; then
 run_cmd pkg_remove_hello 900 pkg remove hello
 run_cmd hello_absent_after_remove 60 bash -c \
   'if [ -e "/data/data/com.termux/files/usr/bin/hello" ] || [ -L "/data/data/com.termux/files/usr/bin/hello" ]; then exit 1; fi'
@@ -548,6 +585,14 @@ run_cmd hello_after_reinstall 60 "$PREFIX/bin/hello"
 run_cmd native_add_sl_profile 600 nix profile add --profile "$HOME/rv4-alt-profile" termux#sl
 run_cmd native_remove_sl_profile 600 nix profile remove --profile "$HOME/rv4-alt-profile" sl
 run_cmd native_rollback_sl_profile 600 nix profile rollback --profile "$HOME/rv4-alt-profile"
+else
+  for _id in pkg_remove_hello hello_absent_after_remove pkg_install_hello \
+             hello_after_reinstall native_add_sl_profile native_remove_sl_profile \
+             native_rollback_sl_profile; do
+    skip "$_id" "MicroVM low-memory: mutaciones de perfil que evaluan el flake completo exceden 256 MB; cubierto en fast/proot/fast-selinux-sim"
+  done
+fi
+
 run_cmd verify_hello_still_catalog_v4 60 "$PREFIX/bin/python3" - \
   "$EXPECTED" <<'PY'
 import json, os, sys

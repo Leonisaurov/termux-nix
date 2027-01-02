@@ -375,10 +375,17 @@ python3 - "$repo_root" "$arch" "$system" "$catalog_out" \
     "$out_dir/private-cache-$arch" "$out_dir" "$cache_seeds" \
     "$build_only_debs" "$cache_pubkey" "$profile_seeds" \
     <<'PY'
-import importlib.util, json, os, sys
+import hashlib, importlib.util, json, os, sys
 from pathlib import Path
 (repo_root, arch, system, catalog_out, cache_out, out_dir, cache_seeds,
  build_only, cache_pubkey, profile_seeds) = sys.argv[1:12]
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
 repo = Path(repo_root)
 catalog_out = Path(catalog_out)
 cache_out = Path(cache_out)
@@ -446,6 +453,10 @@ expected = {
     "catalogId": snapshot["catalogId"],
     "snapshotId": snapshot["snapshot"],
     "snapshotComponents": sorted(snapshot["components"]),
+    "catalogJsonSha256": sha256_file(
+        Path(catalog_out) / "flake" / "catalog.json"),
+    "packagesTsvSha256": sha256_file(
+        Path(catalog_out) / "flake" / "packages.tsv"),
     "toolchainId": manifest["toolchainId"],
     "toolchainDigest": manifest["toolchainDigest"],
     "toolchainBashOutPath": comps["bash"]["outPath"],
