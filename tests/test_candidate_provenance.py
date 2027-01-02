@@ -12,6 +12,7 @@ Un candidato F1 debe ser coherente con el checkout que lo produce:
 import hashlib
 import importlib.util
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -145,7 +146,9 @@ class CandidateProvenanceTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn("candidate-provenance: ok", proc.stdout)
         info = self.info
-        self.assertEqual(info["schema"], 1)
+        self.assertEqual(info["schema"], 2)
+        self.assertIn("toolchain", info)
+        self.assertFalse(info["toolchain"]["required"])
         self.assertEqual(info["kind"], "termux-nix-private-candidate")
         self.assertTrue(info["private_only"])
         self.assertFalse(info["published"])
@@ -162,6 +165,71 @@ class CandidateProvenanceTests(unittest.TestCase):
                      "termux-flake.tar.gz", "termux-flake.tar.gz.sig",
                      "catalog.tsv", "catalog.tsv.sig"):
             self.assertIn(name, info["components"])
+
+    def test_schema2_toolchain_firmado_y_vinculado(self):
+        tmp = Path(tempfile.mkdtemp(prefix="candidate-toolchain-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        fixture = tmp / "fixture"
+        shutil.copytree(self.fixture, fixture)
+        manifest_src = ROOT / "toolchains" / "recipe-v4" / "x86_64.json"
+        manifest = fixture / "recipe-v4-toolchain.json"
+        manifest.write_bytes(manifest_src.read_bytes())
+        export = fixture / "toolchain-export.nar"
+        export.write_bytes(b"toolchain-export-fixture")
+        tc = json.loads(manifest.read_text())
+        run(["bash", str(SIGN), str(self.key), str(manifest)])
+        doc = json.loads(self.info_path.read_text())
+        doc["toolchain"] = {
+            "required": True,
+            "recipeVersion": 4,
+            "toolchainId": tc["toolchainId"],
+            "toolchainDigest": tc["toolchainDigest"],
+            "manifestSha256": hashlib.sha256(manifest.read_bytes()).hexdigest(),
+            "exportSha256": hashlib.sha256(export.read_bytes()).hexdigest(),
+            "exportSize": export.stat().st_size,
+            "initialTrust": "keys/catalog-metadata.pub.pem",
+            "importMechanism": "nix-store --import",
+        }
+        info_path = fixture / "candidate-info.json"
+        info_path.write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n")
+        run(["bash", str(SIGN), str(self.key), str(info_path)])
+        cmd = [sys.executable, str(PROVENANCE), "verify",
+               "--candidate-info", str(info_path),
+               "--sig", str(info_path) + ".sig",
+               "--pubkey", str(self.pub),
+               "--fixture-dir", str(fixture),
+               "--flake-dir", str(self.work / "candidate-flake"),
+               "--repo-root", str(ROOT),
+               "--expected-source-commit", SOURCE_COMMIT]
+        proc = subprocess.run(cmd, capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        # Export alterado: falla la verificación.
+        tampered = fixture / "tampered.nar"
+        tampered.write_bytes(b"otro")
+        bad = dict(doc)
+        bad["toolchain"] = dict(doc["toolchain"])
+        bad["toolchain"]["exportSha256"] = hashlib.sha256(
+            tampered.read_bytes()).hexdigest()
+        bad_path = fixture / "candidate-info-bad.json"
+        bad_path.write_text(json.dumps(bad, indent=2, sort_keys=True) + "\n")
+        run(["bash", str(SIGN), str(self.key), str(bad_path)])
+        proc = subprocess.run(
+            [sys.executable, str(PROVENANCE), "verify",
+             "--candidate-info", str(bad_path),
+             "--sig", str(bad_path) + ".sig",
+             "--pubkey", str(self.pub),
+             "--fixture-dir", str(fixture),
+             "--flake-dir", str(self.work / "candidate-flake"),
+             "--repo-root", str(ROOT),
+             "--expected-source-commit", SOURCE_COMMIT],
+            capture_output=True, text=True)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("toolchain-export.nar", proc.stderr)
+        # Falta la firma del manifiesto del toolchain.
+        os.unlink(str(manifest) + ".sig")
+        proc = subprocess.run(cmd, capture_output=True, text=True)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("firma", proc.stderr)
 
     def test_candidate_info_no_puede_declararse_publico_ni_estable(self):
         for field, bad in (("published", True), ("private_only", False),
@@ -355,7 +423,7 @@ class CandidateProvenanceTests(unittest.TestCase):
         # clave duplicada en candidate-info (firmada con la clave de test)
         raw = self.info_path.read_text(encoding="utf-8")
         dup = raw.replace(
-            '"schema": 1,', '"schema": 1, "schema": 1,', 1)
+            '"schema": 2,', '"schema": 2, "schema": 2,', 1)
         dup_path = self.tmp / "dup-info.json"
         dup_path.write_text(dup, encoding="utf-8")
         run(["bash", str(SIGN), str(self.key), str(dup_path)])

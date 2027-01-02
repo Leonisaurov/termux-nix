@@ -156,33 +156,79 @@ for cand in "$(command -v flock 2>/dev/null || true)" "$PREFIX/bin/flock"; do
     [ -n "$cand" ] && [ -x "$cand" ] && { LOCK_CMD=$cand; break; }
 done
 [ -n "$LOCK_CMD" ] || die "falta flock (util-linux); no se puede serializar el perfil/estado"
+# Un lock heredado solo se acepta si el descriptor abierto sujeta de verdad el
+# flock exclusivo del inodo vigente del path (no basta una variable de entorno
+# con el nombre/path del perfil).
+verify_locked_fd() { # fd lockfile
+    local fd=$1 path=$2
+    case "$fd" in ''|*[!0-9]*) return 1 ;; esac
+    [ -e "/proc/self/fd/$fd" ] || return 1
+    [ "/proc/self/fd/$fd" -ef "$path" ] || return 1
+    "$LOCK_CMD" -n "$fd" 2>/dev/null || return 1
+    [ "/proc/self/fd/$fd" -ef "$path" ] || return 1
+    return 0
+}
+EXT_LOCK="$(dirname "$PREFIX")/.$(basename "$PREFIX").bootstrap.lock"
 # Lock externo del bootstrap (fuera del prefijo, hermano del tx): si un
 # bootstrap está en curso se falla cerrado antes de tocar perfil/estado o el
-# journal. Si el llamador ya lo posee (TERMUX_NIX_BOOTSTRAP_LOCKED=1), se
-# reutiliza esa posesión. Se mantiene sujeto hasta el fin del proceso.
+# journal. Si el llamador ya lo posee, debe heredar el descriptor y se
+# verifica su posesión real. Se mantiene sujeto hasta el fin del proceso.
 if [ "${TERMUX_NIX_BOOTSTRAP_LOCKED:-}" != 1 ]; then
-    EXT_LOCK="$(dirname "$PREFIX")/.$(basename "$PREFIX").bootstrap.lock"
     exec 6>>"$EXT_LOCK" || die "no se pudo abrir el lock externo del bootstrap: $EXT_LOCK"
     "$LOCK_CMD" -n 6 \
         || die "bootstrap transaction in progress (lock externo del bootstrap ocupado: $EXT_LOCK)"
+    export TERMUX_NIX_BOOTSTRAP_LOCKED=1 \
+        TERMUX_NIX_BOOTSTRAP_LOCKED_FD=6
+elif ! verify_locked_fd "${TERMUX_NIX_BOOTSTRAP_LOCKED_FD:-}" "$EXT_LOCK"; then
+    die "TERMUX_NIX_BOOTSTRAP_LOCKED heredado inválido: el descriptor no sujeta $EXT_LOCK"
 fi
 # rollback: si el llamador (pkg o CmdProfileRollback del parche 0008) ya
-# sujeta el lock del perfil y exporta TERMUX_NIX_PROFILE_LOCKED=1, no se
-# vuelve a tomar aquí (evita autointerbloqueo en otro fd). En otro caso
-# (rollback directo sin el parche), se toma el mismo fichero <profile>.lock
-# y se mantiene durante la activación/reversión. add/remove/upgrade ya lo
-# sujetan en Nix.
-if [ "$cmd" = rollback ] && [ "${TERMUX_NIX_PROFILE_LOCKED:-}" != 1 ]; then
+# sujeta el lock del perfil y hereda el descriptor verificado, no se vuelve a
+# tomar aquí (evita autointerbloqueo en otro fd). En otro caso (rollback
+# directo sin el parche), se toma el mismo fichero <profile>.lock y se
+# mantiene durante la activación/reversión. add/remove/upgrade ya lo sujetan
+# en Nix.
+profile_lock_inherited=0
+if [ "$cmd" = rollback ] && [ "${TERMUX_NIX_PROFILE_LOCKED:-}" = 1 ]; then
+    if [ "${TERMUX_NIX_PROFILE_LOCKED_PATH:-}" = "$profile_arg" ] \
+            && verify_locked_fd "${TERMUX_NIX_PROFILE_LOCKED_FD:-}" \
+                "$profile_arg.lock"; then
+        profile_lock_inherited=1
+    else
+        die "TERMUX_NIX_PROFILE_LOCKED heredado inválido: el descriptor no sujeta $profile_arg.lock"
+    fi
+fi
+if [ "$cmd" = rollback ] && [ "$profile_lock_inherited" != 1 ]; then
+    lock_attempts=0
     while :; do
         exec 7>>"$profile_arg.lock" || die "no se pudo abrir el lock del perfil"
         "$LOCK_CMD" -w 600 7 || die "tiempo agotado esperando el lock del perfil"
-        printf '%s\n' "$$" >&7 || true
-        if [ -e /proc/self/fd/7 ] \
-                && { [ ! -e "$profile_arg.lock" ] \
-                     || [ ! -s "$profile_arg.lock" ] \
-                     || [ ! /proc/self/fd/7 -ef "$profile_arg.lock" ]; }; then
+        # Contrato PathLocks de Nix 2.36: fichero size 0, sin PID; si Nix
+        # desenlazó el inodo (setDeletion) se reintenta con el path vigente.
+        if [ ! -e "$profile_arg.lock" ] \
+                || ! [ /proc/self/fd/7 -ef "$profile_arg.lock" ]; then
             exec 7>&-
+            lock_attempts=$((lock_attempts + 1))
+            [ "$lock_attempts" -le 1000 ] \
+                || die "no se pudo fijar el inodo del lock del perfil ($profile_arg.lock)"
             continue
+        fi
+        if [ -e "$profile_arg.lock" ] \
+                && [ /proc/self/fd/7 -ef "$profile_arg.lock" ] \
+                && [ -s "$profile_arg.lock" ]; then
+            # Recuperación de un lock contaminado con PID por versiones
+            # anteriores: se trunca por el fd con el flock ya adquirido.
+            : > /proc/self/fd/7 || die "no se pudo recuperar el lock del perfil contaminado: $profile_arg.lock"
+            if [ ! -e "$profile_arg.lock" ] \
+                    || ! [ /proc/self/fd/7 -ef "$profile_arg.lock" ] \
+                    || [ -s "$profile_arg.lock" ]; then
+                exec 7>&-
+                lock_attempts=$((lock_attempts + 1))
+                [ "$lock_attempts" -le 1000 ] \
+                    || die "no se pudo fijar el inodo del lock del perfil ($profile_arg.lock)"
+                continue
+            fi
+            note "lock de perfil contaminado recuperado (inodo verificado): $profile_arg.lock"
         fi
         break
     done
@@ -443,7 +489,9 @@ PY
         for rp in "${plan_remove[@]}"; do
             remove_args+=(--remove-element "$rp")
         done
-        if ! env TERMUX_NIX_PROFILE_LOCKED=1 TERMUX_NIX_NO_ACTIVATE=1 \
+        if ! env TERMUX_NIX_PROFILE_LOCKED=1 \
+                TERMUX_NIX_PROFILE_LOCKED_PATH="$profile_arg" \
+                TERMUX_NIX_NO_ACTIVATE=1 \
                 NIX_CONF_DIR="$CONF_DIR" NIX_STATE_DIR="${NIX_STATE_DIR:-$NIX_ROOT/var/nix}" \
                 NIX_STORE_DIR="${NIX_STORE_DIR:-$NIX_ROOT/store}" \
                 "$nix_bin" profile add --profile "$profile_arg" \
@@ -456,7 +504,9 @@ PY
         fi
     elif [ ${#plan_remove[@]} -gt 0 ]; then
         note "plan S1: retirando ${#plan_remove[@]} entradas reemplazadas"
-        if ! env TERMUX_NIX_PROFILE_LOCKED=1 TERMUX_NIX_NO_ACTIVATE=1 \
+        if ! env TERMUX_NIX_PROFILE_LOCKED=1 \
+                TERMUX_NIX_PROFILE_LOCKED_PATH="$profile_arg" \
+                TERMUX_NIX_NO_ACTIVATE=1 \
                 NIX_CONF_DIR="$CONF_DIR" NIX_STATE_DIR="${NIX_STATE_DIR:-$NIX_ROOT/var/nix}" \
                 NIX_STORE_DIR="${NIX_STORE_DIR:-$NIX_ROOT/store}" \
                 "$nix_bin" profile remove --profile "$profile_arg" \
@@ -468,7 +518,9 @@ PY
         fi
     elif [ ${#plan_add[@]} -gt 0 ]; then
         note "completando el cierre: ${#plan_add[@]} dependencias (plan S1)"
-        if ! env TERMUX_NIX_PROFILE_LOCKED=1 TERMUX_NIX_NO_ACTIVATE=1 \
+        if ! env TERMUX_NIX_PROFILE_LOCKED=1 \
+                TERMUX_NIX_PROFILE_LOCKED_PATH="$profile_arg" \
+                TERMUX_NIX_NO_ACTIVATE=1 \
                 NIX_CONF_DIR="$CONF_DIR" NIX_STATE_DIR="${NIX_STATE_DIR:-$NIX_ROOT/var/nix}" \
                 NIX_STORE_DIR="${NIX_STORE_DIR:-$NIX_ROOT/store}" \
                 "$nix_bin" profile add --profile "$profile_arg" \

@@ -1,4 +1,5 @@
 #!/data/data/com.termux/files/usr/bin/bash
+# shellcheck disable=SC2016  # plantillas generadas usan $ y ${...} literales
 # termux-nix-activate: activa una generación del store de Nix en $PREFIX (S1).
 #
 # - Archivos normales: symlink al store.
@@ -418,6 +419,120 @@ def canonical_source(source, store, cstore, dcache=None, lcache=None):
     return source, real, False
 
 
+def is_python_interpreter_rel(rel):
+    """True para bin/python, bin/python3 y bin/python3.<minor>."""
+    import re
+    return re.match(r'^bin/python(?:3(?:\.[0-9]+)?)?$', rel) is not None
+
+
+def _write_wrapper_file(path, content):
+    try:
+        with open(path, 'rb') as f:
+            if f.read() == content:
+                return
+    except OSError:
+        pass
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + '.tmp.%d' % os.getpid()
+    try:
+        with open(tmp, 'wb') as f:
+            f.write(content)
+        os.chmod(tmp, 0o755)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def python_wrapper_source(prefix, real):
+    """Crea (si falta) el wrapper que fija PYTHONHOME al prefijo fusionado y
+    devuelve su ruta inmutable en el estado de termux-nix. El nombre depende
+    del store path real del intérprete, de modo que una actualización de
+    Python usa un wrapper distinto sin sobrescribir el de la generación
+    anterior (rollback seguro)."""
+    store_base = os.path.basename(os.path.dirname(os.path.dirname(real)))
+    if not store_base:
+        store_base = 'unknown'
+    wdir = (prefix + '/nix/var/lib/termux-nix/python-wrappers/'
+            + store_base)
+    wpath = wdir + '/' + os.path.basename(real)
+    content = (
+        '#!' + prefix + '/bin/bash\n'
+        '# termux-nix python profile wrapper (managed; no editar)\n'
+        '# sys.prefix/site-packages = prefijo fusionado del perfil activo.\n'
+        '# -I/-E/-S (también agrupadas, p. ej. -BS) y opciones con argumento\n'
+        '# previas no reciben variables inyectadas (semántica aislada Nix).\n'
+        '_rv4_need_arg=0\n'
+        'for _rv4_a in "$@"; do\n'
+        '  if [ "$_rv4_need_arg" = 1 ]; then\n'
+        '    _rv4_need_arg=0\n'
+        '    continue\n'
+        '  fi\n'
+        '  case "$_rv4_a" in\n'
+        '    --) break ;;\n'
+        '    --isolated|--ignore-environment|--no-site)\n'
+        '      exec "' + real + '" "$@" ;;\n'
+        '    --check-hash-based-pycs) _rv4_need_arg=1 ;;\n'
+        '    --*) ;;\n'
+        '    -) break ;;\n'
+        '    -*)\n'
+        '      _rv4_cluster=${_rv4_a#-}\n'
+        '      _rv4_stop=0\n'
+        '      while [ -n "$_rv4_cluster" ]; do\n'
+        '        _rv4_ch=${_rv4_cluster:0:1}\n'
+        '        _rv4_cluster=${_rv4_cluster:1}\n'
+        '        case "$_rv4_ch" in\n'
+        '          I|E|S) exec "' + real + '" "$@" ;;\n'
+        '          c|m) _rv4_stop=1; break ;;\n'
+        '          W|X)\n'
+        '            if [ -z "$_rv4_cluster" ]; then _rv4_need_arg=1; fi\n'
+        '            _rv4_cluster=\'\'\n'
+        '            ;;\n'
+        '        esac\n'
+        '      done\n'
+        '      if [ "$_rv4_stop" = 1 ]; then break; fi\n'
+        '      ;;\n'
+        '    *) break ;;\n'
+        '  esac\n'
+        'done\n'
+        'if [ -z "${PYTHONHOME:-}" ]; then\n'
+        '  PYTHONHOME="' + prefix + '"\n'
+        '  export PYTHONHOME\n'
+        '  if [ -z "${PYTHONPATH:-}" ]; then\n'
+        '    PYTHONPATH="' + wdir + '"\n'
+        '  else\n'
+        '    PYTHONPATH="' + wdir + ':${PYTHONPATH}"\n'
+        '  fi\n'
+        '  export PYTHONPATH\n'
+        'fi\n'
+        'exec -a "$0" "' + real + '" "$@"\n').encode()
+    _write_wrapper_file(wpath, content)
+    # sitecustomize en el directorio privado del wrapper: tras fijar
+    # sys.prefix, retira PYTHONHOME/PYTHONPATH de os.environ para que los
+    # subprocesos (venv/ensurepip, pip, tests) no hereden el contexto del
+    # perfil y sigan resolución normal/aislada.
+    sitecustomize = (
+        'import os\n'
+        'import sys\n'
+        'os.environ.pop("PYTHONHOME", None)\n'
+        '_dir = ' + repr(wdir) + '\n'
+        '_base = ' + repr(prefix + '/bin/' + os.path.basename(real)) + '\n'
+        '_pp = os.environ.get("PYTHONPATH", "")\n'
+        '_parts = [p for p in _pp.split(os.pathsep) if p and p != _dir]\n'
+        'if _parts:\n'
+        '    os.environ["PYTHONPATH"] = os.pathsep.join(_parts)\n'
+        'else:\n'
+        '    os.environ.pop("PYTHONPATH", None)\n'
+        'sys.path[:] = [p for p in sys.path if p != _dir]\n'
+        'if os.path.exists(_base):\n'
+        '    sys._base_executable = _base\n').encode()
+    _write_wrapper_file(wdir + '/sitecustomize.py', sitecustomize)
+    return wpath
+
+
 def link_is_equivalent(path, canon, canon_real, canon_store, store, cstore,
                        dcache=None, lcache=None):
     if not path:
@@ -696,6 +811,12 @@ def common_link_file(ctx, source, rel):
     target = ctx.prefix + '/' + rel
     if ctx.is_protected(target):
         return False
+    # Python: el intérprete del store no debe resolver su propio prefijo
+    # inmutable; un wrapper en el estado de termux-nix fija PYTHONHOME al
+    # prefijo fusionado del perfil. El enlace del perfil apunta al wrapper.
+    if is_python_interpreter_rel(rel) \
+            and in_store_path(source, ctx.store, ctx.cstore):
+        source = python_wrapper_source(ctx.prefix, source)
     parent_rel = os.path.dirname(rel)
     if not ctx.check_parent(parent_rel):
         return False
@@ -867,6 +988,11 @@ def mode_link_delta(argv):
             if rel in conffiles:
                 special.append(rel)
                 continue
+            if is_python_interpreter_rel(rel) \
+                    and in_store_path(canon, store, ctx.cstore):
+                canon = python_wrapper_source(prefix, canon)
+                canon_real = None
+                canon_store = False
             st = state.get(rel)
             if st == 'link':
                 old = srcs.get(rel, '')
@@ -932,6 +1058,14 @@ def mode_link_delta(argv):
             if st == 'materialized':
                 target = prefix + '/' + rel
                 old_src = srcs.get(rel, '')
+                # Un script de mantenimiento (p. ej. postinst de python
+                # que retira pip heredado) puede haber borrado el directorio
+                # materializado. Si B aún trae el path, se recrea el enlace
+                # en vez de intentar desviar un directorio inexistente.
+                if not os.path.lexists(target):
+                    if not common_link_file(ctx, canon, rel):
+                        special.append(rel)
+                    continue
                 # Misma generación: el dir real materializado sigue siendo
                 # válido; no se desvía ni se recrea el enlace en cada
                 # activación (p. ej. lib/python3.14 con __pycache__).
@@ -1691,6 +1825,9 @@ def mode_unlink_delta(argv):
             if st == 'materialized':
                 if ctx.is_protected(target):
                     note_s('protegido, no se retira: ' + target)
+                    continue
+                if not os.path.lexists(target):
+                    ctx.rec('unlink', target, srcs.get(rel, ''))
                     continue
                 divert = backup_dir + '/materialized-diverted/' + rel
                 d = os.path.dirname(divert)
@@ -4138,6 +4275,101 @@ in_store() { # path: ¿está dentro del store (forma lógica o canónica)?
     return 1
 }
 
+# Recipe/Python: el intérprete del store no debe usar su propio prefijo
+# inmutable como sys.prefix. Se enlaza el path público a un wrapper gestionado
+# en el estado de termux-nix que fija PYTHONHOME al prefijo fusionado del
+# perfil activo (donde viven los site-packages de todos los paquetes activados).
+is_python_wrapper_rel() { # rel
+    [[ "$1" =~ ^bin/python(3(\.[0-9]+)?)?$ ]]
+}
+
+# shellcheck disable=SC2016  # el contenido generado usa $ y ${...} literales
+python_wrapper_source() { # real-store-python -> imprime ruta del wrapper
+    local real=$1 sp base wdir wpath tmp
+    sp=${real%/*/*}
+    base=${sp##*/}
+    [ -n "$base" ] || base=unknown
+    wdir="$PREFIX/nix/var/lib/termux-nix/python-wrappers/$base"
+    wpath="$wdir/${real##*/}"
+    mkdir -p -- "$wdir" || die "no se pudo crear $wdir"
+    tmp="$wpath.tmp.$$"
+    {
+        printf '#!%s/bin/bash\n' "$PREFIX"
+        printf '%s\n' '# termux-nix python profile wrapper (managed; no editar)'
+        printf '%s\n' '# sys.prefix/site-packages = prefijo fusionado del perfil activo.'
+        printf '%s\n' '# -I/-E/-S (también agrupadas, p. ej. -BS) y opciones con argumento'
+        printf '%s\n' '# previas no reciben variables inyectadas (semántica aislada Nix).'
+        printf '%s\n' '_rv4_need_arg=0'
+        printf '%s\n' 'for _rv4_a in "$@"; do'
+        printf '%s\n' '  if [ "$_rv4_need_arg" = 1 ]; then'
+        printf '%s\n' '    _rv4_need_arg=0'
+        printf '%s\n' '    continue'
+        printf '%s\n' '  fi'
+        printf '%s\n' '  case "$_rv4_a" in'
+        printf '%s\n' '    --) break ;;'
+        printf '%s\n' '    --isolated|--ignore-environment|--no-site)'
+        printf '      exec "%s" "$@" ;;\n' "$real"
+        printf '%s\n' '    --check-hash-based-pycs) _rv4_need_arg=1 ;;'
+        printf '%s\n' '    --*) ;;'
+        printf '%s\n' '    -) break ;;'
+        printf '%s\n' '    -*)'
+        printf '%s\n' '      _rv4_cluster=${_rv4_a#-}'
+        printf '%s\n' '      _rv4_stop=0'
+        printf '%s\n' '      while [ -n "$_rv4_cluster" ]; do'
+        printf '%s\n' '        _rv4_ch=${_rv4_cluster:0:1}'
+        printf '%s\n' '        _rv4_cluster=${_rv4_cluster:1}'
+        printf '%s\n' '        case "$_rv4_ch" in'
+        printf '          I|E|S) exec "%s" "$@" ;;\n' "$real"
+        printf '%s\n' '          c|m) _rv4_stop=1; break ;;'
+        printf '%s\n' '          W|X)'
+        printf '%s\n' '            if [ -z "$_rv4_cluster" ]; then _rv4_need_arg=1; fi'
+        printf '%s\n' "            _rv4_cluster=''"
+        printf '%s\n' '            ;;'
+        printf '%s\n' '        esac'
+        printf '%s\n' '      done'
+        printf '%s\n' '      if [ "$_rv4_stop" = 1 ]; then break; fi'
+        printf '%s\n' '      ;;'
+        printf '%s\n' '    *) break ;;'
+        printf '%s\n' '  esac'
+        printf '%s\n' 'done'
+        printf '%s\n' 'if [ -z "${PYTHONHOME:-}" ]; then'
+        printf '  PYTHONHOME="%s"\n' "$PREFIX"
+        printf '%s\n' '  export PYTHONHOME'
+        printf '%s\n' '  if [ -z "${PYTHONPATH:-}" ]; then'
+        printf '    PYTHONPATH="%s"\n' "$wdir"
+        printf '%s\n' '  else'
+        printf '    PYTHONPATH="%s:${PYTHONPATH}"\n' "$wdir"
+        printf '%s\n' '  fi'
+        printf '%s\n' '  export PYTHONPATH'
+        printf '%s\n' 'fi'
+        printf 'exec -a "$0" "%s" "$@"\n' "$real"
+    } > "$tmp" || die "no se pudo escribir el wrapper Python: $tmp"
+    chmod 0755 "$tmp" || die "no se pudo marcar ejecutable $tmp"
+    mv -Tf -- "$tmp" "$wpath" \
+        || die "no se pudo publicar el wrapper Python: $wpath"
+    tmp="$wdir/sitecustomize.py.tmp.$$"
+    {
+        printf '%s\n' 'import os'
+        printf '%s\n' 'import sys'
+        printf '%s\n' 'os.environ.pop("PYTHONHOME", None)'
+        printf '_dir = %s\n' "\"$wdir\""
+        printf '_base = %s\n' "\"$PREFIX/bin/${real##*/}\""
+        printf '%s\n' '_pp = os.environ.get("PYTHONPATH", "")'
+        printf '%s\n' '_parts = [p for p in _pp.split(os.pathsep) if p and p != _dir]'
+        printf '%s\n' 'if _parts:'
+        printf '%s\n' '    os.environ["PYTHONPATH"] = os.pathsep.join(_parts)'
+        printf '%s\n' 'else:'
+        printf '%s\n' '    os.environ.pop("PYTHONPATH", None)'
+        printf '%s\n' 'sys.path[:] = [p for p in sys.path if p != _dir]'
+        printf '%s\n' 'if os.path.exists(_base):'
+        printf '%s\n' '    sys._base_executable = _base'
+    } > "$tmp" || die "no se pudo escribir sitecustomize.py: $tmp"
+    chmod 0755 "$tmp" || die "no se pudo marcar ejecutable $tmp"
+    mv -Tf -- "$tmp" "$wdir/sitecustomize.py" \
+        || die "no se pudo publicar sitecustomize.py: $wdir/sitecustomize.py"
+    printf '%s\n' "$wpath"
+}
+
 # Fija PACKAGE_DIR al store path del paquete que aporta $1 (target real), o
 # al fallback $2 si no está dentro del store. Sin subshell: lo llaman bucles
 # por fichero, así que $3 (store lógico) y $4 (su forma canónica) se
@@ -4689,6 +4921,9 @@ link_file() { # source rel: enlaza un archivo de la generación al prefijo
     local source=$1 rel=$2 target=$PREFIX/$2 backup real_source real_target old stale=0
     local store=${STORE:-$PREFIX/nix/store} cstore old_in_store=0
     source=$(canonical_source "$1")
+    if is_python_wrapper_rel "$rel" && in_store "$source"; then
+        source=$(python_wrapper_source "$source") || return 1
+    fi
     if is_protected "$target"; then
         record collision "$target" "$source" - -
         COLLISIONS=$((COLLISIONS + 1))
@@ -4772,6 +5007,34 @@ link_file() { # source rel: enlaza un archivo de la generación al prefijo
     fi
     [ "$DRY_RUN" -eq 1 ] || ln -s "$source" "$target"
     record symlink "$target" "$source" - -
+}
+
+# Repara enlaces de la generación activa que un script de mantenimiento haya
+# borrado (p. ej. el postinst de python retira `site-packages/pip` aunque
+# python-pip sea otro elemento activo del perfil). Solo re-enlaza paths de la
+# generación inexistentes en el prefijo; no resucita ficheros del usuario ni
+# conffiles. Se ejecuta tras maint_post, antes de cerrar el journal.
+restore_missing_generation_links() { # listfile
+    local listfile=$1 source rel target
+    [ -n "$listfile" ] && [ -f "$listfile" ] || return 0
+    [ "$DRY_RUN" -eq 0 ] || return 0
+    while IFS= read -r -d '' source; do
+        rel=${source#"$GENERATION"/}
+        # Solo el árbol site-packages de Python: el postinst de python borra
+        # pip (paquete separado python-pip) al no ver el estado de dpkg de
+        # APT. No se resucitan paths de alternatives ni otros efectos
+        # deliberados de scripts de mantenimiento.
+        case "$rel" in lib/python*/site-packages/*) ;; *) continue ;; esac
+        [ -z "${CONFFILES[$rel]+x}" ] || continue
+        target=$PREFIX/$rel
+        if [ -e "$target" ] || [ -L "$target" ]; then
+            continue
+        fi
+        is_protected "$target" && continue
+        is_s2_source "$source" && continue
+        note "reparación post-mantenimiento: $target ausente; se re-enlaza"
+        activate_link_one "$source" "$rel"
+    done < "$listfile"
 }
 
 # Espejo bash de common_link_file(): devuelve 0 si el fast path lo diferiría
@@ -4960,6 +5223,7 @@ activate() {
         timing_end diff
     fi
     timing_end maint_post
+    restore_missing_generation_links "$listfile"
     rm -f "$ctx.new"
     IN_PROGRESS=0
     if [ "$DRY_RUN" -eq 0 ] && [ "$SKIP_MAINT" -eq 0 ]; then
@@ -5222,6 +5486,12 @@ delta_link_one() { # source rel
     if [ -n "$canon_real" ] && in_store "$canon_real"; then
         canon_store=1
     fi
+    if is_python_wrapper_rel "$rel" && in_store "$source"; then
+        source=$(python_wrapper_source "$source") || return 1
+        canon=$source
+        canon_real=''
+        canon_store=0
+    fi
     if [ "${a_state[$rel]:-}" = diverted ]; then
         # Ya desviado en una tx anterior: solo falta el symlink de B
         # si el path esta ausente (caso paso-1); si ya enlaza, seguir.
@@ -5232,6 +5502,12 @@ delta_link_one() { # source rel
         return 0
     fi
     if [ "${a_state[$rel]:-}" = materialized ]; then
+        if [ ! -e "$target" ] && [ ! -L "$target" ]; then
+            [ "$DRY_RUN" -eq 1 ] || ln -s "$source" "$target"
+            record symlink "$target" "$source" - -
+            note "recreado enlace ausente tras mantenimiento: $target"
+            return 0
+        fi
         if [ -n "$UPGRADE_FROM" ] && [ "$UPGRADE_FROM" -ef "$GENERATION" ] \
                 && [ -d "$target" ] && [ ! -L "$target" ]; then
             return 0
@@ -5520,6 +5796,10 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
                     note "protegido, no se retira: $target"
                     continue
                 fi
+                if [ ! -e "$target" ] && [ ! -L "$target" ]; then
+                    record unlink "$target" "${a_source[$rel]}" - -
+                    continue
+                fi
                 # Desviar (nunca rm -rf): el dir real puede tener
                 # contenido del usuario creado tras materializar.
                 local divert=$BACKUP_DIR/materialized-diverted/$rel
@@ -5699,6 +5979,7 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
         timing_end diff
     fi
     timing_end maint_post
+    restore_missing_generation_links "$ctx.files"
     rm -f "$ctx".old "$ctx".new "$ctx".prerm "$ctx".postinst \
         "$ctx.upgraded" "$ctx.removed" "$ctx.files" "$ctx.oldcf" \
         "$ctx.conffiles" "$ctx.changed" "$ctx.removed_rels"

@@ -1,0 +1,82 @@
+{
+  "bzip2": {
+    "drvPath": "/data/data/com.termux/files/usr/nix/store/rd88gj61g3ifykqacksacpp611kvbvhb-termux-bzip2-1.0.8-8-x86_64.drv",
+    "outPath": "/data/data/com.termux/files/usr/nix/store/fsbb16rz33jik57ynab8phx1z8qjmn54-termux-bzip2-1.0.8-8-x86_64",
+    "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/j183cz3slwn67b8ac6rwmlfsaw7bzlqs-termux-bzip2-1.0.8-8-x86_64.drv",
+    "repairWrapper": false
+  },
+  "figlet": {
+    "drvPath": "/data/data/com.termux/files/usr/nix/store/6nsrydqw25z6mxfjh3nla7611bimvg93-termux-figlet-2.2.5-3-x86_64.drv",
+    "outPath": "/data/data/com.termux/files/usr/nix/store/68f4l8ivmiznrkz8jnaprbz43xp9ys10-termux-figlet-2.2.5-3-x86_64",
+    "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/0sk7k2d7b02gqi8bhwkallzbj85rr55r-termux-figlet-2.2.5-3-x86_64.drv",
+    "repairWrapper": false
+  },
+  "git": {
+    "drvPath": "/data/data/com.termux/files/usr/nix/store/mfm0b6r10rbq3vxcwdrjsy456yad01b1-termux-git-2.98.0-x86_64.drv",
+    "outPath": "/data/data/com.termux/files/usr/nix/store/hq78khjlwj2qkhaxn1pf8xw1yhf39spa-termux-git-2.98.0-x86_64",
+    "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/j4qyn7ds80df9ci3zys6cp5lvxwwjmv6-termux-git-2.98.0-x86_64.drv",
+    "repairWrapper": false
+  },
+  "hello": {
+    "drvPath": "/data/data/com.termux/files/usr/nix/store/zrnimh6ap3wzrsc661dnwgf4jfn5dzj2-termux-hello-2.12.3-1-x86_64.drv",
+    "outPath": "/data/data/com.termux/files/usr/nix/store/xhnn0mlkrlp8h3f0803ilxfrm0v3bz6z-termux-hello-2.12.3-1-x86_64",
+    "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/n952yl7wlf5r69hgdyzckmqzqyal5pvq-termux-hello-2.12.3-1-x86_64.drv",
+    "repairWrapper": false
+  },
+  "neovim": {
+    "baseDrvPath": "/data/data/com.termux/files/usr/nix/store/pj6m311fb95pmmgwz9n7di8hzx2rvbx6-termux-neovim-0.13.0-1-x86_64.drv",
+    "baseOutPath": "/data/data/com.termux/files/usr/nix/store/8i8lsqv2j5h74dm4vrrqi9vd57bq2y5w-termux-neovim-0.13.0-1-x86_64",
+    "drvPath": "/data/data/com.termux/files/usr/nix/store/fagkhpvy50hl9il4l3cpckk39smlhj0b-termux-neovim-0.13.0-1-x86_64-termux-repair.drv",
+    "outPath": "/data/data/com.termux/files/usr/nix/store/fg8g1j517pckh05fbim8yp89ima9awiw-termux-neovim-0.13.0-1-x86_64-termux-repair",
+    "repairWrapper": true
+  },
+  "python": {
+    "drvPath": "/data/data/com.termux/files/usr/nix/store/yawba4k702npwbi6jl10gsb7r6n8pkh9-termux-python-3.14.11-x86_64.drv",
+    "outPath": "/data/data/com.termux/files/usr/nix/store/94gxv0wsi4y3bdqp53dg4yymq97k31yc-termux-python-3.14.11-x86_64",
+    "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/cm8w2pnydiiffm8avqg11rb4ivjqiaam-termux-python-3.14.11-x86_64.drv",
+    "repairWrapper": false
+  },
+  "python-ensurepip-wheels": {
+    "drvPath": "/data/data/com.termux/files/usr/nix/store/1gi7dxyjrkrhlngcfnd5yhhw845fwlk9-termux-python-ensurepip-wheels-3.14.11-all.drv",
+    "outPath": "/data/data/com.termux/files/usr/nix/store/m77l305kwkx6avkn50pyqb7z9frzvw2z-termux-python-ensurepip-wheels-3.14.11-all",
+    "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/mh7vw78hpbjcvhvxf0dh2nhaa6asmyac-termux-python-ensurepip-wheels-3.14.11-all.drv",
+    "repairWrapper": false
+  },
+  "python-msgpack": {
+    "drvPath": "/data/data/com.termux/files/usr/nix/store/j8gh8998jpvsf13dmjlal9ns19k6gshg-termux-python-msgpack-1.2.4-x86_64.drv",
+    "outPath": "/data/data/com.termux/files/usr/nix/store/7ijn1hjv0bgxm3515zshqvzhz1n724ni-termux-python-msgpack-1.2.4-x86_64",
+    "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/z5wslbcw0hf9jfhsddsxwsrmn9dbx0nl-termux-python-msgpack-1.2.4-x86_64.drv",
+    "repairWrapper": false
+  },
+  "python-pip": {
+    "drvPath": "/data/data/com.termux/files/usr/nix/store/k736kg6s9ykv6yb03dswp2n79xhvarm7-termux-python-pip-26.3.1-all.drv",
+    "outPath": "/data/data/com.termux/files/usr/nix/store/544fgva375wgi3ras71kzkhbr3f9qn62-termux-python-pip-26.3.1-all",
+    "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/dl61zi402ibskvkc05s4xgj35ar2x6m2-termux-python-pip-26.3.1-all.drv",
+    "repairWrapper": false
+  },
+  "python-yt-dlp": {
+    "drvPath": "/data/data/com.termux/files/usr/nix/store/arjxjwpq45x0ryp5n8rv47k63q083gm8-termux-python-yt-dlp-2026.12.12-1-x86_64.drv",
+    "outPath": "/data/data/com.termux/files/usr/nix/store/vxm7fb2l6vm6ssk6d4plnzjnlpi8lji6-termux-python-yt-dlp-2026.12.12-1-x86_64",
+    "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/5f9kbgyjqf463b6cp3lbj1vll7gbzqsz-termux-python-yt-dlp-2026.12.12-1-x86_64.drv",
+    "repairWrapper": false
+  },
+  "ripgrep": {
+    "drvPath": "/data/data/com.termux/files/usr/nix/store/36a1bzg6a9r3qszjjkikm8j39vb07qq2-termux-ripgrep-16.0.0-x86_64.drv",
+    "outPath": "/data/data/com.termux/files/usr/nix/store/kszgprszk33ax6hp1y7kpi0hf3v036n7-termux-ripgrep-16.0.0-x86_64",
+    "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/3cf1ilk4frydmva46qmkfxcfhhyvgz4m-termux-ripgrep-16.0.0-x86_64.drv",
+    "repairWrapper": false
+  },
+  "sl": {
+    "drvPath": "/data/data/com.termux/files/usr/nix/store/bi86xq0lij25w760j3bj26ias28nx2nf-termux-sl-5.05-1-x86_64.drv",
+    "outPath": "/data/data/com.termux/files/usr/nix/store/wb4clx2bhp5fm1181va5ckfgch772a63-termux-sl-5.05-1-x86_64",
+    "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/ndw428v9cx1v6vxhy1k1fi9f93q2w2s0-termux-sl-5.05-1-x86_64.drv",
+    "repairWrapper": false
+  },
+  "vim": {
+    "baseDrvPath": "/data/data/com.termux/files/usr/nix/store/hi39i0ndd0clcidwxyxpvnynvfkgpqij-termux-vim-9.2.1650-x86_64.drv",
+    "baseOutPath": "/data/data/com.termux/files/usr/nix/store/ll1rfqv58dbsc8carxwx6dgd8058n2rz-termux-vim-9.2.1650-x86_64",
+    "drvPath": "/data/data/com.termux/files/usr/nix/store/jlakq399vqx03jq17yr8fvvg60ilwkxs-termux-vim-9.2.1650-x86_64-termux-repair.drv",
+    "outPath": "/data/data/com.termux/files/usr/nix/store/0v34mf95iw5hgp989gp1y2kr47x48pp6-termux-vim-9.2.1650-x86_64-termux-repair",
+    "repairWrapper": true
+  }
+}

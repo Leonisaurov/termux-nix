@@ -134,13 +134,36 @@ bootstrap_lock_acquire() {
     for d in "$(dirname "$pl")" "$(dirname "$sl")"; do
         mkdir -p -- "$d" || die "no se pudo crear $d para los locks"
     done
-    exec 8>>"$pl" || die "no se pudo abrir el lock del perfil: $pl"
-    if ! flock -w "$LOCK_TIMEOUT" 8; then
-        exec 8>&- || true
-        exec 7>&- || true
-        die "otro proceso lleva más de ${LOCK_TIMEOUT}s operando sobre el perfil ($pl)"
-    fi
-    printf '%s\n' "$$" >&8 2>/dev/null || true
+    local lock_attempts=0
+    while :; do
+        exec 8>>"$pl" || die "no se pudo abrir el lock del perfil: $pl"
+        if ! flock -w "$LOCK_TIMEOUT" 8; then
+            exec 8>&- || true
+            exec 7>&- || true
+            die "otro proceso lleva más de ${LOCK_TIMEOUT}s operando sobre el perfil ($pl)"
+        fi
+        # PathLocks Nix 2.36: el lock vigente tiene size 0 y nunca se
+        # escribe PID; si Nix desenlazó el inodo se reintenta.
+        if [ ! -e "$pl" ] || ! [ /proc/self/fd/8 -ef "$pl" ]; then
+            exec 8>&- || true
+            lock_attempts=$((lock_attempts + 1))
+            [ "$lock_attempts" -le 1000 ] \
+                || die "no se pudo fijar el inodo del lock del perfil: $pl"
+            continue
+        fi
+        if [ -e "$pl" ] && [ /proc/self/fd/8 -ef "$pl" ] && [ -s "$pl" ]; then
+            : > /proc/self/fd/8 || die "no se pudo recuperar el lock del perfil contaminado: $pl"
+            if [ ! -e "$pl" ] || ! [ /proc/self/fd/8 -ef "$pl" ] \
+                    || [ -s "$pl" ]; then
+                exec 8>&- || true
+                lock_attempts=$((lock_attempts + 1))
+                [ "$lock_attempts" -le 1000 ] \
+                    || die "no se pudo fijar el inodo del lock del perfil: $pl"
+                continue
+            fi
+        fi
+        break
+    done
     exec 9>>"$sl" || die "no se pudo abrir el lock de estado: $sl"
     if ! flock -w "$LOCK_TIMEOUT" 9; then
         exec 8>&- || true

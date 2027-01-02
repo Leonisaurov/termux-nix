@@ -1,0 +1,30 @@
+{
+  "arch": "aarch64",
+  "catalogId": "df40ab8729c538077ea03dc32cc2e76955616d5816b7d5ea5b12cf44b93f74da",
+  "components": {
+    "catalog.tsv": {
+      "sha256": "06e0a3e1573c1840fe6b30ab8dc769792085e58ddb4ad0292a0671a83b72ef93",
+      "size": 389532
+    },
+    "catalog.tsv.sig": {
+      "sha256": "216d23c38024eff9add4b437472e7c4c7a4f12d3ada126b4f46ab3c496e50154",
+      "size": 64
+    },
+    "termux-flake.tar.gz": {
+      "sha256": "77c0bc74b130391c7bfe998669c38b4c22b147cb3c170321764e58bde4493c9d",
+      "size": 14345169
+    },
+    "termux-flake.tar.gz.sig": {
+      "sha256": "8f29f3d99afa58e7c53d4a173203b0ddcd07f470183f00f4ed6622ab85fd4021",
+      "size": 64
+    }
+  },
+  "generated": "2027-01-02T03:24:26Z",
+  "privateOnly": true,
+  "published": false,
+  "recipeVersion": 4,
+  "schema": 1,
+  "snapshot": "ea77ee6b2f77d5da68e6252f74397a8da05a070480a75d4ac9629940d3cb69f7",
+  "toolchainDigest": "sha256:03cf65b9d0e641d592496b9aee983225cd6b4238431a4b67f917eb1b95fbdc55",
+  "toolchainId": "termux-recipe-v4-aarch64-03cf65b9d0e641d5"
+}

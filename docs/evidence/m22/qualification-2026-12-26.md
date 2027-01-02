@@ -63,7 +63,7 @@ hashes de producción no cambiaron respecto a la auditoría.
 
 ## Entorno físico
 
-- Dispositivo: **SM-G781U (`RFCNB036HWV`)**, Android 13 (API 33),
+- Dispositivo: **SM-G781U (`ANON-DEVICE-01`)**, Android 13 (API 33),
   `arm64-v8a`.
 - Termux: `0.119.0-beta.3`, versionCode `1022`.
 - Python: `3.14.11`.

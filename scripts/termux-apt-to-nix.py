@@ -290,11 +290,28 @@ def main() -> int:
     ap.add_argument("--seed", action="append", default=[])
     ap.add_argument("--all", action="store_true", help="seleccionar todo el catálogo")
     ap.add_argument("--out-dir", required=True, type=Path)
-    ap.add_argument("--recipe-version", type=int, choices=(1, 2, 3), default=1,
+    ap.add_argument("--recipe-version", type=int, choices=(1, 2, 3, 4), default=1,
                     help="versión de receta de extracción (1=histórica, "
                          "2=mv sin copiar, 3=mv + normalización determinista "
-                         "de symlinks; cambia store paths solo si se elige 2/3)")
+                         "de symlinks, 4=piloto privado con builder inmutable "
+                         "del store; cambia store paths solo si se elige 2/3/4)")
+    ap.add_argument("--toolchain-manifest", type=Path, default=None,
+                    help="manifiesto JSON de toolchain inmutable requerido por "
+                         "--recipe-version 4")
     args = ap.parse_args()
+    toolchain = None
+    if args.recipe_version == 4:
+        if args.toolchain_manifest is None:
+            ap.error("--recipe-version 4 requiere --toolchain-manifest")
+        rv4 = _load_recipe_v4()
+        try:
+            toolchain = rv4.load_toolchain(
+                args.toolchain_manifest, arch=args.arch,
+                system=f"{args.arch}-android")
+        except rv4.RecipeV4Error as exc:
+            ap.error(f"toolchain Recipe v4 inválido: {exc}")
+    elif args.toolchain_manifest is not None:
+        ap.error("--toolchain-manifest solo se admite con --recipe-version 4")
 
     packages = parse_packages(args.index)
     by_name: dict[str, dict[str, str]] = {}
@@ -534,10 +551,14 @@ def main() -> int:
             "description": pkg.get("Description", ""),
             "homepage": pkg.get("Homepage", ""),
         }
-        if args.recipe_version in (2, 3):
+        if args.recipe_version in (2, 3, 4):
             # Campo opt-in: ausente en el catálogo histórico v1 para no
-            # alterar su manifiesto ni sus store paths.
+            # alterar su manifiesto ni sus store paths. Recipe v4 añade la
+            # identidad del toolchain inmutable para impedir mezclas ambiguas.
             manifest[name]["recipe_version"] = args.recipe_version
+        if args.recipe_version == 4 and toolchain is not None:
+            manifest[name]["toolchainId"] = toolchain["toolchainId"]
+            manifest[name]["toolchainDigest"] = toolchain["toolchainDigest"]
 
     for bname in broken_packages:
         if bname in manifest:
@@ -611,7 +632,11 @@ def main() -> int:
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     (args.out_dir / "packages.json").write_text(json.dumps(manifest, indent=2) + "\n")
-    if args.recipe_version == 3:
+    if args.recipe_version == 4:
+        default_nix = _load_recipe_v4().default_nix_v4(toolchain)
+        (args.out_dir / "recipe-v4-toolchain.json").write_text(
+            json.dumps(toolchain, indent=2, sort_keys=True) + "\n")
+    elif args.recipe_version == 3:
         default_nix = DEFAULT_NIX_V3
     elif args.recipe_version == 2:
         default_nix = DEFAULT_NIX_V2
@@ -622,6 +647,7 @@ def main() -> int:
         "arch": args.arch,
         "seeds": args.seed,
         "semantics_rev": SEMANTICS_REV,
+        "recipe_version": args.recipe_version,
         "selected": len(manifest),
         "unresolved": sorted(set(unresolved)),
         "virtual": sorted(virtual),
@@ -634,6 +660,9 @@ def main() -> int:
         "nix_cycle_back_edges": cycle_back_edges,
         "packages": {k: v["version"] for k, v in sorted(manifest.items())},
     }
+    if toolchain is not None:
+        report["toolchainId"] = toolchain["toolchainId"]
+        report["toolchainDigest"] = toolchain["toolchainDigest"]
     if version_violations:
         print(f"WARNING: {len(version_violations)} restricciones de versión "
               "no satisfechas en el cierre", file=sys.stderr)
@@ -737,6 +766,17 @@ def _load_recipe_v3():
     return mod
 
 
+def _load_recipe_v4():
+    import importlib.util
+    path = Path(__file__).resolve().with_name("termux-recipe-v4.py")
+    spec = importlib.util.spec_from_file_location("termux_recipe_v4", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"no se pudo cargar {path}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 _V3_CONTROL_LINE = (
     "          ${prefix}/bin/dpkg-deb -e ${deb} $out/nix-support/control")
 _V3_NORM = _load_recipe_v3().normalization_block(PREFIX, 10)
@@ -748,17 +788,22 @@ DEFAULT_NIX_V3 = DEFAULT_NIX_V2.replace(
 assert DEFAULT_NIX_V3 != DEFAULT_NIX_V2
 
 
-def mixed_default_nix() -> str:
+def mixed_default_nix(toolchain: dict | None = None) -> str:
     """default.nix que elige la receta por paquete (p. ej. v1 + v3 opt-in).
 
     Cada función importDebV* conserva byte a byte el builder de su receta,
     de modo que gen-flake.py reconstruye el mismo drv/outPath que Nix
-    instancia al construir el manifiesto combinado.
+    instancia al construir el manifiesto combinado. Recipe v4 solo se añade
+    si se entrega explícitamente su ``toolchain`` (el piloto privado no es
+    el default global).
     """
     templates = {1: DEFAULT_NIX, 2: DEFAULT_NIX_V2, 3: DEFAULT_NIX_V3}
-    head, _ = DEFAULT_NIX.split("  importDeb = {", 1)
+    if toolchain is not None:
+        templates[4] = _load_recipe_v4().default_nix_v4(toolchain)
+    head_source = templates.get(4, DEFAULT_NIX)
+    head, _ = head_source.split("  importDeb = {", 1)
     blocks = []
-    for ver in (1, 2, 3):
+    for ver in sorted(templates):
         tmpl = templates[ver]
         start = tmpl.index("  importDeb = {")
         end = tmpl.index("\n  built = ", start)
@@ -767,6 +812,14 @@ def mixed_default_nix() -> str:
                               f"  importDebV{ver} = {{", 1)
         blocks.append(block)
     choose = (
+        "  built = builtins.mapAttrs (name: p:\n"
+        "    let rv = p.recipe_version or 1; in\n"
+        "    if rv == 4 then importDebV4 p\n"
+        "    else if rv == 3 then importDebV3 p\n"
+        "    else if rv == 2 then importDebV2 p\n"
+        "    else if rv == 1 then importDebV1 p\n"
+        '    else throw "recipe_version desconocida: ${toString rv}") spec;\n'
+        "in\nbuilt\n") if toolchain is not None else (
         "  built = builtins.mapAttrs (name: p:\n"
         "    let rv = p.recipe_version or 1; in\n"
         "    if rv == 3 then importDebV3 p\n"

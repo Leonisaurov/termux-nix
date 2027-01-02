@@ -90,7 +90,7 @@ CI sobre el SHA exacto `6e43b594f73bdb09c54b544607e9e05354abeda9`:
   manifiesto schema 1 `release_version=v0.4.2-m22-39-g6e43b59`, firma
   Ed25519 verificada; snapshot `c265f47b…`, catalog_id `2aceed19…`.
 
-Físico (SM-G781U RFCNB036HWV, Android 13, Termux 0.119.0-beta.3; sin
+Físico (SM-G781U ANON-DEVICE-01, Android 13, Termux 0.119.0-beta.3; sin
 `pm clear` ni reset; upgrade desde el candidato A cualificado `d416391`):
 - Candidato combinado instalado con `device-candidate-install.sh` desde
   staging de 261 ficheros (git archive de `6e43b59`); backup
@@ -119,7 +119,7 @@ Físico (SM-G781U RFCNB036HWV, Android 13, Termux 0.119.0-beta.3; sin
 
 ## Físico — swap firmado y hallazgo H-001 runtime (2026-12-28, sesión 2)
 
-Con acceso exclusivo vía Termux Bridge (`tx exec`, SM-G781U `RFCNB036HWV`):
+Con acceso exclusivo vía Termux Bridge (`tx exec`, SM-G781U `ANON-DEVICE-01`):
 
 - **Swap de bootstrap firmado PASS:** `prepare` (firma Ed25519 production
   verificada) + `install --swap --yes` rc=0 del artefacto combinado

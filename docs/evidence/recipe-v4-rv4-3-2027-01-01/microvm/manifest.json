@@ -1,0 +1,20 @@
+{
+  "arch": "aarch64",
+  "domain": "u:r:untrusted_app_27:s0:c1,c256,c512,c768",
+  "format": 1,
+  "init_sha256": "71267efc3f03ac08aeed4f8262ec9ccaa7836f7aa350addfb44c501e20c6c97f",
+  "initramfs_bytes": 506106,
+  "initramfs_sha256": "ddc013db9f6bdb022a6729e29c7dac0d9fd623e765b32457b7d952d325ee440e",
+  "kernel_image": "Image",
+  "kernel_sha256": "021bdcb5e3cfa442bf6b9da7ea43ae2c9d825e8a0c29aed175d23486ede0242f",
+  "kernel_version": "6.6",
+  "modes": [
+    "smoke",
+    "exec"
+  ],
+  "policy_path": "policies/selinux/aosp-android13-plat-vendor-ts28/plat_vendor_sepolicy.policy",
+  "policy_sha256": "d3c3db20c047cce29c290ec5a39f3a5ee91aec4faa427d5285e7ca1a6dc533df",
+  "rootfs": "labeled ext4 image, per-inode security.selinux xattrs, uid 10001",
+  "seccomp_profiles": "TRBP profiles injected under /seccomp by build-rootfs-image.py",
+  "selinux_expected": "enforcing"
+}

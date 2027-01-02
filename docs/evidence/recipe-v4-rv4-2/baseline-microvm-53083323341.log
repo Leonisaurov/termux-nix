@@ -1,0 +1,60 @@
+== baseline MicroVM final: uid=10001 arch=aarch64 prefix=/data/data/com.termux/files/usr
+PASS: install_test_nix
+{"changed_links": 109, "changed_profile_manifests": 1, "new_store": "/data/data/com.termux/files/usr/nix/store/xy01y089bpv8vqv4yvqrkzqgkkxwk9qg-nix-2.36.0-termux", "old_store": "/data/data/com.termux/files/usr/nix/store/wg4apzcajf5zs3xm21b5rg17hj0ll8nr-nix-2.36.0-termux"}
+NIX_TEST_IDENTITY_JSON={"binary":"/data/com.termux/files/usr/nix/store/xy01y089bpv8vqv4yvqrkzqgkkxwk9qg-nix-2.36.0-termux/bin/nix","marker":"termux-nix-build m13 revision 6 patch0008-native-lock-recovery","new_store":"/data/data/com.termux/files/usr/nix/store/xy01y089bpv8vqv4yvqrkzqgkkxwk9qg-nix-2.36.0-termux","old_store":"/data/data/com.termux/files/usr/nix/store/wg4apzcajf5zs3xm21b5rg17hj0ll8nr-nix-2.36.0-termux","sha256":"0fce682ab911ab00df74f71439529d4fadafd197fc1e3c7f65bd84cd73548692"}
+install-test-nix: OK bin=/data/com.termux/files/usr/nix/store/xy01y089bpv8vqv4yvqrkzqgkkxwk9qg-nix-2.36.0-termux/bin/nix marker=termux-nix-build m13 revision 6 patch0008-native-lock-recovery
+PASS: nix_version
+PASS: nix_version_236
+PASS: nix_rebuilt_binary_identity
+PASS: native_default_contaminated_add_direct
+PASS: lock_empty_after_native_direct_add (ausente)
+PASS: native_default_contaminated_add_recovered
+PASS: native_default_contaminated_remove_direct
+PASS: lock_empty_after_native_direct_remove (ausente)
+PASS: native_default_contaminated_remove_recovered
+PASS: native_default_contaminated_rollback_direct
+PASS: lock_empty_after_native_direct_rollback (ausente)
+PASS: native_default_contaminated_rollback_recovered
+PASS: pkg_install_hello_contaminated
+PASS: lock_empty_after_pkg_contaminated (size=0)
+PASS: lock_recovered_message
+PASS: hello_after_install
+NIX_TEST_IDENTITY={"binary": "/data/com.termux/files/usr/nix/store/xy01y089bpv8vqv4yvqrkzqgkkxwk9qg-nix-2.36.0-termux/bin/nix", "marker": "termux-nix-build m13 revision 6 patch0008-native-lock-recovery", "new_store": "/data/data/com.termux/files/usr/nix/store/xy01y089bpv8vqv4yvqrkzqgkkxwk9qg-nix-2.36.0-termux", "old_store": "/data/data/com.termux/files/usr/nix/store/wg4apzcajf5zs3xm21b5rg17hj0ll8nr-nix-2.36.0-termux", "sha256": "0fce682ab911ab00df74f71439529d4fadafd197fc1e3c7f65bd84cd73548692"}
+PASS: native_default_remove_hello
+PASS: native_default_remove_deactivated
+PASS: pkg_install_hello_after_native
+PASS: hello_after_pkg_followup
+PASS: native_default_rollback
+PASS: native_default_rollback_deactivated
+PASS: lock_empty_after_native_default_rollback (ausente)
+PASS: native_waits_for_external_bootstrap_lock_before_mutation
+PASS: lock_empty_after_ext_order (ausente)
+PASS: native_rejects_unverified_inherited_flags
+PASS: native_rejects_unverified_bootstrap_flag
+PASS: native_add
+PASS: native_add_second
+PASS: native_upgrade_all
+PASS: native_build_hello
+PASS: native_remove
+PASS: native_rollback
+PASS: alt_lock_after_native_ops (ausente)
+PASS: native_add_after_pkg
+PASS: lock_empty_after_native_add (ausente)
+PASS: pkg_install_python_ytdlp
+PASS: lock_empty_after_python_install (size=0)
+PASS: python_version=python3.14
+PASS: python_sys_prefix_and_sys_path
+PASS: python_import_yt_dlp
+PASS: ytdlp_cli
+PASS: python_pip
+PASS: python_compiled_ext
+PASS: python_isolated_env_clean
+PASS: python_grouped_BS_isolated
+PASS: python_option_arg_then_I_isolated
+PASS: python_subprocess_isolated_no_inherit
+PASS: nix_run_python_standalone
+PASS: nix_run_python_isolated_from_profile
+PASS: venv_without_pip
+PASS: venv_prefix
+RESULTADO: FAILS=0 PASS=53
+BASELINE_REGRESSION_SUMMARY_JSON={"backend":"microvm-aarch64-selinux-enforcing","failed":[],"ok":true,"passed":53,"total":53}

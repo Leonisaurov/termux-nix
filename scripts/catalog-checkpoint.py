@@ -121,6 +121,11 @@ def package_metadata_rev(name: str, pkg: dict) -> str:
         "depends": list(pkg.get("depends", [])),
         "recipe_version": pkg.get("recipe_version", 1),
     }
+    # Solo los paquetes Recipe v4 añaden la identidad del toolchain: los
+    # históricos conservan el mismo metadata_rev y sus checkpoints públicos.
+    if pkg.get("recipe_version") == 4:
+        payload["toolchainId"] = pkg.get("toolchainId", "")
+        payload["toolchainDigest"] = pkg.get("toolchainDigest", "")
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(raw.encode()).hexdigest()
 
@@ -213,10 +218,19 @@ def load_failure_policy():
     return mod
 
 
-def mismatched_outputs(spec: dict, entries: dict, arch: str) -> set[str]:
+def mismatched_outputs(spec: dict, entries: dict, arch: str,
+                         toolchain_path: str | None = None) -> set[str]:
     """Nombres cuyo store path registrado difiere del reconstruido actual."""
     gen = load_gen_flake()
-    drvs = gen.reconstruct(spec, f"{arch}-android")
+    toolchain = None
+    if any(isinstance(p, dict) and p.get("recipe_version") == 4
+           for p in spec.values()):
+        if not toolchain_path:
+            raise CheckpointError(
+                "hay paquetes Recipe v4 y falta --toolchain-manifest")
+        toolchain = gen.load_recipe_v4_toolchain(
+            Path(toolchain_path), f"{arch}-android")
+    drvs = gen.reconstruct(spec, f"{arch}-android", toolchain=toolchain)
     bad: set[str] = set()
     for name in sorted(spec):
         entry = entries.get((name, arch))
@@ -239,8 +253,27 @@ def load_state(path: Path) -> dict:
     return doc
 
 
+def load_toolchain_digest(path: str | None) -> str:
+    if not path:
+        return ""
+    import importlib.util
+    script = Path(__file__).resolve().with_name("termux-recipe-v4.py")
+    spec = importlib.util.spec_from_file_location("recipe_v4_checkpoint", script)
+    if spec is None or spec.loader is None:
+        return ""
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    try:
+        manifest = mod.load_toolchain(Path(path))
+    except mod.RecipeV4Error as exc:
+        raise CheckpointError(f"toolchain Recipe v4 inválido: {exc}") from exc
+    return manifest.get("toolchainDigest", "")
+
+
 def cmd_select(args: argparse.Namespace) -> int:
     spec = load_spec(args.packages_json)
+    args._toolchain_digest = load_toolchain_digest(
+        getattr(args, "toolchain_manifest", None))
     allowed: set[str] | None = None
     if getattr(args, "only_names_file", None):
         raw_allowed = Path(args.only_names_file).read_text().splitlines()
@@ -295,7 +328,9 @@ def cmd_select(args: argparse.Namespace) -> int:
     # entradas legacy cuyo outPath ya no coincide con el catálogo actual.
     mismatched: set[str] = set()
     if args.verify_outputs:
-        mismatched = mismatched_outputs(spec, entries, args.arch)
+        mismatched = mismatched_outputs(
+            spec, entries, args.arch,
+            toolchain_path=getattr(args, "toolchain_manifest", None))
 
     # Huella actual de cada paquete y motivo de reconstrucción.
     reasons: dict[str, str] = {}
@@ -331,6 +366,11 @@ def cmd_select(args: argparse.Namespace) -> int:
             reasons[name] = "conversor"
         elif entry["recipe"] and entry["recipe"] != str(args.recipe_version):
             reasons[name] = "receta"
+        elif args.recipe_version == "4" and state.get("toolchain_digest") \
+                and getattr(args, "_toolchain_digest", "") \
+                and state.get("toolchain_digest") \
+                != getattr(args, "_toolchain_digest", ""):
+            reasons[name] = "toolchain"
         elif entry["metadata_rev"] and \
                 entry["metadata_rev"] != package_metadata_rev(name, pkg):
             reasons[name] = "metadata"
@@ -586,6 +626,7 @@ def main(argv: list[str] | None = None) -> int:
     sel.add_argument("--batch-out", required=True)
     sel.add_argument("--reasons-out")
     sel.add_argument("--recipe-version", default="1")
+    sel.add_argument("--toolchain-manifest", default=None)
     sel.add_argument("--only-names-file",
                      help="limitar el lote a estos nombres (cierre del plan)")
     sel.add_argument("--abi", default="")

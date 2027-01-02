@@ -152,7 +152,7 @@ dispositivo físico ni infraestructura 16 KiB en esta sesión.
 
 ## 4 KiB vs 16 KiB (hueco exacto mantenido)
 
-- **4 KiB Android real** (SM-G781U `RFCNB036HWV`, Android 13): la evidencia
+- **4 KiB Android real** (SM-G781U `ANON-DEVICE-01`, Android 13): la evidencia
   física previa de A+C (Vim/Neovim, `pkg`, perfil) es de 4 KiB y **no** se
   reutiliza como prueba de 16 KiB. No se tocó el dispositivo en esta sesión.
 - **16 KiB Android**: no hay teléfono aarch64 16 KiB ni AVD local utilizable;
@@ -174,7 +174,7 @@ dispositivo físico ni infraestructura 16 KiB en esta sesión.
 - **Workstream F**: promover bindings firmados S2 v2, evidencia de caché y
   publicación; el pin/snapshot de `termuxpkgs` queda fuera de D.
 - **Física**: sesión exclusiva acordada con el propietario para validación
-  combinada B+D en `RFCNB036HWV` (4 KiB), sin `pm clear`, sin desinstalar
+  combinada B+D en `ANON-DEVICE-01` (4 KiB), sin `pm clear`, sin desinstalar
   Termux ni resetear datos, con staging/backup reversible y logs en disco.
 - **Cualificación nativa**: ejecutar en Android un paquete/candidato que
   ejercite realmente las rutas corregidas (NPS-008/010/014 y AND-003…008) y

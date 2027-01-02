@@ -58,6 +58,7 @@ compression=xz
 compression_level=''
 parallel_compression=''
 recipe_version=1
+toolchain_manifest=
 metrics_out=
 done_file=
 failed_file=
@@ -122,9 +123,13 @@ uso: build-catalog.sh --arch ARCH --index PACKAGES --out-dir DIR [opciones]
   --parallel-compression true|false
                      parallel-compression de Nix 2.36 para zstd/xz
   --metrics-out FILE escribe métricas estructuradas JSON del lote
-  --recipe-version 1|2|3
+  --recipe-version 1|2|3|4
                      receta del conversor (default 1 histórica; 2 mueve en
-                     vez de copiar y cambia store paths: solo catálogos nuevos)
+                     vez de copiar y cambia store paths: solo catálogos nuevos;
+                     4 es el piloto privado con builder inmutable)
+  --toolchain-manifest FILE
+                     manifiesto del toolchain inmutable (obligatorio con
+                     --recipe-version 4)
   --only-names-file FILE
                      limitar el lote a estos nombres (p. ej. cierre del plan)
   --done-file FILE   checkpoint TSV (default DIR/catalog-done.tsv); cada
@@ -182,6 +187,7 @@ while [ $# -gt 0 ]; do
     --compression-level) compression_level=${2-}; shift 2 ;;
     --parallel-compression) parallel_compression=${2-}; shift 2 ;;
     --recipe-version) recipe_version=${2-}; shift 2 ;;
+    --toolchain-manifest) toolchain_manifest=${2-}; shift 2 ;;
     --only-names-file) only_names_file=${2-}; shift 2 ;;
     --metrics-out) metrics_out=${2-}; shift 2 ;;
     --done-file) done_file=${2-}; shift 2 ;;
@@ -232,7 +238,19 @@ fi
 [[ "$max_bytes" =~ ^[0-9]+$ ]] || die "--max-bytes debe ser un entero >= 0"
 [[ "$max_jobs" =~ ^[1-9][0-9]*$ ]] || die "--max-jobs debe ser un entero positivo"
 [[ "$prefetch_jobs" =~ ^[0-9]+$ ]] || die "--prefetch-jobs debe ser un entero >= 0"
-case "$recipe_version" in 1|2|3) ;; *) die "--recipe-version debe ser 1, 2 o 3" ;; esac
+case "$recipe_version" in 1|2|3|4) ;; *) die "--recipe-version debe ser 1, 2, 3 o 4" ;; esac
+if [ "$recipe_version" = 4 ]; then
+  [ -n "$toolchain_manifest" ] && [ -f "$toolchain_manifest" ] \
+    || die "--recipe-version 4 requiere --toolchain-manifest FILE existente"
+elif [ -n "$toolchain_manifest" ]; then
+  die "--toolchain-manifest solo se admite con --recipe-version 4"
+fi
+toolchain_args=()
+checkpoint_toolchain_args=()
+if [ -n "$toolchain_manifest" ]; then
+  toolchain_args=(--toolchain-manifest "$toolchain_manifest")
+  checkpoint_toolchain_args=(--toolchain-manifest "$toolchain_manifest")
+fi
 case "$compression" in xz|zstd) ;; *) die "--compression debe ser xz o zstd" ;; esac
 if [ -n "$compression_level" ] && ! [[ "$compression_level" =~ ^-?[0-9]+$ ]]; then
   die "--compression-level debe ser un entero"
@@ -521,6 +539,10 @@ if [ -n "$manifest_dir" ]; then
   mkdir -p "$catalog_dir"
   cp -f "$manifest_dir/packages.json" "$catalog_dir/packages.json"
   cp -f "$manifest_dir/default.nix" "$catalog_dir/default.nix"
+  if [ -f "$manifest_dir/recipe-v4-toolchain.json" ]; then
+    cp -f "$manifest_dir/recipe-v4-toolchain.json" \
+      "$catalog_dir/recipe-v4-toolchain.json"
+  fi
   if [ -z "$abi" ]; then
     abi=$(python3 - "$catalog_dir/packages.json" <<'PY'
 import json, sys
@@ -538,7 +560,7 @@ else
   echo "== catálogo completo ($arch)"
   python3 "$repo_root/scripts/termux-apt-to-nix.py" \
     --index "$index" --arch "$arch" --all --recipe-version "$recipe_version" \
-    --out-dir "$catalog_dir"
+    "${toolchain_args[@]}" --out-dir "$catalog_dir"
 fi
 phase_mark convert
 
@@ -551,21 +573,24 @@ else
 fi
 python3 - "$state_file" "$arch" "$prefix/nix/store" "$converter_rev" \
     "$index_sha256" "$recipe_version" "$abi" "$manifest_dir" \
-    "$catalog_dir/packages.json" "$repo_root/scripts/catalog-checkpoint.py" <<'PY'
+    "$catalog_dir/packages.json" "$repo_root/scripts/catalog-checkpoint.py" \
+    "$toolchain_manifest" <<'PY'
 import importlib.util
 import json
 import sys
 
 (path, arch, store_dir, conv, index_sha, recipe_version, abi, manifest_dir,
- packages_json_path, checkpoint_script) = sys.argv[1:11]
+ packages_json_path, checkpoint_script, toolchain_manifest) = sys.argv[1:12]
 try:
     spec = importlib.util.spec_from_file_location(
         "catalog_checkpoint", checkpoint_script)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     metadata_rev = mod.catalog_metadata_rev(json.load(open(packages_json_path)))
+    toolchain_digest = mod.load_toolchain_digest(toolchain_manifest or None)
 except Exception:
     metadata_rev = ""
+    toolchain_digest = ""
 try:
     state = json.load(open(path))
     if not isinstance(state, dict):
@@ -576,6 +601,10 @@ state["arch"] = arch
 state["store_dir"] = store_dir
 state["converter_rev"] = conv
 state["recipe_version"] = recipe_version
+if toolchain_digest:
+    state["toolchain_digest"] = toolchain_digest
+else:
+    state.pop("toolchain_digest", None)
 if metadata_rev:
     state["metadata_rev"] = metadata_rev
 else:
@@ -626,6 +655,7 @@ else
     --store-dir "$prefix/nix/store" \
     --recipe-version "$recipe_version" \
     --abi "$abi" \
+    "${checkpoint_toolchain_args[@]}" \
     --max-packages "$max_packages" --offset "$offset" \
     --max-seconds "$max_seconds" --max-bytes "$max_bytes" \
     --failed-file "$failed_file" \
@@ -823,6 +853,7 @@ if [ ${#inventory_files[@]} -gt 0 ]; then
   done
   python3 "$repo_root/scripts/gen-batch-nix.py" \
     --packages-json "$catalog_dir/packages.json" --arch "$arch" \
+    "${toolchain_args[@]}" \
     "${inventory_args[@]}" --batch-file "$work_dir/batch-names.txt" \
     --out-dir "$work_dir/batch-nix" \
     > "$work_dir/batch-nix-summary.json" \

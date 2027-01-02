@@ -958,6 +958,17 @@ bootstrap_tx_pending() {
     return 0
 }
 
+lock_fd_valid() { # fd lockfile
+    local fd=$1 path=$2
+    case "$fd" in ''|*[!0-9]*) return 1 ;; esac
+    command -v flock >/dev/null 2>&1 || return 1
+    [ -e "/proc/self/fd/$fd" ] || return 1
+    [ "/proc/self/fd/$fd" -ef "$path" ] || return 1
+    flock -n "$fd" 2>/dev/null || return 1
+    [ "/proc/self/fd/$fd" -ef "$path" ] || return 1
+    return 0
+}
+
 lock_acquire() { # [profile_mutating=1]
     local dir=$STATE_DIR/lock waited=0 pid='' empty_tries=0
     local mutate_profile=${1:-1}
@@ -966,12 +977,18 @@ lock_acquire() { # [profile_mutating=1]
             die "bootstrap transaction in progress (fase $BOOTSTRAP_TX_PHASE en $BOOTSTRAP_TX_FILE); espera a que termine o ejecuta termux-nix-bootstrap recover --yes"
         fi
     fi
+    if [ "${TERMUX_NIX_ALLOW_MIGRATE_TX_RECOVERY:-0}" != 1 ] \
+            && migrate_tx_pending; then
+        die "migración de perfil pendiente (fase $MIGRATE_TX_PHASE); ejecuta termux-nix migrate-profile --recover"
+    fi
     BOOTSTRAP_EXT_LOCK_HELD=0
     # Jerarquía: EXT_LOCK -> $PROFILE.lock -> $STATE_DIR/lock.flock.
     # Sin flock disponible se mantiene la política existente (fail-closed en
     # backend moderno o mutación; solo el fallback dir legado no mutante sigue).
-    if [ "${TERMUX_NIX_BOOTSTRAP_LOCKED:-}" != 1 ] \
-            && command -v flock >/dev/null 2>&1; then
+    if [ "${TERMUX_NIX_BOOTSTRAP_LOCKED:-}" = 1 ]; then
+        lock_fd_valid "${TERMUX_NIX_BOOTSTRAP_LOCKED_FD:-}" "$EXT_LOCK" \
+            || die "TERMUX_NIX_BOOTSTRAP_LOCKED heredado inválido: el descriptor no sujeta $EXT_LOCK"
+    elif command -v flock >/dev/null 2>&1; then
         exec 7>>"$EXT_LOCK" \
             || die "no se pudo abrir el lock externo del bootstrap: $EXT_LOCK"
         if ! flock -w "$BOOTSTRAP_LOCK_TIMEOUT" 7; then
@@ -984,7 +1001,8 @@ lock_acquire() { # [profile_mutating=1]
             exec 7>&- || true
             die "bootstrap transaction in progress (fase $BOOTSTRAP_TX_PHASE en $BOOTSTRAP_TX_FILE); espera a que termine o ejecuta termux-nix-bootstrap recover --yes"
         fi
-        export TERMUX_NIX_BOOTSTRAP_LOCKED=1
+        export TERMUX_NIX_BOOTSTRAP_LOCKED=1 \
+            TERMUX_NIX_BOOTSTRAP_LOCKED_FD=7
         BOOTSTRAP_EXT_LOCK_HELD=1
     fi
     mkdir -p "$STATE_DIR" "$(dirname "$PROFILE")"
@@ -997,28 +1015,46 @@ lock_acquire() { # [profile_mutating=1]
     # TERMUX_NIX_LOCK_MODE=dir (legado/tests) solo sustituye el lock de
     # estado, nunca el de $PROFILE.lock, para seguir coordinando con Nix.
     if command -v flock >/dev/null 2>&1; then
+        local lock_attempts=0
         while :; do
+            # PathLocks de Nix 2.36 considera vigente un lock solo si
+            # fstat(st_size)==0; NUNCA se escribe el PID en <profile>.lock.
             exec 8>>"$PROFILE.lock"
             if ! flock -w 600 8; then
                 exec 8>&-
                 die "otro proceso lleva más de 600s operando sobre el perfil ($PROFILE.lock)"
             fi
-            # Deja constancia de nuestro PID como hace Nix; un fichero vacío
-            # en la ruta no corresponde a un lock inicializado y se reintenta.
-            if ! printf '%s\n' "$$" >&8; then
+            # Nix desenlaza su .lock al soltar (PathLocks setDeletion) y
+            # escribe 'd' en el inodo viejo: si el path desapareció o el fd
+            # apunta a otro inodo, se reintenta con el lock vigente.
+            if [ ! -e "$PROFILE.lock" ] \
+                    || ! [ /proc/self/fd/8 -ef "$PROFILE.lock" ]; then
                 exec 8>&-
+                lock_attempts=$((lock_attempts + 1))
+                [ "$lock_attempts" -le 1000 ] \
+                    || die "no se pudo fijar el inodo de $PROFILE.lock"
                 continue
             fi
-            # Nix desenlaza su .lock al soltar (PathLocks setDeletion): si el
-            # fichero desapareció, quedó vacío o el fd apunta a un inodo ya no
-            # enlazado, se reintenta con el lock vigente (fail-closed, no se
-            # asume exclusión sobre un inodo borrado).
-            if [ -e /proc/self/fd/8 ] \
-                    && { [ ! -e "$PROFILE.lock" ] \
-                         || [ ! -s "$PROFILE.lock" ] \
-                         || [ ! /proc/self/fd/8 -ef "$PROFILE.lock" ]; }; then
-                exec 8>&-
-                continue
+            # Contaminación histórica (PID escrito por versiones anteriores):
+            # ya tenemos el flock exclusivo sobre el inodo vigente; se trunca
+            # por el fd, nunca se borra el fichero ni se toca un lock ajeno.
+            if [ -e "$PROFILE.lock" ] \
+                    && [ /proc/self/fd/8 -ef "$PROFILE.lock" ] \
+                    && [ -s "$PROFILE.lock" ]; then
+                : > /proc/self/fd/8 || {
+                    exec 8>&-
+                    die "no se pudo recuperar el lock del perfil contaminado: $PROFILE.lock"
+                }
+                if [ ! -e "$PROFILE.lock" ] \
+                        || ! [ /proc/self/fd/8 -ef "$PROFILE.lock" ] \
+                        || [ -s "$PROFILE.lock" ]; then
+                    exec 8>&-
+                    lock_attempts=$((lock_attempts + 1))
+                    [ "$lock_attempts" -le 1000 ] \
+                        || die "no se pudo fijar el inodo de $PROFILE.lock"
+                    continue
+                fi
+                note "lock de perfil contaminado recuperado (inodo verificado): $PROFILE.lock"
             fi
             break
         done
@@ -1044,7 +1080,10 @@ lock_acquire() { # [profile_mutating=1]
             die "otro pkg lleva más de 600s operando ($STATE_DIR/lock.flock)"
         fi
         LOCK_MODE=flock
-        export TERMUX_NIX_PROFILE_LOCKED=1 TERMUX_NIX_NO_ACTIVATE=1
+        export TERMUX_NIX_PROFILE_LOCKED=1 \
+            TERMUX_NIX_PROFILE_LOCKED_PATH="$PROFILE" \
+            TERMUX_NIX_PROFILE_LOCKED_FD=8 \
+            TERMUX_NIX_NO_ACTIVATE=1
         return 0
     fi
     # Fallback por directorio (solo backend legado/tests), para el estado.
@@ -1057,9 +1096,13 @@ lock_acquire() { # [profile_mutating=1]
             LOCK_MODE=dir
             trap 'lock_dir_release_owned' EXIT
             if [ "$PROFILE_LOCK_HELD" = 1 ]; then
-                export TERMUX_NIX_PROFILE_LOCKED=1
+                export TERMUX_NIX_PROFILE_LOCKED=1 \
+                    TERMUX_NIX_PROFILE_LOCKED_PATH="$PROFILE" \
+                    TERMUX_NIX_PROFILE_LOCKED_FD=8
             else
                 export TERMUX_NIX_PROFILE_LOCKED=0
+                unset TERMUX_NIX_PROFILE_LOCKED_PATH \
+                    TERMUX_NIX_PROFILE_LOCKED_FD
             fi
             export TERMUX_NIX_NO_ACTIVATE=1
             return 0
@@ -1107,11 +1150,12 @@ lock_release() {
     esac
     if [ "${BOOTSTRAP_EXT_LOCK_HELD:-0}" = 1 ]; then
         exec 7>&- || true
-        unset TERMUX_NIX_BOOTSTRAP_LOCKED
+        unset TERMUX_NIX_BOOTSTRAP_LOCKED TERMUX_NIX_BOOTSTRAP_LOCKED_FD
     fi
     BOOTSTRAP_EXT_LOCK_HELD=0
     PROFILE_LOCK_HELD=0
-    unset TERMUX_NIX_PROFILE_LOCKED TERMUX_NIX_NO_ACTIVATE
+    unset TERMUX_NIX_PROFILE_LOCKED TERMUX_NIX_PROFILE_LOCKED_PATH \
+        TERMUX_NIX_PROFILE_LOCKED_FD TERMUX_NIX_NO_ACTIVATE
     LOCK_MODE=''
     trap - EXIT
 }
@@ -5231,47 +5275,310 @@ cmd_reconcile() {
         python3 "$script" "${pass[@]}"
 }
 
+migrate_tx_file() { printf '%s\n' "$STATE_DIR/.profile-migrate.tx"; }
+
+MIGRATE_TX_PHASE=''
+migrate_tx_pending() {
+    local tx phase
+    tx=$(migrate_tx_file)
+    [ -f "$tx" ] || return 1
+    phase=$(sed -n 's/^phase=//p' "$tx" 2>/dev/null | tail -n 1)
+    case "$phase" in
+        committed|rolled-back|restored) return 1 ;;
+    esac
+    MIGRATE_TX_PHASE=${phase:-desconocida}
+    return 0
+}
+
+migrate_tx_get() { # key
+    local tx
+    tx=$(migrate_tx_file)
+    [ -f "$tx" ] || return 1
+    sed -n "s/^$1=//p" "$tx" 2>/dev/null | tail -n 1
+}
+
+migrate_tx_write() { # phase backup prev [target]
+    local phase=$1 bak=$2 prev=$3 target=${4:-} tx tmp
+    tx=$(migrate_tx_file)
+    mkdir -p "$STATE_DIR" || return 1
+    tmp="$tx.tmp.$$"
+    printf 'kind=termux-nix-profile-migration\nphase=%s\nbackup=%s\nprev=%s\ntarget=%s\n' \
+        "$phase" "$bak" "$prev" "$target" > "$tmp" || return 1
+    mv -f "$tmp" "$tx" || { rm -f "$tmp"; return 1; }
+    if [ -n "$bak" ] && [ -d "$bak" ]; then
+        printf '%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            "$phase" "$target" >> "$bak/phases.tsv" 2>/dev/null || true
+    fi
+    return 0
+}
+
+migrate_tx_clear() {
+    local tx
+    tx=$(migrate_tx_file)
+    rm -f "$tx" 2>/dev/null || true
+    rm -f "$tx.tmp."* 2>/dev/null || true
+}
+
+# Respalda la identidad completa de la generación de catálogo y activación.
+# Los snapshots content-addressed ($CONF_DIR/snapshots/<sid>) son inmutables:
+# solo se registra el puntero `current`, nunca se sobrescribe su contenido.
+migrate_backup_state() { # backup_dir
+    local bak=$1 p i=0
+    local -a paths=(
+        "$CONF_DIR/current"
+        "$CONF_DIR/catalog.tsv"
+        "$CONF_DIR/catalog.tsv.sig"
+        "$CONF_DIR/termux-flake"
+        "$CONF_DIR/flake-registry.json"
+        "$CONF_DIR/recipe-v4-toolchain.json"
+        "$CONF_DIR/recipe-v4-toolchain.json.sig"
+        "$CONF_DIR/recipe-v4-toolchain-seed.json"
+        "$CONF_DIR/recipe-v4-toolchain-seed.json.sig"
+        "$CONF_DIR/nix.conf"
+        "$PREFIX/etc/nix/nix.conf"
+        "$STATE_DIR/activation.current"
+        "$STATE_DIR/activation.tsv"
+    )
+    : > "$bak/state.tsv"
+    for p in "${paths[@]}"; do
+        i=$((i + 1))
+        if [ -L "$p" ]; then
+            printf '%s\tlink\t%s\n' "$p" "$(readlink "$p")" >> "$bak/state.tsv"
+        elif [ -d "$p" ]; then
+            if [ "$p" = "$CONF_DIR/termux-flake" ] \
+                    && [ -d "$CONF_DIR/current/termux-flake" ] \
+                    && stable_tree_same "$p" "$CONF_DIR/current/termux-flake"; then
+                printf '%s\tdir-sync\t%s\n' "$p" \
+                    "$CONF_DIR/current/termux-flake" >> "$bak/state.tsv"
+            else
+                rm -rf "$bak/state-$i"
+                cp -a "$p" "$bak/state-$i" || return 1
+                printf '%s\tdir\tstate-%s\n' "$p" "$i" >> "$bak/state.tsv"
+            fi
+        elif [ -f "$p" ]; then
+            cp -p "$p" "$bak/state-$i" || return 1
+            printf '%s\tfile\tstate-%s\n' "$p" "$i" >> "$bak/state.tsv"
+        else
+            printf '%s\tabsent\t\n' "$p" >> "$bak/state.tsv"
+        fi
+    done
+    return 0
+}
+
+migrate_restore_state() { # backup_dir [skip_path...]
+    local bak=$1 tmp p kind src skip
+    shift || true
+    local -a skips=("$@")
+    [ -f "$bak/state.tsv" ] || return 0
+    while IFS=$'\t' read -r p kind src; do
+        [ -n "$p" ] || continue
+        skip=0
+        local sp
+        for sp in "${skips[@]}"; do
+            if [ -n "$sp" ] && [ "$p" = "$sp" ]; then
+                skip=1
+                break
+            fi
+        done
+        [ "$skip" -eq 1 ] && continue
+        mkdir -p "$(dirname "$p")" 2>/dev/null || true
+        tmp="$p.migrate.$$"
+        case "$kind" in
+            link)
+                ln -sfn "$src" "$tmp" && mv -Tf "$tmp" "$p" || return 1 ;;
+            file)
+                cp -p "$bak/$src" "$tmp" && mv -Tf "$tmp" "$p" || return 1 ;;
+            dir)
+                rm -rf "$tmp" 2>/dev/null || true
+                cp -a "$bak/$src" "$tmp" || return 1
+                rm -rf "$p" 2>/dev/null || true
+                mv "$tmp" "$p" || return 1 ;;
+            dir-sync)
+                [ -d "$src" ] || continue
+                rm -rf "$tmp" 2>/dev/null || true
+                cp -a "$src" "$tmp" || return 1
+                rm -rf "$p" 2>/dev/null || true
+                mv "$tmp" "$p" || return 1 ;;
+            absent)
+                rm -f "$p" || return 1 ;;
+            *)
+                return 1 ;;
+        esac
+    done < "$bak/state.tsv"
+    return 0
+}
+
+# Restaura perfil + estado de activación + vista de flake + registro +
+# metadatos firmados + toolchain + caché desde un respaldo. Idempotente.
+migrate_restore_backup() { # backup_dir
+    local bak=$1 target_before current_new restored
+    [ -d "$bak" ] || return 1
+    target_before=$(cat "$bak/profile.target.before" 2>/dev/null || true)
+    [ -n "$target_before" ] || return 1
+    current_new=$(profile_current_path 2>/dev/null || true)
+    # 1. Restaurar catálogo/current/flake estable/registro/toolchain/caché,
+    #    difiriendo activation.current/tsv hasta después de reactivar.
+    migrate_restore_state "$bak" "$STATE_DIR/activation.current" \
+        "$STATE_DIR/activation.tsv" || return 1
+    # 2. Restaurar el enlace del perfil a la generación previa.
+    profile_restore_target "$target_before" || return 1
+    profile_paths_invalidate
+    restored=$(profile_current_path 2>/dev/null || true)
+    [ -n "$restored" ] || return 1
+    # 3. Reactivar la generación restaurada si el perfil había cambiado.
+    if [ -n "$current_new" ] && [ "$restored" != "$current_new" ]; then
+        # activation.current debe reflejar la generación viva antes de activar
+        # (contrato de activate_generation).
+        write_activation_current "$current_new" 2>/dev/null || true
+        after_profile_change "$current_new" 1 || return 1
+    fi
+    # 4. Dejar el estado exacto respaldado (activation, catálogo, caché).
+    migrate_restore_state "$bak" || return 1
+    catalog_invalidate
+    flake_index_invalidate
+    profile_paths_invalidate
+    return 0
+}
+
+migrate_tx_recover() {
+    local tx phase bak
+    tx=$(migrate_tx_file)
+    [ -f "$tx" ] || return 0
+    phase=$(migrate_tx_get phase 2>/dev/null || true)
+    bak=$(migrate_tx_get backup 2>/dev/null || true)
+    case "$phase" in
+        committed|rolled-back|restored)
+            migrate_tx_clear
+            return 0 ;;
+    esac
+    if [ -z "$bak" ] || [ ! -d "$bak" ]; then
+        note "transacción de migración pendiente sin respaldo válido: $tx"
+        return 1
+    fi
+    note "recuperando migración de perfil interrumpida (fase ${phase:-desconocida})"
+    if ! migrate_restore_backup "$bak"; then
+        note "no se pudo recuperar la transacción de migración: $bak"
+        return 1
+    fi
+    migrate_tx_write rolled-back "$bak" \
+        "$(cat "$bak/profile.target.before" 2>/dev/null || true)" ""
+    migrate_tx_clear
+    return 0
+}
+
 cmd_migrate_profile() {
-    local dry_run=0 json_out=0
+    local dry_run=0 json_out=0 rollback_dir='' recover_only=0
+    local target_rv='' apply_plan='' plan_out=''
+    local -a selected_packages=()
     while [ $# -gt 0 ]; do
         case "$1" in
             --dry-run) dry_run=1; shift ;;
             --json) json_out=1; shift ;;
+            --rollback)
+                [ $# -ge 2 ] || die "falta directorio para --rollback"
+                rollback_dir=$2; shift 2 ;;
+            --recover) recover_only=1; shift ;;
+            --target-recipe-version)
+                [ $# -ge 2 ] || die "falta valor para --target-recipe-version"
+                target_rv=$2; shift 2 ;;
+            --package)
+                [ $# -ge 2 ] || die "falta valor para --package"
+                selected_packages+=("$2"); shift 2 ;;
+            --plan-out)
+                [ $# -ge 2 ] || die "falta fichero para --plan-out"
+                plan_out=$2; shift 2 ;;
+            --apply-plan)
+                [ $# -ge 2 ] || die "falta fichero para --apply-plan"
+                apply_plan=$2; shift 2 ;;
             -h|--help)
-                printf 'uso: termux-nix migrate-profile [--dry-run] [--json]\n'
+                printf 'uso: termux-nix migrate-profile [--dry-run] [--json] [--target-recipe-version N] [--package NAME]... [--plan-out FILE] [--apply-plan FILE] [--rollback DIR] [--recover]\n'
                 return 0 ;;
             *) die "opción desconocida de migrate-profile: $1" ;;
         esac
     done
     command -v python3 >/dev/null 2>&1 \
         || die "falta python3 para migrar el perfil"
-    profile_modern || die "se requiere el backend nix profile para migrar"
-    local prev system helper fdir plan tmp changed
-    prev=$(profile_current_path) || die "no hay generación activa en $PROFILE"
-    [ -f "$prev/manifest.json" ] || die "el perfil no tiene manifest.json v3"
-    fdir=$(flake_dir) || die "falta el flake local (termux#...)"
-    system="${TERMUX_NIX_ARCH:-$(uname -m 2>/dev/null || true)}-android"
+    local system helper fdir plan tmp changed bak prev
     helper=$NIX_ROOT/bin/termux-nix-migrate-profile.py
     if [ ! -f "$helper" ]; then
         helper=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/termux-nix-migrate-profile.py
     fi
     [ -f "$helper" ] || die "falta termux-nix-migrate-profile.py (reinstala el payload)"
-    lock_acquire
+    # Los locks de la transacción se adquieren ANTES de leer/fijar el perfil,
+    # el flake, el catálogo objetivo o el propio backend del perfil.
+    TERMUX_NIX_ALLOW_MIGRATE_TX_RECOVERY=1 lock_acquire
+    if ! migrate_tx_recover; then
+        lock_release
+        die "no se pudo recuperar la transacción de migración pendiente"
+    fi
+    profile_modern || { lock_release; die "se requiere el backend nix profile para migrar"; }
+    if [ "$recover_only" -eq 1 ]; then
+        note "sin transacciones de migración pendientes"
+        lock_release
+        return 0
+    fi
+    if [ -n "$rollback_dir" ]; then
+        if [ ! -d "$rollback_dir" ]; then
+            lock_release
+            die "no existe el respaldo: $rollback_dir"
+        fi
+        if ! migrate_restore_backup "$rollback_dir"; then
+            lock_release
+            die "no se pudo revertir perfil y metadatos del respaldo: $rollback_dir"
+        fi
+        note "migración revertida al perfil y metadatos del respaldo: $rollback_dir"
+        if [ "$json_out" -eq 1 ]; then
+            local restored
+            restored=$(profile_current_path 2>/dev/null || true)
+            printf '{"ok":true,"rollback":true,"backup":"%s","generation":"%s"}\n' \
+                "$rollback_dir" "$restored"
+        fi
+        lock_release
+        return 0
+    fi
+    prev=$(profile_current_path) || { lock_release; die "no hay generación activa en $PROFILE"; }
+    [ -f "$prev/manifest.json" ] || { lock_release; die "el perfil no tiene manifest.json v3"; }
+    fdir=$(flake_dir) || { lock_release; die "falta el flake local (termux#...)"; }
+    system="${TERMUX_NIX_ARCH:-$(uname -m 2>/dev/null || true)}-android"
     tmp="$STATE_DIR/.migrate.$$"
     rm -rf "$tmp"
     mkdir -p "$tmp/actions"
     trap 'rm -rf "${tmp:-}"; lock_release 2>/dev/null || true' EXIT
     plan=$tmp/plan.json
-    if ! python3 "$helper" plan --manifest "$prev/manifest.json" \
+    if [ -n "$apply_plan" ]; then
+        if [ ! -f "$apply_plan" ]; then
+            rm -rf "$tmp"; lock_release
+            die "no existe el plan: $apply_plan"
+        fi
+        cp "$apply_plan" "$plan"
+        if ! python3 "$helper" actions --plan "$plan" \
+                --actions-dir "$tmp/actions"; then
+            rm -rf "$tmp"; lock_release
+            die "plan inválido: $apply_plan"
+        fi
+    else
+        local -a plan_args=(plan --manifest "$prev/manifest.json" \
             --flake-dir "$fdir" --catalog-tsv "$CATALOG" \
             --store-dir "$NIX_ROOT/store" --system "$system" \
-            --out "$plan" --actions-dir "$tmp/actions"; then
-        rm -rf "$tmp"; lock_release
-        die "no se pudo planificar la migración del perfil"
+            --profile-target "$prev" \
+            --out "$plan" --actions-dir "$tmp/actions")
+        [ -z "$target_rv" ] || plan_args+=(--target-recipe-version "$target_rv")
+        local sel
+        for sel in "${selected_packages[@]}"; do
+            plan_args+=(--package "$sel")
+        done
+        if ! python3 "$helper" "${plan_args[@]}"; then
+            rm -rf "$tmp"; lock_release
+            die "no se pudo planificar la migración del perfil"
+        fi
+        if [ -n "$plan_out" ]; then
+            mkdir -p "$(dirname "$plan_out")" || true
+            cp "$plan" "$plan_out" || true
+        fi
     fi
     changed=$(cat "$tmp/actions/changed" 2>/dev/null || printf '0')
     if [ "$changed" != 1 ]; then
-        note "perfil ya canónico (sin cambios)"
+        note "perfil ya en el objetivo (sin cambios)"
         if [ "$json_out" -eq 1 ]; then cat "$plan"; fi
         rm -rf "$tmp"; lock_release
         return 0
@@ -5283,61 +5590,123 @@ cmd_migrate_profile() {
 import json, sys
 p = json.load(open(sys.argv[1]))
 c = p.get("counts", {})
+t = p.get("target", {})
+print("  objetivo: receta=%s catalogId=%s" % (
+    t.get("effectiveRecipeVersion"), (t.get("catalogId") or "")[:12]))
 print("  legacy migrados: %s -> %s elementos de flake (%s altas)" % (
     c.get("legacy_migrated", 0), c.get("flake_targets", 0),
     c.get("flake_installables", 0)))
-print("  retiradas del perfil: %s; propias conservadas: %s; preservadas: %s" % (
-    c.get("remove_elements", 0), c.get("own_keep", 0), c.get("preserved", 0)))
+print("  canónicos reemplazados: %s; retiradas del perfil: %s" % (
+    c.get("canonical_migrated", 0), c.get("remove_elements", 0)))
+print("  propias conservadas: %s; preservadas: %s; inactivas: %s" % (
+    c.get("own_keep", 0), c.get("preserved", 0),
+    c.get("inactive_preserved", 0)))
 PY
         fi
         rm -rf "$tmp"; lock_release
         return 0
     fi
-    local -a remove_elems=() add_installables=()
-    mapfile -t remove_elems < "$tmp/actions/remove.txt"
-    mapfile -t add_installables < "$tmp/actions/add.txt"
-    local bak
+    # Plan obsoleto o mutación competidora entre plan y aplicación: se
+    # comprueba el pin exacto de perfil origen y generación de catálogo.
+    if ! python3 "$helper" verify-source --plan "$plan" \
+            --manifest "$prev/manifest.json" --profile-target "$prev" \
+            --flake-dir "$fdir" --catalog-tsv "$CATALOG" \
+            --store-dir "$NIX_ROOT/store" --system "$system" >/dev/null; then
+        rm -rf "$tmp"; lock_release
+        die "el perfil o la generación destino cambió desde el plan; no se migra"
+    fi
     bak="$STATE_DIR/profile-migrations/$(date -u +%Y%m%dT%H%M%SZ)-$$"
     mkdir -p "$bak"
     cp "$prev/manifest.json" "$bak/manifest.before.json"
+    printf '%s\n' "$prev" > "$bak/profile.target.before"
+    migrate_backup_state "$bak" \
+        || { rm -rf "$tmp"; lock_release; die "no se pudo respaldar perfil/catálogo/metadatos/caché antes de migrar"; }
+    if [ -f "$CONF_DIR/current/snapshot.json" ]; then
+        cp -p "$CONF_DIR/current/snapshot.json" "$bak/snapshot.before.json" || true
+    fi
+    migrate_tx_write prepared "$bak" "$prev" "" \
+        || { rm -rf "$tmp"; lock_release; die "no se pudo registrar la transacción de migración"; }
     profile_generation_links > "$bak/links.before" 2>/dev/null || true
     local links_before=$tmp/links.before links_snap=$tmp/links.snap
     profile_generation_links > "$links_before"
     profile_links_snapshot "$links_snap"
     TX_OLD_TARGET=$prev
-    if [ ${#remove_elems[@]} -gt 0 ]; then
-        if ! nix_tool_diag "nix profile remove (migración)" \
-                nix profile remove --profile "$PROFILE" "${remove_elems[@]}"; then
-            tx_revert_failed "$prev" "$links_before" "falló retirar elementos legacy"
-            profile_links_restore "$links_snap" || true
-            rm -rf "$tmp"; lock_release
-            die "falló retirar elementos legacy; el perfil no se modificó"
+    local -a remove_elems=() add_installables=()
+    mapfile -t remove_elems < "$tmp/actions/remove.txt"
+    mapfile -t add_installables < "$tmp/actions/add.txt"
+    local atomic=0
+    if [ ${#remove_elems[@]} -gt 0 ] && [ ${#add_installables[@]} -gt 0 ]; then
+        if nix_tool nix profile add --help 2>&1 \
+                | grep -q -- '--remove-element'; then
+            atomic=1
         fi
     fi
-    if [ ${#add_installables[@]} -gt 0 ]; then
-        if ! nix_tool_diag "nix profile add (migración)" \
-                nix profile add --profile "$PROFILE" --option max-jobs 0 \
-                "${add_installables[@]}"; then
-            tx_revert_failed "$prev" "$links_before" "falló añadir elementos canónicos"
+    migrate_tx_write mutating "$bak" "$prev" "" || true
+    if [ "$atomic" -eq 1 ]; then
+        local -a remove_args=()
+        local _elem
+        for _elem in "${remove_elems[@]}"; do
+            remove_args+=(--remove-element "$_elem")
+        done
+        if ! nix_tool_diag "nix profile add --remove-element (migración)" \
+                nix profile add --profile "$PROFILE" "${remove_args[@]}" \
+                --option max-jobs 0 -- "${add_installables[@]}"; then
+            migrate_restore_backup "$bak" || true
+            tx_revert_failed "$prev" "$links_before" "migración atómica"
             profile_links_restore "$links_snap" || true
+            migrate_tx_write rolled-back "$bak" "$prev" "" || true
+            migrate_tx_clear
             rm -rf "$tmp"; lock_release
-            die "falló añadir elementos canónicos; perfil revertido"
+            die "falló la migración atómica; perfil revertido"
+        fi
+    else
+        if [ ${#remove_elems[@]} -gt 0 ]; then
+            if ! nix_tool_diag "nix profile remove (migración)" \
+                    nix profile remove --profile "$PROFILE" "${remove_elems[@]}"; then
+                migrate_restore_backup "$bak" || true
+                tx_revert_failed "$prev" "$links_before" "falló retirar elementos legacy"
+                profile_links_restore "$links_snap" || true
+                migrate_tx_write rolled-back "$bak" "$prev" "" || true
+                migrate_tx_clear
+                rm -rf "$tmp"; lock_release
+                die "falló retirar elementos legacy; el perfil no se modificó"
+            fi
+        fi
+        if [ ${#add_installables[@]} -gt 0 ]; then
+            if ! nix_tool_diag "nix profile add (migración)" \
+                    nix profile add --profile "$PROFILE" --option max-jobs 0 \
+                    -- "${add_installables[@]}"; then
+                migrate_restore_backup "$bak" || true
+                tx_revert_failed "$prev" "$links_before" "falló añadir elementos canónicos"
+                profile_links_restore "$links_snap" || true
+                migrate_tx_write rolled-back "$bak" "$prev" "" || true
+                migrate_tx_clear
+                rm -rf "$tmp"; lock_release
+                die "falló añadir elementos canónicos; perfil revertido"
+            fi
         fi
     fi
     profile_paths_invalidate
     local new
     new=$(profile_current_path) || {
+        migrate_restore_backup "$bak" || true
         tx_revert_failed "$prev" "$links_before" "migración"
         profile_links_restore "$links_snap" || true
+        migrate_tx_write rolled-back "$bak" "$prev" "" || true
+        migrate_tx_clear
         rm -rf "$tmp"; lock_release
         die "no hay generación activa tras migrar"
     }
+    migrate_tx_write mutated "$bak" "$prev" "$new" || true
     if ! python3 "$helper" verify --plan "$plan" \
             --manifest "$new/manifest.json" --flake-dir "$fdir" \
             --catalog-tsv "$CATALOG" --store-dir "$NIX_ROOT/store" \
             --system "$system"; then
+        migrate_restore_backup "$bak" || true
         tx_revert_failed "$prev" "$links_before" "migración"
         profile_links_restore "$links_snap" || true
+        migrate_tx_write rolled-back "$bak" "$prev" "$new" || true
+        migrate_tx_clear
         rm -rf "$tmp"; lock_release
         die "verificación de migración falló; perfil revertido"
     fi
@@ -5345,7 +5714,17 @@ PY
     profile_links_restore "$links_snap" || true
     cp "$new/manifest.json" "$bak/manifest.after.json"
     profile_generation_links > "$bak/links.after" 2>/dev/null || true
-    after_profile_change "$prev" 1
+    migrate_tx_write activating "$bak" "$prev" "$new" || true
+    if ! after_profile_change "$prev" 1; then
+        note "la activación de la migración falló; se restaura el respaldo"
+        migrate_restore_backup "$bak" || true
+        migrate_tx_write rolled-back "$bak" "$prev" "$new" || true
+        migrate_tx_clear
+        rm -rf "$tmp"; lock_release
+        die "activación de migración falló; perfil y metadatos revertidos"
+    fi
+    migrate_tx_write committed "$bak" "$prev" "$new" || true
+    migrate_tx_clear
     if [ "$json_out" -eq 1 ]; then cat "$plan"; else
         printf 'termux-nix: perfil migrado y activado (generación %s)\n' \
             "$(basename "$new")"

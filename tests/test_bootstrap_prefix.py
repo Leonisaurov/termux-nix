@@ -1253,5 +1253,22 @@ class SwapTests(BootstrapBase):
         self.assertTrue(fake_home_prefix.is_dir())
 
 
+class BootstrapLockContractTests(BootstrapBase):
+    def test_bootstrap_lock_keeps_profile_lock_empty_and_recovers_pid_file(self):
+        lock = self.prefix / "nix/var/nix/profiles/default.lock"
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        lock.write_text("12345\n")
+        r = self.run_lib(
+            'bootstrap_lock_acquire\n'
+            'stat -c %s "$PREFIX/nix/var/nix/profiles/default.lock"\n'
+            'bootstrap_lock_release\n', timeout=20)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.strip(), "0")
+        self.assertEqual(lock.stat().st_size, 0)
+        probe = subprocess.run(
+            ["flock", "-n", str(lock), "-c", "true"], capture_output=True)
+        self.assertEqual(probe.returncode, 0)
+
+
 if __name__ == "__main__":
     unittest.main()

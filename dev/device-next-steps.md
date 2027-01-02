@@ -11,7 +11,7 @@ es reanudable y deja log en disco.
 
 ```bash
 tx status
-# alternativa: adb devices | grep -q RFCNB036HWV
+# alternativa: adb devices | grep -q ANON-DEVICE-01
 ```
 
 Si `tx status` no ve el dispositivo, **no** se inventa un resultado: se registra

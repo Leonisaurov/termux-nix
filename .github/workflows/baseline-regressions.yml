@@ -1,0 +1,609 @@
+name: baseline-regressions
+
+# Cualificación (sin publicación) de las correcciones base de locks de perfil
+# y de resolución de módulos Python del perfil activo.
+#   baseline-repro : reproduce el ModuleNotFoundError con el bootstrap público
+#                      original (sin scripts corregidos).
+#   runtime          : Termux Runtime Fast/PRoot (+ SELinux simulado) sobre
+#                      x86_64 con Nix 2.36 real.
+#   microvm-final   : cualificación final aarch64 en MicroVM con SELinux
+#                      enforcing real, solo tras pasar los tests ligeros.
+on:
+  workflow_dispatch:
+    inputs:
+      nix_build_run_id:
+        description: 'Run ID de build.yml con los .deb reconstruidos de Nix 2.36.0 (revisión 6)'
+        required: false
+        default: ''
+  push:
+    branches:
+      - feat/recipe-v4-immutable-builders
+    paths:
+      - 'scripts/termux-nix'
+      - 'scripts/termux-nix-activate'
+      - 'scripts/termux-nix-profile-hook'
+      - 'scripts/nix-bootstrap-init'
+      - 'scripts/termux-nix-bootstrap'
+      - 'packages/nix/0008-termux-profile-hook.patch'
+      - 'ci/baseline-*.sh'
+      - 'ci/install-test-nix.sh'
+      - 'ci/extract-nix-deb-payload.py'
+      - 'ci/patch-test-bootstrap-payload.py'
+      - 'tests/test_profile_lock_contract.py'
+      - '.github/workflows/baseline-regressions.yml'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: baseline-regressions-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  baseline-repro:
+    name: Baseline Python profile repro (Termux Runtime PRoot x86_64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: termux-nix
+
+      - uses: actions/checkout@v4
+        with:
+          repository: Leonisaurov/proot-termux
+          ref: 0317fa618432d7350f2f2d7a4bc941144cde5643
+          path: proot-termux
+
+      - name: Install Termux Runtime dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --yes build-essential flex bison m4 pkg-config \
+            libtalloc-dev jq curl ca-certificates xz-utils openssl
+
+      - name: Cache pinned Termux x86_64 rootfs
+        uses: actions/cache@v4
+        with:
+          path: ~/.termux-runtime/rootfs
+          key: termux-runtime-rootfs-x86_64-v1
+
+      - name: Cache pinned bootstrap v0.4.2-m22 x86_64
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/termux-runtime/termux-nix
+          key: termux-nix-bootstrap-v0.4.2-m22-x86_64-7f584689
+
+      - name: Download and verify signed bootstrap x86_64
+        run: |
+          set -euo pipefail
+          cache="$HOME/.cache/termux-runtime/termux-nix"
+          mkdir -p "$cache"
+          base="https://github.com/Leonisaurov/termux-nix/releases/download/v0.4.2-m22"
+          sha=7f5846898258bfa51b0813135916d7fb1c4d0716a5f7bbae1d3cb9abb046409c
+          for f in bootstrap-x86_64.tar.gz bootstrap-x86_64.tar.gz.json bootstrap-x86_64.tar.gz.json.sig; do
+            [ -f "$cache/$f" ] || curl -fsSL --retry 3 --max-time 900 -o "$cache/$f" "$base/$f"
+          done
+          echo "$sha  $cache/bootstrap-x86_64.tar.gz" | sha256sum -c -
+          openssl pkeyutl -verify -pubin \
+            -inkey termux-nix/keys/catalog-metadata.pub.pem -rawin \
+            -in "$cache/bootstrap-x86_64.tar.gz.json" \
+            -sigfile "$cache/bootstrap-x86_64.tar.gz.json.sig" >/dev/null
+          grep -q "\"sha256\": \"$sha\"" "$cache/bootstrap-x86_64.tar.gz.json"
+
+      - name: Build PRoot and Termux Runtime
+        run: |
+          set -euo pipefail
+          TMPDIR="$RUNNER_TEMP" bash proot-termux/proot/scripts/build-native.sh --skip-package
+          bash proot-termux/termux-runtime/build.sh
+
+      - name: Provision x86_64 rootfs and prepared termux-nix environment
+        run: |
+          set -euo pipefail
+          bash proot-termux/termux-runtime/termux setup --arch x86_64
+          bash proot-termux/termux-runtime/termux env create baseline-repro --arch x86_64
+          rootfs="$HOME/.termux-runtime/envs/x86_64/baseline-repro/rootfs"
+          sha=7f5846898258bfa51b0813135916d7fb1c4d0716a5f7bbae1d3cb9abb046409c
+          python3 proot-termux/termux-runtime/scripts/prepare-nix-rootfs.py \
+            --base-rootfs "$HOME/.termux-runtime/rootfs" \
+            --bootstrap "$HOME/.cache/termux-runtime/termux-nix/bootstrap-x86_64.tar.gz" \
+            --out "$rootfs" --sha256 "$sha" \
+            --termux-nix-repo "$GITHUB_WORKSPACE/termux-nix"
+          cp termux-nix/ci/baseline-python-repro.sh \
+            "$rootfs/data/com.termux/files/home/baseline-python-repro.sh"
+          chmod 755 "$rootfs/data/com.termux/files/home/baseline-python-repro.sh"
+
+      - name: Run baseline Python repro inside Termux Runtime PRoot
+        run: |
+          set -euo pipefail
+          bash proot-termux/termux-runtime/termux run \
+            --env baseline-repro --backend proot -- \
+            env RV4_BACKEND_LABEL=baseline-repro-proot \
+            bash /data/data/com.termux/files/home/baseline-python-repro.sh \
+            2>&1 | tee "$RUNNER_TEMP/baseline-repro.log"
+
+      - name: Extract baseline repro evidence
+        if: always() && !cancelled()
+        run: |
+          set -euo pipefail
+          rootfs="$HOME/.termux-runtime/envs/x86_64/baseline-repro/rootfs"
+          cp "$rootfs/data/com.termux/files/home/rv4-baseline-repro.json" \
+            "$RUNNER_TEMP/rv4-baseline-repro.json"
+          python3 - "$RUNNER_TEMP/rv4-baseline-repro.json" <<'PY'
+          import json, sys
+          d = json.load(open(sys.argv[1]))
+          print(json.dumps({
+              "reproduced": d.get("reproduced"),
+              "sys_prefix": d.get("python_info", {}).get("prefix"),
+              "module_in_package_output": d.get("module_exists_in_package_output"),
+              "module_in_active_profile": d.get("module_exists_in_active_profile"),
+              "yt_dlp_cli_rc": d.get("yt_dlp_cli_rc"),
+          }, indent=2, sort_keys=True))
+          assert d.get("reproduced") is True, d
+          PY
+
+      - name: Upload baseline repro evidence
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: baseline-python-repro-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/baseline-repro.log
+            ${{ runner.temp }}/rv4-baseline-repro.json
+          if-no-files-found: warn
+          retention-days: 14
+
+  runtime:
+    name: Termux Runtime ${{ matrix.name }} (x86_64)
+    needs: [baseline-repro]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: proot
+            fidelity: proot
+            selinux: off
+          - name: fast
+            fidelity: fast
+            selinux: off
+          - name: fast-selinux-sim
+            fidelity: fast
+            selinux: simulated
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: termux-nix
+
+      - uses: actions/checkout@v4
+        with:
+          repository: Leonisaurov/proot-termux
+          ref: 0317fa618432d7350f2f2d7a4bc941144cde5643
+          path: proot-termux
+
+      - name: Install Termux Runtime dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --yes build-essential flex bison m4 pkg-config \
+            libtalloc-dev jq curl ca-certificates xz-utils openssl
+
+      - name: Cache pinned Termux x86_64 rootfs
+        uses: actions/cache@v4
+        with:
+          path: ~/.termux-runtime/rootfs
+          key: termux-runtime-rootfs-x86_64-v1
+
+      - name: Cache pinned bootstrap v0.4.2-m22 x86_64
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/termux-runtime/termux-nix
+          key: termux-nix-bootstrap-v0.4.2-m22-x86_64-7f584689
+
+      - name: Download and verify signed bootstrap x86_64
+        run: |
+          set -euo pipefail
+          cache="$HOME/.cache/termux-runtime/termux-nix"
+          mkdir -p "$cache"
+          base="https://github.com/Leonisaurov/termux-nix/releases/download/v0.4.2-m22"
+          sha=7f5846898258bfa51b0813135916d7fb1c4d0716a5f7bbae1d3cb9abb046409c
+          for f in bootstrap-x86_64.tar.gz bootstrap-x86_64.tar.gz.json bootstrap-x86_64.tar.gz.json.sig; do
+            [ -f "$cache/$f" ] || curl -fsSL --retry 3 --max-time 900 -o "$cache/$f" "$base/$f"
+          done
+          echo "$sha  $cache/bootstrap-x86_64.tar.gz" | sha256sum -c -
+          openssl pkeyutl -verify -pubin \
+            -inkey termux-nix/keys/catalog-metadata.pub.pem -rawin \
+            -in "$cache/bootstrap-x86_64.tar.gz.json" \
+            -sigfile "$cache/bootstrap-x86_64.tar.gz.json.sig" >/dev/null
+          grep -q "\"sha256\": \"$sha\"" "$cache/bootstrap-x86_64.tar.gz.json"
+
+      - name: Enable unprivileged user namespaces for fast backend
+        run: |
+          set -euo pipefail
+          restrict="$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)"
+          if [ "$restrict" != "0" ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          unshare --user --map-root-user --mount -- true
+
+      - name: Build PRoot and Termux Runtime helpers
+        env:
+          SELINUX_PREFIX: ${{ github.workspace }}/.ci/selinux-prefix
+          SELINUX_SOURCE_CACHE: ${{ github.workspace }}/.ci/selinux-src-cache
+        run: |
+          set -euo pipefail
+          if [ "${{ matrix.selinux }}" = simulated ]; then
+            bash proot-termux/termux-runtime/scripts/build-selinux-tools.sh
+          fi
+          bash proot-termux/termux-runtime/build.sh
+          TMPDIR="$RUNNER_TEMP" bash proot-termux/proot/scripts/build-native.sh --skip-package
+
+      - name: Resolver run de build del Nix reconstruido
+        id: nixdeb
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_RUN_ID: ${{ inputs.nix_build_run_id }}
+        run: |
+          set -euo pipefail
+          run_id="$INPUT_RUN_ID"
+          if [ -z "$run_id" ]; then
+            run_id=$(gh run list --repo "$GITHUB_REPOSITORY" \
+              --workflow build.yml --branch "$GITHUB_REF_NAME" --status success \
+              --limit 1 --json databaseId \
+              --jq '.[0].databaseId // empty')
+          fi
+          [ -n "$run_id" ] || {
+            echo "::error::falta nix_build_run_id y no hay build.yml success para $GITHUB_SHA" >&2
+            exit 1
+          }
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+
+      - name: Descargar .deb reconstruido de Nix (x86_64)
+        uses: actions/download-artifact@v4
+        with:
+          name: debs-x86_64
+          path: nix-deb-x86_64
+          run-id: ${{ steps.nixdeb.outputs.run_id }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+
+      - name: Extraer payload de Nix reconstruido (x86_64)
+        run: |
+          set -euo pipefail
+          deb=$(find nix-deb-x86_64 -name 'nix_*.deb' | head -1)
+          test -n "$deb"
+          echo "Nix deb: $deb"
+          sha256sum "$deb"
+          python3 termux-nix/ci/extract-nix-deb-payload.py \
+            --deb "$deb" \
+            --out-tar "$RUNNER_TEMP/nix-payload-x86_64.tar.gz" \
+            --json-out "$RUNNER_TEMP/nix-payload-x86_64.json" \
+            --expected-marker 'termux-nix-build m13 revision 6 patch0008-native-lock-recovery'
+
+      - name: Provision rootfs, prepared termux-nix env and fixed tools
+        run: |
+          set -euo pipefail
+          bash proot-termux/termux-runtime/termux setup --arch x86_64
+          bash proot-termux/termux-runtime/termux env create baseline-${{ matrix.name }} --arch x86_64
+          rootfs="$HOME/.termux-runtime/envs/x86_64/baseline-${{ matrix.name }}/rootfs"
+          sha=7f5846898258bfa51b0813135916d7fb1c4d0716a5f7bbae1d3cb9abb046409c
+          python3 proot-termux/termux-runtime/scripts/prepare-nix-rootfs.py \
+            --base-rootfs "$HOME/.termux-runtime/rootfs" \
+            --bootstrap "$HOME/.cache/termux-runtime/termux-nix/bootstrap-x86_64.tar.gz" \
+            --out "$rootfs" --sha256 "$sha" \
+            --termux-nix-repo "$GITHUB_WORKSPACE/termux-nix"
+          # fast Android profile: el launcher hace bind de su getprop sobre
+          # $PREFIX/bin/getprop y exige que el destino no sea un symlink
+          # colgante al store (el bootstrap lo expone como enlace absoluto a
+          # /data/data/... que no resuelve en el host).
+          mkdir -p "$rootfs/data/com.termux/files/usr/bin"
+          gp="$rootfs/data/com.termux/files/usr/bin/getprop"
+          rm -f "$gp"
+          printf '#!/system/bin/sh\nexit 0\n' > "$gp"
+          chmod 755 "$gp"
+          # Nix abre un PTY para cada builder; asegurar /dev/ptmx en el rootfs.
+          mkdir -p "$rootfs/dev"
+          if [ ! -e "$rootfs/dev/ptmx" ] && [ ! -L "$rootfs/dev/ptmx" ]; then
+            sudo mknod "$rootfs/dev/ptmx" c 5 2
+            sudo chmod 666 "$rootfs/dev/ptmx"
+          fi
+          python3 termux-nix/ci/patch-test-bootstrap-payload.py \
+            --rootfs "$rootfs" --repo "$GITHUB_WORKSPACE/termux-nix"
+          cp "$RUNNER_TEMP/nix-payload-x86_64.tar.gz" \
+            "$rootfs/data/com.termux/files/home/rv4-nix-payload.tar.gz"
+          cp termux-nix/ci/install-test-nix.sh \
+            "$rootfs/data/com.termux/files/home/install-test-nix.sh"
+          chmod 755 "$rootfs/data/com.termux/files/home/install-test-nix.sh"
+          ft="$rootfs/data/com.termux/files/home/rv4-fixed-tools"
+          mkdir -p "$ft"
+          for f in termux-nix termux-nix-activate termux-nix-profile-hook \
+                   termux-nix-bootstrap nix-bootstrap-init \
+                   termux-nix-closure.py; do
+            install -m 755 "termux-nix/scripts/$f" "$ft/$f"
+          done
+          cp termux-nix/ci/baseline-regression-runtime.sh \
+            "$rootfs/data/com.termux/files/home/baseline-regression-runtime.sh"
+          chmod 755 "$rootfs/data/com.termux/files/home/baseline-regression-runtime.sh"
+
+      - name: Run lock and Python qualification inside Termux Runtime
+        env:
+          BACKEND_LABEL: termux-runtime-${{ matrix.name }}-x86_64
+        run: |
+          set -eo pipefail
+          case "${{ matrix.fidelity }}" in
+            proot)
+              termux_args=(--env "baseline-${{ matrix.name }}" --backend proot)
+              ;;
+            fast)
+              termux_args=(--env "baseline-${{ matrix.name }}" --profile android --fidelity fast)
+              if [ "${{ matrix.selinux }}" = simulated ]; then
+                termux_args+=(--selinux simulated)
+              fi
+              ;;
+            *) echo "fidelity desconocida" >&2; exit 2 ;;
+          esac
+          bash proot-termux/termux-runtime/termux run "${termux_args[@]}" -- \
+            env FIXED_TOOLS=/data/data/com.termux/files/home/rv4-fixed-tools \
+                "RV4_BACKEND_LABEL=${BACKEND_LABEL}" \
+                bash /data/data/com.termux/files/home/baseline-regression-runtime.sh \
+            2>&1 | tee "$RUNNER_TEMP/baseline-runtime-${{ matrix.name }}.log"
+
+      - name: Extract runtime evidence
+        if: always() && !cancelled()
+        run: |
+          set -euo pipefail
+          rootfs="$HOME/.termux-runtime/envs/x86_64/baseline-${{ matrix.name }}/rootfs"
+          edir="$RUNNER_TEMP/baseline-evidence-${{ matrix.name }}"
+          mkdir -p "$edir"
+          cp -a "$rootfs/data/com.termux/files/home/rv4-baseline-evidence/." "$edir/"
+          test -s "$edir/evidence.json"
+          python3 - "$edir/evidence.json" <<'PY'
+          import json, sys
+          d = json.load(open(sys.argv[1]))
+          print(json.dumps({
+              "ok": d.get("ok"), "backend": d.get("backend"),
+              "failures": [r["id"] for r in d.get("failures", [])],
+              "total": len(d.get("results", [])),
+          }, indent=2, sort_keys=True))
+          assert d.get("ok") is True, d.get("failures")
+          PY
+
+      - name: Upload runtime evidence
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: baseline-runtime-${{ matrix.name }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/baseline-runtime-${{ matrix.name }}.log
+            ${{ runner.temp }}/baseline-evidence-${{ matrix.name }}/**
+            ${{ runner.temp }}/nix-payload-x86_64.json
+          if-no-files-found: warn
+          retention-days: 14
+
+  microvm-final:
+    name: Termux Runtime MicroVM aarch64 (SELinux enforcing) baseline final
+    needs: [baseline-repro, runtime]
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 240
+    env:
+      SELINUX_PREFIX: ${{ github.workspace }}/.ci/selinux-prefix
+      SELINUX_SOURCE_CACHE: ${{ github.workspace }}/.ci/selinux-src-cache
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: termux-nix
+
+      - uses: actions/checkout@v4
+        with:
+          repository: Leonisaurov/proot-termux
+          ref: 0317fa618432d7350f2f2d7a4bc941144cde5643
+          path: proot-termux
+
+      - name: Install microVM and Nix build dependencies
+        run: |
+          set -euo pipefail
+          sudo rm -f /etc/apt/sources.list.d/microsoft* /etc/apt/sources.list.d/azure* || true
+          sudo apt-get update
+          sudo apt-get install --yes build-essential flex bison bc libssl-dev \
+            libelf-dev m4 pkg-config libtalloc-dev jq curl ca-certificates \
+            xz-utils openssl qemu-system-arm qemu-utils e2fsprogs fakeroot \
+            clang lld
+
+      - name: Cache pinned kernel tarball and aarch64 Image
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/termux-runtime/microvm
+          key: m21-proot-kernel-6.6-aarch64-v1-${{ hashFiles('proot-termux/termux-runtime/microvm/build-microvm.sh') }}
+
+      - name: Cache pinned SELinux/SecComp policy sources
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/termux-runtime/policy-sources
+            ~/.cache/termux-runtime/aosp-selinux
+            .ci/selinux-prefix
+            .ci/selinux-src-cache
+          key: m21-proot-policy-cache-arm-v1-${{ hashFiles('proot-termux/termux-runtime/scripts/build-seccomp-policy-pack.py', 'proot-termux/termux-runtime/scripts/build-aosp-selinux-pack.py', 'proot-termux/termux-runtime/scripts/build-selinux-tools.sh') }}
+
+      - name: Build microVM image for aarch64 (Linux 6.6 + AOSP SELinux)
+        run: |
+          set -euo pipefail
+          TMPDIR="$RUNNER_TEMP" bash proot-termux/termux-runtime/microvm/build-microvm.sh \
+            --arch aarch64 --out "$RUNNER_TEMP/microvm-image" --jobs 4
+          python3 - "$RUNNER_TEMP/microvm-image/manifest.json" <<'PY'
+          import json, sys
+          m = json.load(open(sys.argv[1]))
+          assert m["arch"] == "aarch64", m
+          assert m["selinux_expected"] == "enforcing", m
+          assert m["kernel_version"] == "6.6", m
+          assert m["policy_sha256"], m
+          print("microVM manifest OK:", m["arch"], m["kernel_image"], m["policy_path"])
+          PY
+
+      - name: Build runtime helpers, SELinux evaluator and aarch64 rootfs
+        run: |
+          set -euo pipefail
+          TMPDIR="$RUNNER_TEMP" bash proot-termux/proot/scripts/build-native.sh --skip-package
+          SELINUX_PREFIX="$SELINUX_PREFIX" SELINUX_SOURCE_CACHE="$SELINUX_SOURCE_CACHE" \
+            bash proot-termux/termux-runtime/scripts/build-selinux-tools.sh
+          SELINUX_PREFIX="$SELINUX_PREFIX" bash proot-termux/termux-runtime/build.sh
+          test -x proot-termux/termux-runtime/src/termux-context
+          test -x proot-termux/termux-runtime/src/termux-selinux
+          bash proot-termux/termux-runtime/termux setup --arch aarch64
+          bash proot-termux/termux-runtime/termux env create baseline-final --arch aarch64
+
+      - name: Download and verify signed bootstrap aarch64
+        run: |
+          set -euo pipefail
+          cache="$HOME/.cache/termux-runtime/termux-nix"
+          mkdir -p "$cache"
+          base="https://github.com/Leonisaurov/termux-nix/releases/download/v0.4.2-m22"
+          sha=d253e93fde955f6b8dd4c6e59de099eca6701602ae9546f8f960593938ac4cbc
+          for f in bootstrap-aarch64.tar.gz bootstrap-aarch64.tar.gz.json bootstrap-aarch64.tar.gz.json.sig; do
+            [ -f "$cache/$f" ] || curl -fsSL --retry 3 --max-time 900 -o "$cache/$f" "$base/$f"
+          done
+          echo "$sha  $cache/bootstrap-aarch64.tar.gz" | sha256sum -c -
+          openssl pkeyutl -verify -pubin \
+            -inkey termux-nix/keys/catalog-metadata.pub.pem -rawin \
+            -in "$cache/bootstrap-aarch64.tar.gz.json" \
+            -sigfile "$cache/bootstrap-aarch64.tar.gz.json.sig" >/dev/null
+          grep -q "\"sha256\": \"$sha\"" "$cache/bootstrap-aarch64.tar.gz.json"
+
+      - name: Resolver run de build del Nix reconstruido (aarch64)
+        id: nixdeb
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_RUN_ID: ${{ inputs.nix_build_run_id }}
+        run: |
+          set -euo pipefail
+          run_id="$INPUT_RUN_ID"
+          if [ -z "$run_id" ]; then
+            run_id=$(gh run list --repo "$GITHUB_REPOSITORY" \
+              --workflow build.yml --branch "$GITHUB_REF_NAME" --status success \
+              --limit 1 --json databaseId \
+              --jq '.[0].databaseId // empty')
+          fi
+          [ -n "$run_id" ] || {
+            echo "::error::falta nix_build_run_id y no hay build.yml success para $GITHUB_SHA" >&2
+            exit 1
+          }
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+
+      - name: Descargar .deb reconstruido de Nix (aarch64)
+        uses: actions/download-artifact@v4
+        with:
+          name: debs-aarch64
+          path: nix-deb-aarch64
+          run-id: ${{ steps.nixdeb.outputs.run_id }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+
+      - name: Extraer payload de Nix reconstruido (aarch64)
+        run: |
+          set -euo pipefail
+          deb=$(find nix-deb-aarch64 -name 'nix_*.deb' | head -1)
+          test -n "$deb"
+          echo "Nix deb: $deb"
+          sha256sum "$deb"
+          python3 termux-nix/ci/extract-nix-deb-payload.py \
+            --deb "$deb" \
+            --out-tar "$RUNNER_TEMP/nix-payload-aarch64.tar.gz" \
+            --json-out "$RUNNER_TEMP/nix-payload-aarch64.json" \
+            --expected-marker 'termux-nix-build m13 revision 6 patch0008-native-lock-recovery'
+
+      - name: Prepare aarch64 termux-nix rootfs
+        run: |
+          set -euo pipefail
+          rootfs="$HOME/.termux-runtime/envs/aarch64/baseline-final/rootfs"
+          python3 proot-termux/termux-runtime/scripts/prepare-nix-rootfs.py \
+            --base-rootfs "$HOME/.termux-runtime/rootfs" \
+            --bootstrap "$HOME/.cache/termux-runtime/termux-nix/bootstrap-aarch64.tar.gz" \
+            --out "$rootfs" \
+            --sha256 d253e93fde955f6b8dd4c6e59de099eca6701602ae9546f8f960593938ac4cbc \
+            --termux-nix-repo "$GITHUB_WORKSPACE/termux-nix"
+          python3 termux-nix/ci/patch-test-bootstrap-payload.py \
+            --rootfs "$rootfs" --repo "$GITHUB_WORKSPACE/termux-nix"
+
+      - name: Build labeled aarch64 ext4 rootfs image with fixed tools
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          extra_args=()
+          for f in termux-nix termux-nix-activate termux-nix-profile-hook \
+                   termux-nix-bootstrap nix-bootstrap-init \
+                   termux-nix-closure.py; do
+            extra_args+=(--extra "termux-nix/scripts/$f:/data/data/com.termux/files/usr/share/rv4-fixed-tools/$f")
+          done
+          extra_args+=(--extra "termux-nix/ci/baseline-microvm-final.sh:/data/data/com.termux/files/usr/bin/rv4-baseline-runtime.sh")
+          extra_args+=(--extra "$RUNNER_TEMP/nix-payload-aarch64.tar.gz:/data/data/com.termux/files/usr/share/rv4-test/rv4-nix-payload.tar.gz")
+          extra_args+=(--extra "termux-nix/ci/install-test-nix.sh:/data/data/com.termux/files/usr/share/rv4-test/install-test-nix.sh")
+          python3 proot-termux/termux-runtime/microvm/build-rootfs-image.py \
+            --rootfs "$HOME/.termux-runtime/envs/aarch64/baseline-final/rootfs" \
+            --out "$RUNNER_TEMP/nix-rootfs.img" \
+            --size-mb 2048 \
+            --init "$RUNNER_TEMP/microvm-image/microvm-init" \
+            --contexts proot-termux/termux-runtime/policies/selinux/aosp-android13-plat-vendor-ts28/contexts.bin \
+            --resolver proot-termux/termux-runtime/src/termux-context \
+            --seccomp-dir proot-termux/termux-runtime/policies/seccomp \
+            "${extra_args[@]}"
+
+      - name: Run baseline qualification inside enforcing aarch64 microVM
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          set -uo pipefail
+          set +e
+          python3 proot-termux/termux-runtime/microvm/run-microvm.py \
+            --image "$RUNNER_TEMP/microvm-image" --arch aarch64 \
+            --rootfs-image "$RUNNER_TEMP/nix-rootfs.img" \
+            --mode auto --timeout 10800 --network --pty \
+            --json-out "$RUNNER_TEMP/baseline-microvm-exec.json" \
+            --env FIXED_TOOLS=/data/data/com.termux/files/usr/share/rv4-fixed-tools \
+            --env RV4_BACKEND_LABEL=microvm-aarch64-selinux-enforcing \
+            -- bash /data/data/com.termux/files/usr/bin/rv4-baseline-runtime.sh \
+            > "$RUNNER_TEMP/baseline-microvm.log" \
+            2> "$RUNNER_TEMP/baseline-microvm.err"
+          rc=$?
+          set -e
+          echo "microVM baseline rc=$rc"
+          tail -n 100 "$RUNNER_TEMP/baseline-microvm.log"
+          cat "$RUNNER_TEMP/baseline-microvm.err" >&2 || true
+          [ "$rc" -eq 0 ]
+          grep -q 'RESULTADO: FAILS=0' "$RUNNER_TEMP/baseline-microvm.log"
+          grep -q 'BASELINE_REGRESSION_SUMMARY_JSON=' "$RUNNER_TEMP/baseline-microvm.log"
+          python3 - "$RUNNER_TEMP/baseline-microvm.log" \
+            "$RUNNER_TEMP/baseline-microvm-exec.json" <<'PY'
+          import json, re, sys
+          log = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+          meta = json.load(open(sys.argv[2]))
+          assert meta.get("selinux_enforcing_verified") is True, meta
+          assert meta.get("context_check_ok") is True and meta.get("enforce_check_ok") is True, meta
+          assert (meta.get("context") or "").startswith("u:r:untrusted_app_27:s0:"), meta
+          m = re.search(r"^BASELINE_REGRESSION_SUMMARY_JSON=(\{.*\})$", log, re.M)
+          assert m, "falta BASELINE_REGRESSION_SUMMARY_JSON"
+          summary = json.loads(m.group(1))
+          assert summary.get("ok") is True, summary
+          assert summary.get("backend") == "microvm-aarch64-selinux-enforcing", summary
+          open("baseline-microvm-summary.json", "w").write(
+              json.dumps(summary, indent=2, sort_keys=True) + "\n")
+          print("RESULTADO: PASS baseline MicroVM aarch64 SELinux enforcing")
+          PY
+
+      - name: Upload microVM baseline evidence
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: baseline-microvm-aarch64-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/microvm-image/manifest.json
+            ${{ runner.temp }}/baseline-microvm.log
+            ${{ runner.temp }}/baseline-microvm.err
+            ${{ runner.temp }}/baseline-microvm-exec.json
+            ${{ runner.temp }}/nix-payload-aarch64.json
+            baseline-microvm-summary.json
+          if-no-files-found: warn
+          retention-days: 14

@@ -100,7 +100,7 @@ descomprimido de gzip; ownership es GEN-002. Esta matriz corrige el mapeo.
 - Firma de los metadatos candidatos `snapshot.json`, `catalog.tsv` y
   `termux-flake.tar.gz` verificada con la clave pública de producción.
 - Cualificación física en Android AArch64: **PASS** en SM-G781U
-  `RFCNB036HWV` (Android 13 SDK 33, aarch64, 4 KiB, Seccomp 2, SELinux
+  `ANON-DEVICE-01` (Android 13 SDK 33, aarch64, 4 KiB, Seccomp 2, SELinux
   enforcing, Termux `0.119.0-beta.3`). Fresh install autorizada con `pm clear
   com.termux`, prerrequisitos, transferencia con hashes OK, `prepare` con
   firma de producción rc=0, `install --swap --yes` rc=0 (`nix 2.36.0`),

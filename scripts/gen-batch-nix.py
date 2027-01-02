@@ -160,6 +160,119 @@ built
 '''
 
 
+FACADE_HEADER = '''\
+  facadeData = builtins.fromJSON (builtins.readFile ./facades.json);
+  hiddenTable = builtins.fromJSON (builtins.readFile ./hidden-drvs.json);
+  batchNames = [ {batch_names} ];
+  facadeNames = [ {facade_list} ];
+  mkFacade = name: p:
+    let
+      depDrvs = map (d: facadePkgs.${{d}}.drvPath) p.deps
+        ++ map (h: hiddenDrvPaths.${{h}}) (p.hiddenInputs or [ ]);
+      drvPathForced = builtins.seq (builtins.deepSeq depDrvs true)
+        (builtins.toFile (p.name + ".drv") p.drvContent);
+      outPathWithContext = builtins.seq drvPathForced
+        (builtins.appendContext p.outPath {{
+          ${{p.drvPath}} = {{ outputs = [ "out" ]; }};
+        }});
+    in {{
+      type = "derivation";
+      name = p.name;
+      pname = p.pname;
+      version = p.version;
+      system = p.system;
+      outputs = [ "out" ];
+      outputName = "out";
+      outPath = outPathWithContext;
+      drvPath = drvPathForced;
+    }};
+  hiddenDrvPaths = builtins.mapAttrs (p: e:
+      let depPaths = map (d: hiddenDrvPaths.${{d}}) e.deps;
+      in builtins.seq (builtins.deepSeq depPaths true)
+           (builtins.toFile e.name e.content))
+    hiddenTable;
+  facadePkgs = builtins.mapAttrs mkFacade facadeData;
+'''
+
+
+def _extract_for(rv: int) -> str:
+    return (
+        "          if [ -d $out/.deb/data/data/com.termux/files/usr ]; then\n"
+        "            find $out/.deb/data/data/com.termux/files/usr -mindepth 1 \\\n"
+        "              -maxdepth 1 -exec mv -t $out -- {} +\n"
+        "          fi"
+        if rv in (2, 3) else
+        "          if [ -d $out/.deb/data/data/com.termux/files/usr ]; then\n"
+        "            cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\n"
+        "            rm -rf $out/.deb/data/data/com.termux/files/usr\n"
+        "          fi"
+    )
+
+
+def _v4_hybrid(gen, rv4_mod, toolchain, batch: list[str],
+                facade_names: list[str]) -> str:
+    """Híbrido Recipe v4 (única receta): reutiliza el builder exacto del
+    default.nix v4 y añade las fachadas perezosas + hiddenDrvs del toolchain."""
+    base = rv4_mod.default_nix_v4(toolchain)
+    head, rest = base.split("  importDeb = {", 1)
+    body = rest.split("\n  built = ", 1)[0]
+    import_v4 = "  importDebV4 = {" + body
+    header = FACADE_HEADER.format(
+        batch_names=" ".join(json.dumps(n) for n in batch),
+        facade_list=" ".join(json.dumps(n) for n in sorted(facade_names)),
+    )
+    built = (
+        "  built = builtins.mapAttrs (name: p:\n"
+        "    if builtins.elem name batchNames then importDebV4 p\n"
+        "    else if builtins.elem name facadeNames then facadePkgs.${name}\n"
+        "    else importDebV4 p) spec;\n"
+        "in\nbuilt\n")
+    return head + header + import_v4 + "\n" + built
+
+
+def _mixed_hybrid_with_v4(gen, rv4_mod, toolchain, base_nix: str,
+                           batch: list[str], facade_names: list[str],
+                           norm: str, marker: str) -> str:
+    """Híbrido mixto v1/v2/v3/v4: preámbulo del toolchain v4 + los cuatro
+    builders exactos y selección explícita por p.recipe_version."""
+    base_v4 = rv4_mod.default_nix_v4(toolchain)
+    head, rest_v4 = base_v4.split("  importDeb = {", 1)
+    body_v4 = rest_v4.split("\n  built = ", 1)[0]
+    block_v4 = "  importDebV4 = {" + body_v4
+
+    start = base_nix.index("  importDeb = {")
+    end = base_nix.index("\n  built = ", start)
+    raw_block = base_nix[start:end]
+    blocks = []
+    for rv in (1, 2, 3):
+        b = raw_block.replace("__EXTRACT_BLOCK__", _extract_for(rv))
+        b = b.replace("  importDeb = {", f"  importDebV{rv} = {{", 1)
+        if rv == 3:
+            if marker not in b:
+                raise SystemExit("gen-batch-nix: bloque v3 sin control")
+            b = b.replace(marker, marker + "\n" + norm, 1)
+        blocks.append(b)
+    blocks.append(block_v4)
+    header = FACADE_HEADER.format(
+        batch_names=" ".join(json.dumps(n) for n in batch),
+        facade_list=" ".join(json.dumps(n) for n in sorted(facade_names)),
+    )
+    choose = (
+        "let rv = p.recipe_version or 1; in "
+        "if rv == 4 then importDebV4 p "
+        "else if rv == 3 then importDebV3 p "
+        "else if rv == 2 then importDebV2 p "
+        "else if rv == 1 then importDebV1 p "
+        'else throw "recipe_version desconocida: ${toString rv}"')
+    built = (
+        "  built = builtins.mapAttrs (name: p:\n"
+        "    if builtins.elem name batchNames then (" + choose + ")\n"
+        "    else if builtins.elem name facadeNames then facadePkgs.${name}\n"
+        "    else (" + choose + ")) spec;\n"
+        "in\nbuilt\n")
+    return head + header + "\n\n".join(blocks) + "\n" + built
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--packages-json", required=True, type=Path)
@@ -169,6 +282,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--batch-file", required=True, type=Path)
     ap.add_argument("--out-dir", required=True, type=Path)
     ap.add_argument("--prefix", default="/data/data/com.termux/files/usr")
+    ap.add_argument("--toolchain-manifest", "--recipe-v4-toolchain",
+                    dest="toolchain_manifest", type=Path, default=None,
+                    help="manifiesto del toolchain inmutable Recipe v4")
     args = ap.parse_args(argv)
 
     packages = json.loads(args.packages_json.read_text(encoding="utf-8"))
@@ -183,10 +299,23 @@ def main(argv: list[str] | None = None) -> int:
     subset = {name: packages[name] for name in sorted(closure)}
     gen = load_gen_flake()
     system = f"{args.arch}-android"
-    drvs = gen.reconstruct(subset, system)
+    subset_has_v4 = gen._manifest_has_v4(subset)
+    toolchain = None
+    if subset_has_v4:
+        if args.toolchain_manifest is None:
+            raise SystemExit(
+                "gen-batch-nix: hay paquetes Recipe v4 y falta "
+                "--toolchain-manifest")
+        toolchain = gen.load_recipe_v4_toolchain(
+            args.toolchain_manifest, system)
+    gen._validate_manifest_generations(subset, toolchain)
+    drvs = gen.reconstruct(subset, system, toolchain=toolchain)
     published: set[str] = set()
     for inv_path in args.inventory:
         published |= inventory_hashes(inv_path)
+    rv4_mod = gen._load_recipe_v4()
+    toolchain_hidden = (gen._v4_hidden_inputs(toolchain)
+                         if toolchain is not None else [])
     facades = {}
     facade_names = []
     actual_names = []
@@ -199,6 +328,7 @@ def main(argv: list[str] | None = None) -> int:
             facade_names.append(name)
         else:
             actual_names.append(name)
+        is_v4 = pkg.get("recipe_version") == 4
         facades[name] = {
             "name": info["name"],
             "drvPath": info["drv_path"],
@@ -208,6 +338,7 @@ def main(argv: list[str] | None = None) -> int:
             "version": pkg.get("version", ""),
             "system": system,
             "deps": list(pkg.get("depends", [])),
+            "hiddenInputs": toolchain_hidden if is_v4 else [],
         }
     # Las fachadas usadas por un paquete real deben tener todas sus deps en
     # facadeData (closure ya las incluye); si una fachada dependiera de un
@@ -231,31 +362,24 @@ def main(argv: list[str] | None = None) -> int:
     (args.out_dir / "facades.json").write_text(
         json.dumps(facades, sort_keys=True, separators=(",", ":")),
         encoding="utf-8")
+    hidden_table = (rv4_mod.hidden_toolchain_drvs(toolchain)
+                     if toolchain is not None else {})
+    (args.out_dir / "hidden-drvs.json").write_text(
+        json.dumps(hidden_table, sort_keys=True, separators=(",", ":")),
+        encoding="utf-8")
     # Recetas presentes en los paquetes que se instancian de verdad (lote +
     # deps no fachada). Si hay varias, el híbrido define importDebV* y elige
     # por p.recipe_version; un solo builder global corrompería los outPaths
     # de las deps de otra receta.
     recipe_versions_set = {int(subset[n].get("recipe_version", 1))
                            for n in actual_names}
-    bad = sorted(v for v in recipe_versions_set if v not in (1, 2, 3))
+    bad = sorted(v for v in recipe_versions_set if v not in (1, 2, 3, 4))
     if bad:
         raise SystemExit(
             f"gen-batch-nix: recipe_version no soportado: {bad}")
     if not recipe_versions_set:
         recipe_versions_set = {1}
 
-    def extract_for(rv):
-        return (
-            "          if [ -d $out/.deb/data/data/com.termux/files/usr ]; then\n"
-            "            find $out/.deb/data/data/com.termux/files/usr -mindepth 1 \\\n"
-            "              -maxdepth 1 -exec mv -t $out -- {} +\n"
-            "          fi"
-            if rv in (2, 3) else
-            "          if [ -d $out/.deb/data/data/com.termux/files/usr ]; then\n"
-            "            cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\n"
-            "            rm -rf $out/.deb/data/data/com.termux/files/usr\n"
-            "          fi"
-        )
     marker = ("          ${prefix}/bin/dpkg-deb -e ${deb} "
               "$out/nix-support/control")
     norm = gen._load_recipe_v3().normalization_block(args.prefix, 10)
@@ -264,9 +388,20 @@ def main(argv: list[str] | None = None) -> int:
         batch_names=" ".join(json.dumps(n) for n in batch),
         facade_list=" ".join(json.dumps(n) for n in sorted(facade_names)),
     )
-    if len(recipe_versions_set) == 1:
+    if 4 in recipe_versions_set:
+        if toolchain is None:
+            raise SystemExit(
+                "gen-batch-nix: hay paquetes Recipe v4 y falta toolchain")
+        if len(recipe_versions_set) == 1:
+            nix = _v4_hybrid(gen, rv4_mod, toolchain, batch, facade_names)
+        else:
+            nix = _mixed_hybrid_with_v4(
+                gen, rv4_mod, toolchain, base_nix, batch, facade_names,
+                norm, marker)
+    elif len(recipe_versions_set) == 1:
         recipe_version = next(iter(recipe_versions_set))
-        nix = base_nix.replace("__EXTRACT_BLOCK__", extract_for(recipe_version))
+        nix = base_nix.replace("__EXTRACT_BLOCK__",
+                                _extract_for(recipe_version))
         if recipe_version == 3:
             if marker not in nix:
                 raise SystemExit("gen-batch-nix: hybrid.nix sin línea de control")
@@ -279,7 +414,7 @@ def main(argv: list[str] | None = None) -> int:
         # Nix exige que todo identificador de la expresión exista aunque su
         # rama no se evalúe: se definen los tres builders disponibles.
         for rv in (1, 2, 3):
-            b = raw_block.replace("__EXTRACT_BLOCK__", extract_for(rv))
+            b = raw_block.replace("__EXTRACT_BLOCK__", _extract_for(rv))
             b = b.replace("  importDeb = {", f"  importDebV{rv} = {{", 1)
             if rv == 3:
                 if marker not in b:
@@ -305,6 +440,7 @@ def main(argv: list[str] | None = None) -> int:
         "closure": len(closure),
         "facades": len(facade_names),
         "actual": len(actual_names),
+        "recipe_versions": sorted(recipe_versions_set),
         "facade_packages": sorted(facade_names),
     }
     print(json.dumps({k: v for k, v in summary.items()

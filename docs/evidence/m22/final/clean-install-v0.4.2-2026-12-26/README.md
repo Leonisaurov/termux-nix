@@ -1,6 +1,6 @@
 # Validación limpia focalizada en Android físico — bootstrap `v0.4.2-m22-rc1` (2026-12-26)
 
-Dispositivo: Samsung SM-G781U `RFCNB036HWV`, Android 13 (SDK 33), arm64-v8a
+Dispositivo: Samsung SM-G781U `ANON-DEVICE-01`, Android 13 (SDK 33), arm64-v8a
 (aarch64), 4 KiB, Seccomp 2, SELinux enforcing, Termux
 `0.119.0-beta.3` (APK versionCode 1022, puente `tx`). `TERMUX_VERSION=0.119.0-beta.3`.
 

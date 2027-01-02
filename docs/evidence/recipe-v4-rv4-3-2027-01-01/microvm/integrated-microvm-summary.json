@@ -1,0 +1,30 @@
+{
+  "backend": "microvm-aarch64-selinux-enforcing-integrated-v4",
+  "failed": [],
+  "ok": true,
+  "passed": 31,
+  "skipped": [
+    "private_cache_http_server_ready",
+    "pkg_install_vim_neovim",
+    "verify_vim_neovim_profile_outpaths",
+    "vim_version",
+    "vim_functional_edit",
+    "neovim_functional_gate",
+    "verify_tested_flake_identities",
+    "substitute_sl_from_private_cache",
+    "verify_sl_outpath",
+    "tamper_private_cache",
+    "unsigned_cache_precondition",
+    "unsigned_private_cache_rejected",
+    "real_v4_build_figlet",
+    "verify_real_v4_build_figlet",
+    "pkg_remove_hello",
+    "hello_absent_after_remove",
+    "pkg_install_hello",
+    "hello_after_reinstall",
+    "native_add_sl_profile",
+    "native_remove_sl_profile",
+    "native_rollback_sl_profile"
+  ],
+  "total": 52
+}

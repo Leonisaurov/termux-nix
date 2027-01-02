@@ -202,6 +202,88 @@ class GenBatchNixTests(unittest.TestCase):
         self.assertIn("mv -t $out", (out / "hybrid.nix").read_text())
         self.assertNotIn("cp -a $out/.deb", (out / "hybrid.nix").read_text())
 
+    def test_receta_v4_hybrid_importa_toolchain_y_hidden_drvs(self):
+        manifest = ROOT / "toolchains" / "recipe-v4" / "x86_64.json"
+        conv4 = self.base / "conv4"
+        subprocess.run(
+            [sys.executable, str(CONVERTER), "--index", str(self.index),
+             "--arch", "x86_64", "--all", "--recipe-version", "4",
+             "--toolchain-manifest", str(manifest),
+             "--out-dir", str(conv4)],
+            check=True, capture_output=True, text=True)
+        packages = json.loads((conv4 / "packages.json").read_text())
+        rv4 = gen_flake.load_recipe_v4_toolchain(manifest, "x86_64-android")
+        drvs = gen_flake.reconstruct(
+            packages, "x86_64-android", toolchain=rv4)
+        inv_path = self.base / "inv4.json"
+        paths = {}
+        for name in ("beta",):
+            out = drvs[name]["out_path"]
+            paths[out.rsplit("/", 1)[-1].split("-", 1)[0]] = {
+                "storePath": out,
+                "url": "nar/x", "compression": "xz",
+                "fileHash": "sha256:" + "a" * 52, "fileSize": 1,
+                "narHash": "sha256:" + "b" * 52, "narSize": 1,
+                "references": [], "deriver": "", "sigs": [],
+            }
+        inv_path.write_text(json.dumps({
+            "schema": 1, "arch": "x86_64",
+            "storeDir": "/data/data/com.termux/files/usr/nix/store",
+            "index_sha256": "0" * 64, "count": len(paths),
+            "paths": paths,
+        }))
+        batch = self.base / "batch4.txt"
+        batch.write_text("alpha\n")
+        out = self.base / "hybrid4"
+        r = subprocess.run(
+            [sys.executable, str(GEN_BATCH), "--packages-json",
+             str(conv4 / "packages.json"), "--arch", "x86_64",
+             "--toolchain-manifest", str(manifest),
+             "--inventory", str(inv_path), "--batch-file", str(batch),
+             "--out-dir", str(out)],
+            capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        summary = json.loads(r.stdout)
+        self.assertEqual(summary["facades"], 1)
+        self.assertEqual(summary["recipe_versions"], [4])
+        nix = (out / "hybrid.nix").read_text()
+        self.assertIn("importDebV4 =", nix)
+        self.assertIn("hiddenDrvPaths", nix)
+        self.assertIn("termux-recipe-v4", nix)
+        self.assertNotIn(
+            "builder = \"/data/data/com.termux/files/usr/bin/bash\";", nix)
+        hidden = json.loads((out / "hidden-drvs.json").read_text())
+        self.assertEqual(len(hidden), 54)
+        facades = json.loads((out / "facades.json").read_text())
+        self.assertEqual(len(facades["beta"]["hiddenInputs"]), 54)
+        self.assertEqual(len(facades["alpha"]["hiddenInputs"]), 54)
+
+    def test_receta_v4_falla_sin_manifest(self):
+        conv4 = self.base / "conv4"
+        subprocess.run(
+            [sys.executable, str(CONVERTER), "--index", str(self.index),
+             "--arch", "x86_64", "--all", "--recipe-version", "4",
+             "--toolchain-manifest",
+             str(ROOT / "toolchains" / "recipe-v4" / "x86_64.json"),
+             "--out-dir", str(conv4)],
+            check=True, capture_output=True, text=True)
+        inv = self.base / "inv4-empty.json"
+        inv.write_text(json.dumps({
+            "schema": 1, "arch": "x86_64",
+            "storeDir": "/data/data/com.termux/files/usr/nix/store",
+            "index_sha256": "0" * 64, "count": 0, "paths": {},
+        }))
+        batch = self.base / "batch4b.txt"
+        batch.write_text("alpha\n")
+        r = subprocess.run(
+            [sys.executable, str(GEN_BATCH), "--packages-json",
+             str(conv4 / "packages.json"), "--arch", "x86_64",
+             "--inventory", str(inv), "--batch-file", str(batch),
+             "--out-dir", str(self.base / "h4bad")],
+            capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("toolchain-manifest", r.stderr)
+
     def test_hibrido_mixto_define_los_tres_builders_y_elige_por_paquete(self):
         packages = json.loads((self.conv / "packages.json").read_text())
         packages["beta"]["recipe_version"] = 3

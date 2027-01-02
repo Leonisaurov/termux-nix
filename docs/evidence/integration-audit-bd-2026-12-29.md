@@ -28,7 +28,7 @@
   `5088563917c1ede8b7ed6cf00436c108faf3fb50`. No se ejecutó infraestructura
   local Docker/QEMU/MicroVM/emulador.
 - **Sesión física autorizada (2026-12-29/30)**: se cualificó el teléfono
-  SM-G781U `RFCNB036HWV` (Android 13, aarch64, 4 KiB) con instalación
+  SM-G781U `ANON-DEVICE-01` (Android 13, aarch64, 4 KiB) con instalación
   reversible del bundle privado `20df4288…` + reconstrucción local no
   publicada de su flake B+D para runtime. Resultado detallado en §7.
 
@@ -201,7 +201,7 @@ privada de candidato**, no una distribución pública.
 
 ### Dispositivo físico — cualificación B+D ejecutada (2026-12-29/30)
 
-Teléfono SM-G781U `RFCNB036HWV`, acceso vía `tx` con `setsid` y logs en
+Teléfono SM-G781U `ANON-DEVICE-01`, acceso vía `tx` con `setsid` y logs en
 disco (`$HOME/bd-qual/`). No se ejecutó Docker/QEMU/MicroVM/emulador local.
 No se hizo `pm clear`, no se desinstaló Termux, no se borraron ficheros de
 usuario ni se tocaron SELinux/root/particiones.

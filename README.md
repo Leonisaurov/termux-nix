@@ -14,7 +14,7 @@
 > `2ddc4c83…`; Pages sirve ambos y el agregador.
 > Incluye el handoff M21→M22 sin traceback, activación/caché con rollback,
 > wrappers Vim/Neovim y OpenSSL, y la **instalación limpia focalizada PASS**
-> en SM-G781U (`RFCNB036HWV`, Android 13, Termux `0.119.0-beta.3`) con el
+> en SM-G781U (`ANON-DEVICE-01`, Android 13, Termux `0.119.0-beta.3`) con el
 > bootstrap aarch64 nuevo: helper correcto, fachada `dpkg --compare-versions`,
 > mantenimiento sin errores de compatibilidad, `nix profile add termux#neovim`
 > y `NVIM v0.13.0` con arranque real; evidencia en

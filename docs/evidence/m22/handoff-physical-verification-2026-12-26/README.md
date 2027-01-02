@@ -1,6 +1,6 @@
 # Verificación física final del handoff M21→M22 en `bb7223d` (2026-12-26)
 
-Objetivo: validar en el dispositivo físico SM-G781U (`RFCNB036HWV`) la
+Objetivo: validar en el dispositivo físico SM-G781U (`ANON-DEVICE-01`) la
 corrección de orden del handoff M21→M22 de `bb7223d`, sin repetir el ciclo
 completo ni la suite de smoke, sin GC/borrado de backups o Store, sin tocar
 M21 estable, `pins/`, tags, releases, y sin promover M22.

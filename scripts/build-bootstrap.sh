@@ -116,6 +116,62 @@ trap cleanup_fakes EXIT
 echo "== store"
 nix-store --init
 
+# Seed opcional del toolchain inmutable Recipe v4: si se aporta el descriptor
+# firmado, se verifica su manifiesto/export/procedencia y se importa en el
+# store antes de resolver las semillas. No hay dependencia circular: el
+# toolchain se construye con la receta S1 histórica v1 y la confianza inicial
+# es la clave de metadatos embarcada.
+recipe_v4_seed=${RECIPE_V4_TOOLCHAIN_SEED:-}
+recipe_v4_manifest=${RECIPE_V4_TOOLCHAIN_MANIFEST:-}
+recipe_v4_export=${RECIPE_V4_TOOLCHAIN_EXPORT:-}
+recipe_v4_pubkey=${RECIPE_V4_TOOLCHAIN_PUBKEY:-$REPO_ROOT/keys/catalog-metadata.pub.pem}
+if [ -n "$recipe_v4_seed" ] || [ -n "$recipe_v4_manifest" ] \
+    || [ -n "$recipe_v4_export" ]; then
+  [ -n "$recipe_v4_seed" ] && [ -n "$recipe_v4_manifest" ] \
+      && [ -n "$recipe_v4_export" ] \
+    || die "RECIPE_V4_TOOLCHAIN_SEED, _MANIFEST y _EXPORT deben indicarse juntos"
+  [ -f "$recipe_v4_seed" ] || die "no existe seed: $recipe_v4_seed"
+  [ -f "$recipe_v4_manifest" ] || die "no existe manifiesto: $recipe_v4_manifest"
+  [ -f "$recipe_v4_export" ] || die "no existe export NAR: $recipe_v4_export"
+  [ -f "$recipe_v4_pubkey" ] || die "no existe clave pública: $recipe_v4_pubkey"
+  echo "== importar seed autenticado del toolchain Recipe v4"
+  python3 "$REPO_ROOT/scripts/recipe-v4-toolchain-seed.py" import \
+    --manifest "$recipe_v4_manifest" \
+    --export "$recipe_v4_export" \
+    --descriptor "$recipe_v4_seed" \
+    --store-dir "$PREFIX/nix/store" \
+    --pubkey "$recipe_v4_pubkey" --require-signature \
+    --nix-store nix-store \
+    > "$WORK/recipe-v4-toolchain-seed-import.json" \
+    || die "falló la verificación/importación del toolchain Recipe v4"
+  note "toolchain Recipe v4 importado: $(python3 -c \
+    'import json,sys; d=json.load(open(sys.argv[1])); print(d["toolchainId"], "componentes="+str(d["components"]))' \
+    "$WORK/recipe-v4-toolchain-seed-import.json")"
+  # Raíces GC: los inputs inmutables del builder (54 outputs + 54 .drv) deben
+  # sobrevivir a `nix store gc` / `nix-collect-garbage` tras la instalación.
+  python3 - "$recipe_v4_manifest" \
+      "$PREFIX/nix/var/nix/gcroots/recipe-v4-toolchain" <<'GCROOTS'
+import json, os, sys
+manifest = json.load(open(sys.argv[1], encoding="utf-8"))
+root_dir = sys.argv[2]
+os.makedirs(root_dir, exist_ok=True)
+count = 0
+for name, comp in sorted((manifest.get("components") or {}).items()):
+    for key in ("outPath", "drvPath"):
+        target = comp.get(key)
+        if not isinstance(target, str) or not target:
+            continue
+        link = os.path.join(root_dir, f"{name}-{key}")
+        tmp = link + ".tmp"
+        if os.path.lexists(tmp):
+            os.unlink(tmp)
+        os.symlink(target, tmp)
+        os.replace(tmp, link)
+        count += 1
+print(count)
+GCROOTS
+fi
+
 METADATA_PUBKEY_FILE=${METADATA_PUBKEY_FILE:-$REPO_ROOT/keys/catalog-metadata.pub.pem}
 [ -f "$METADATA_PUBKEY_FILE" ] || die "falta la clave pública de metadatos: $METADATA_PUBKEY_FILE"
 
@@ -249,6 +305,65 @@ if [ -f "$flake_dir/flake.nix" ]; then
 else
   bootstrap_mode=legacy
   note "AVISO: sin flake publicado; se usa el flujo legacy de semillas por conversor"
+fi
+
+# Atadura Recipe v4 <-> toolchain autenticado. Un catálogo que declara Recipe
+# v4 exige el seed firmado, y un seed presente con un catálogo no-v4 es un
+# desajuste de generación: ambos casos fallan cerrados.
+if [ -f "$flake_dir/catalog.json" ]; then
+  recipe_v4_catalog_verdict=$(python3 - "$flake_dir/catalog.json" \
+      "$recipe_v4_manifest" "$recipe_v4_seed" <<'PYV4'
+import json, sys
+catalog = json.load(open(sys.argv[1], encoding="utf-8"))
+manifest_path, seed_path = sys.argv[2], sys.argv[3]
+packages = catalog.get("packages") or {}
+v4 = [a for a, p in packages.items()
+      if isinstance(p, dict) and p.get("recipeVersion") == 4]
+contract = catalog.get("recipeV4Contract")
+has_v4 = bool(v4) or isinstance(contract, dict)
+if not has_v4:
+    print("no-v4")
+    raise SystemExit(0)
+if not manifest_path or not seed_path:
+    sys.stderr.write(
+        "el catálogo requiere Recipe v4 y falta el seed autenticado del "
+        "toolchain (RECIPE_V4_TOOLCHAIN_SEED/MANIFEST/EXPORT)\n")
+    raise SystemExit(1)
+manifest = json.load(open(manifest_path, encoding="utf-8"))
+if not isinstance(contract, dict) or not contract:
+    sys.stderr.write("catalog.json Recipe v4 sin recipeV4Contract\n")
+    raise SystemExit(1)
+if contract.get("toolchainId") != manifest.get("toolchainId") \
+        or contract.get("toolchainDigest") != manifest.get("toolchainDigest"):
+    sys.stderr.write(
+        "recipeV4Contract no coincide con el manifiesto del toolchain\n")
+    raise SystemExit(1)
+for attr in sorted(v4):
+    p = packages[attr]
+    if p.get("toolchainId") != manifest.get("toolchainId") \
+            or p.get("toolchainDigest") != manifest.get("toolchainDigest"):
+        sys.stderr.write(
+            f"paquete Recipe v4 {attr} no coincide con el toolchain activo\n")
+        raise SystemExit(1)
+print("v4")
+PYV4
+  ) || die "catálogo/toolchain Recipe v4 incoherente o sin autenticación"
+  if [ "$recipe_v4_catalog_verdict" = v4 ]; then
+    [ -n "$recipe_v4_seed" ] && [ -n "$recipe_v4_manifest" ] \
+        && [ -n "$recipe_v4_export" ] \
+      || die "el catálogo requiere Recipe v4 y falta el seed autenticado del toolchain"
+    python3 "$REPO_ROOT/scripts/recipe-v4-toolchain-seed.py" verify \
+      --manifest "$recipe_v4_manifest" \
+      --export "$recipe_v4_export" \
+      --descriptor "$recipe_v4_seed" \
+      --pubkey "$recipe_v4_pubkey" --require-signature \
+      > "$WORK/recipe-v4-toolchain-seed-verify.json" \
+      || die "seed del toolchain Recipe v4 no autenticado"
+    note "catálogo Recipe v4 atado al toolchain autenticado"
+  elif [ -n "$recipe_v4_seed" ] || [ -n "$recipe_v4_manifest" ] \
+      || [ -n "$recipe_v4_export" ]; then
+    die "seed Recipe v4 presente pero el catálogo publicado no requiere Recipe v4"
+  fi
 fi
 
 echo "== catálogo de semillas y coherencia"
@@ -603,6 +718,16 @@ install -m 644 "$METADATA_PUBKEY_FILE" \
   "$PREFIX/nix/etc/catalog-metadata.pub.pem"
 install -m 644 "$REPO_ROOT/scripts/essential.txt" \
   "$PREFIX/nix/etc/essential.txt"
+if [ -n "$recipe_v4_seed" ]; then
+  install -m 644 "$recipe_v4_manifest" \
+    "$PREFIX/nix/etc/recipe-v4-toolchain.json"
+  install -m 644 "$recipe_v4_seed" \
+    "$PREFIX/nix/etc/recipe-v4-toolchain-seed.json"
+  [ -f "$recipe_v4_manifest.sig" ] && install -m 644 \
+    "$recipe_v4_manifest.sig" "$PREFIX/nix/etc/recipe-v4-toolchain.json.sig" || true
+  [ -f "$recipe_v4_seed.sig" ] && install -m 644 \
+    "$recipe_v4_seed.sig" "$PREFIX/nix/etc/recipe-v4-toolchain-seed.json.sig" || true
+fi
 
 # Catálogo pkg del bootstrap: en modo flake es el publicado y ya verificado
 # contra el snapshot; en legacy se usa el descargado si existe o se genera

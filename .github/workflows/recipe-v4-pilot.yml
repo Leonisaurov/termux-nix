@@ -1,0 +1,737 @@
+name: recipe-v4-pilot
+
+# Cualificación privada Recipe v4 (sin publicación):
+#   host  : toolchain S1 v1 + conversión/flake v4 + paridad Nix 2.36 real
+#           (x86_64 y aarch64).
+#   shims : libbionic-compat / libtermux-selinux-sim para Termux Runtime.
+#   runtime: Termux Runtime Fast/PRoot
+#           (proot, fast Android, fast Android + SELinux simulado) sobre x86_64.
+#   compare: compara drvPath/outPath/NAR hash/referencias entre backends y host.
+#   microvm: cualificación final aarch64 con SELinux enforcing real (solo tras
+#           pasar los tests ligeros de runtime).
+# No toca main, Releases, tags, Pages ni binary cache públicos.
+on:
+  workflow_dispatch:
+    inputs:
+      run_microvm:
+        description: 'Ejecutar la cualificación final aarch64 en MicroVM (SELinux enforcing) tras fast/PRoot'
+        type: boolean
+        default: true
+  push:
+    branches:
+      - feat/recipe-v4-immutable-builders
+    paths:
+      - 'scripts/termux-recipe-v4.py'
+      - 'scripts/recipe-v4-toolchain*.py'
+      - 'scripts/verify-recipe-v4-parity.py'
+      - 'scripts/termux-apt-to-nix.py'
+      - 'scripts/gen-flake.py'
+      - 'scripts/build-catalog.sh'
+      - 'scripts/catalog-checkpoint.py'
+      - 'toolchains/recipe-v4/**'
+      - 'ci/recipe-v4-host.sh'
+      - 'ci/android-recipe-v4.sh'
+      - 'tests/test_recipe_v4.py'
+      - '.github/workflows/recipe-v4-pilot.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: recipe-v4-pilot-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      PREFIX: /data/data/com.termux/files/usr
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, aarch64]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Tests unitarios Recipe v4 y contratos S1
+        run: |
+          set -euo pipefail
+          python3 -m py_compile scripts/termux-recipe-v4.py \
+            scripts/recipe-v4-toolchain.py scripts/recipe-v4-toolchain-build.py \
+            scripts/recipe-v4-toolchain-seed.py \
+            scripts/verify-recipe-v4-parity.py scripts/termux-apt-to-nix.py \
+            scripts/gen-flake.py scripts/catalog-checkpoint.py \
+            tests/test_recipe_v4.py
+          bash -n ci/recipe-v4-host.sh ci/android-recipe-v4.sh \
+            scripts/build-catalog.sh
+          python3 -m unittest tests.test_recipe_v4 tests.test_recipe_v3 \
+            tests.test_converter tests.test_gen_flake -v
+
+      - name: Instalar Nix 2.36.0 oficial
+        run: |
+          set -euo pipefail
+          sudo mkdir -p /nix
+          sudo chown "$(id -u):$(id -g)" /nix
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/nix.tar.xz" \
+            https://releases.nixos.org/nix/nix-2.36.0/nix-2.36.0-x86_64-linux.tar.xz
+          tar -xf "$RUNNER_TEMP/nix.tar.xz" -C /nix --strip-components=1
+          NIX_BIN=$(ls -d /nix/store/*-nix-2.36.0/bin | head -1)
+          echo "$NIX_BIN" >> "$GITHUB_PATH"
+          "$NIX_BIN/nix" --version
+
+      - name: Preparar prefijo lógico de Termux
+        run: |
+          set -euo pipefail
+          sudo mkdir -p "$PREFIX"
+          sudo chown -R "$(id -u):$(id -g)" /data/data
+
+      - name: Descargar y verificar índice APT de Termux
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/index"
+          curl -fsSL --retry 3 -A "TermuxNix/1.0" \
+            -o "$RUNNER_TEMP/index/Packages-${{ matrix.arch }}" \
+            "https://packages-cf.termux.dev/apt/termux-main/dists/stable/main/binary-${{ matrix.arch }}/Packages"
+          bash scripts/verify-termux-index.sh "${{ matrix.arch }}" \
+            "$RUNNER_TEMP/index/Packages-${{ matrix.arch }}" \
+            "$RUNNER_TEMP/index/verify-${{ matrix.arch }}" >/dev/null
+
+      - name: Preparar y cualificar piloto Recipe v4 en host
+        env:
+          SOURCE_COMMIT: ${{ github.sha }}
+          CONVERTER_REV: ${{ github.sha }}
+          PILOT_GENERATED: 2026-12-31T00:00:00Z
+        run: |
+          set -euo pipefail
+          bash ci/recipe-v4-host.sh \
+            --arch "${{ matrix.arch }}" \
+            --index "pilot/recipe-v4/Packages-${{ matrix.arch }}" \
+            --live-index "$RUNNER_TEMP/index/Packages-${{ matrix.arch }}" \
+            --out-dir "$RUNNER_TEMP/rv4-${{ matrix.arch }}"
+
+      - name: Evidencia y bundle del piloto
+        uses: actions/upload-artifact@v4
+        with:
+          name: recipe-v4-host-${{ matrix.arch }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/rv4-${{ matrix.arch }}/manifest-verify-${{ matrix.arch }}.json
+            ${{ runner.temp }}/rv4-${{ matrix.arch }}/pilot-index-verify-${{ matrix.arch }}.json
+            ${{ runner.temp }}/rv4-${{ matrix.arch }}/toolchain-build.log
+            ${{ runner.temp }}/rv4-${{ matrix.arch }}/toolchain-build-evidence.json
+            ${{ runner.temp }}/rv4-${{ matrix.arch }}/recipe-v4-toolchain-seed.json
+            ${{ runner.temp }}/rv4-${{ matrix.arch }}/toolchain-export.nar
+            ${{ runner.temp }}/rv4-${{ matrix.arch }}/pilot-convert/default.nix
+            ${{ runner.temp }}/rv4-${{ matrix.arch }}/pilot-convert/packages.json
+            ${{ runner.temp }}/rv4-${{ matrix.arch }}/pilot-convert/recipe-v4-toolchain.json
+            ${{ runner.temp }}/rv4-${{ matrix.arch }}/pilot-convert/report.json
+            ${{ runner.temp }}/rv4-${{ matrix.arch }}/pilot-flake/flake.nix
+            ${{ runner.temp }}/rv4-${{ matrix.arch }}/pilot-flake/catalog.json
+            ${{ runner.temp }}/rv4-${{ matrix.arch }}/parity-${{ matrix.arch }}.json
+            ${{ runner.temp }}/rv4-${{ matrix.arch }}/parity-${{ matrix.arch }}.log
+            ${{ runner.temp }}/rv4-${{ matrix.arch }}/flake-show-${{ matrix.arch }}.log
+            ${{ runner.temp }}/rv4-${{ matrix.arch }}/flake-eval-hello-description-${{ matrix.arch }}.txt
+            ${{ runner.temp }}/rv4-${{ matrix.arch }}/flake-eval-hello-drvPath-${{ matrix.arch }}.txt
+            ${{ runner.temp }}/rv4-${{ matrix.arch }}/flake-eval-hello-outPath-${{ matrix.arch }}.txt
+            ${{ runner.temp }}/rv4-${{ matrix.arch }}/pilot-provenance-${{ matrix.arch }}.json
+            ${{ runner.temp }}/rv4-${{ matrix.arch }}/recipe-v4-android-${{ matrix.arch }}.tar.gz
+            ${{ runner.temp }}/rv4-${{ matrix.arch }}/recipe-v4-android-${{ matrix.arch }}.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+  android-shims:
+    name: Android shims (bionic-compat + simulated libselinux)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: Leonisaurov/proot-termux
+          ref: 0317fa618432d7350f2f2d7a4bc941144cde5643
+          path: proot-termux
+
+      - name: Install Android NDK (pinned 29.0.14206865)
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(ls "$SDK"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -n 1 || true)"
+          [ -n "$SDKMANAGER" ] && [ -x "$SDKMANAGER" ] || { echo "FAIL: no sdkmanager under $SDK" >&2; exit 1; }
+          yes | timeout 300 "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          timeout 1800 "$SDKMANAGER" --install "ndk;29.0.14206865"
+          NDK="$SDK/ndk/29.0.14206865"
+          [ -f "$NDK/source.properties" ] || { echo "FAIL: NDK not installed at $NDK" >&2; exit 1; }
+          echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$NDK" >> "$GITHUB_ENV"
+
+      - name: Build Bionic compatibility shims
+        run: |
+          set -euo pipefail
+          bash proot-termux/termux-runtime/scripts/build-bionic-compat.sh
+          for arch in aarch64 x86_64; do
+            test -f "proot-termux/termux-runtime/src/libbionic-compat-$arch.so"
+          done
+
+      - name: Build simulated SELinux shims
+        run: |
+          set -euo pipefail
+          bash proot-termux/termux-runtime/scripts/build-selinux-shim.sh
+          test -f proot-termux/termux-runtime/src/libtermux-selinux-sim-x86_64.so
+
+      - name: Upload Android shims
+        uses: actions/upload-artifact@v4
+        with:
+          name: recipe-v4-android-shims-${{ github.run_id }}
+          path: |
+            proot-termux/termux-runtime/src/libbionic-compat-aarch64.so
+            proot-termux/termux-runtime/src/libbionic-compat-x86_64.so
+            proot-termux/termux-runtime/src/libtermux-selinux-sim-x86_64.so
+          if-no-files-found: error
+          retention-days: 14
+
+  runtime:
+    name: Termux Runtime ${{ matrix.name }} (x86_64)
+    needs: [host, android-shims]
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: proot
+            fidelity: proot
+            selinux: off
+          - name: fast
+            fidelity: fast
+            selinux: off
+          - name: fast-selinux-sim
+            fidelity: fast
+            selinux: simulated
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: termux-nix
+
+      - uses: actions/checkout@v4
+        with:
+          repository: Leonisaurov/proot-termux
+          ref: 0317fa618432d7350f2f2d7a4bc941144cde5643
+          path: proot-termux
+
+      - name: Download host Recipe v4 x86_64 artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: recipe-v4-host-x86_64-${{ github.run_id }}
+          path: rv4-host-x86_64
+
+      - name: Download Android shims
+        uses: actions/download-artifact@v4
+        with:
+          name: recipe-v4-android-shims-${{ github.run_id }}
+          path: proot-termux/termux-runtime/src
+
+      - name: Install Termux Runtime dependencies
+        run: |
+          set -euo pipefail
+          sudo rm -f /etc/apt/sources.list.d/microsoft* /etc/apt/sources.list.d/azure* || true
+          sudo apt-get update
+          sudo apt-get install --yes build-essential flex bison m4 pkg-config \
+            libtalloc-dev jq curl ca-certificates xz-utils openssl
+
+      - name: Cache pinned Termux x86_64 rootfs
+        uses: actions/cache@v4
+        with:
+          path: ~/.termux-runtime/rootfs
+          key: termux-runtime-rootfs-x86_64-v1
+
+      - name: Cache pinned termux-nix bootstrap v0.4.2-m22 x86_64
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/termux-runtime/termux-nix
+          key: termux-nix-bootstrap-v0.4.2-m22-x86_64-7f584689
+
+      - name: Download and verify signed bootstrap x86_64
+        run: |
+          set -euo pipefail
+          cache="$HOME/.cache/termux-runtime/termux-nix"
+          mkdir -p "$cache"
+          base="https://github.com/Leonisaurov/termux-nix/releases/download/v0.4.2-m22"
+          sha=7f5846898258bfa51b0813135916d7fb1c4d0716a5f7bbae1d3cb9abb046409c
+          for f in bootstrap-x86_64.tar.gz bootstrap-x86_64.tar.gz.json bootstrap-x86_64.tar.gz.json.sig; do
+            if [ ! -f "$cache/$f" ]; then
+              curl -fsSL --retry 3 --max-time 900 -o "$cache/$f" "$base/$f"
+            fi
+          done
+          echo "$sha  $cache/bootstrap-x86_64.tar.gz" | sha256sum -c -
+          openssl pkeyutl -verify -pubin \
+            -inkey termux-nix/keys/catalog-metadata.pub.pem -rawin \
+            -in "$cache/bootstrap-x86_64.tar.gz.json" \
+            -sigfile "$cache/bootstrap-x86_64.tar.gz.json.sig" >/dev/null
+          grep -q "\"sha256\": \"$sha\"" "$cache/bootstrap-x86_64.tar.gz.json"
+
+      - name: Enable unprivileged user namespaces for fast backend
+        run: |
+          set -euo pipefail
+          restrict="$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)"
+          if [ "$restrict" != "0" ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          unshare --user --map-root-user --mount -- true
+
+      - name: Build PRoot and Termux Runtime helpers
+        env:
+          SELINUX_PREFIX: ${{ github.workspace }}/.ci/selinux-prefix
+          SELINUX_SOURCE_CACHE: ${{ github.workspace }}/.ci/selinux-src-cache
+        run: |
+          set -euo pipefail
+          if [ "${{ matrix.selinux }}" = simulated ]; then
+            bash proot-termux/termux-runtime/scripts/build-selinux-tools.sh
+          fi
+          bash proot-termux/termux-runtime/build.sh
+          TMPDIR="$RUNNER_TEMP" bash proot-termux/proot/scripts/build-native.sh --skip-package
+          test -x proot-termux/termux-runtime/src/termux-exec-ns
+          test -x proot-termux/termux-runtime/src/termux-seccomp
+          test -x proot-termux/termux-runtime/src/termux-context
+          if [ "${{ matrix.selinux }}" = simulated ]; then
+            test -x proot-termux/termux-runtime/src/termux-selinux
+          fi
+
+      - name: Provision x86_64 rootfs and prepared termux-nix environment
+        run: |
+          set -euo pipefail
+          bash proot-termux/termux-runtime/termux setup --arch x86_64
+          test -x "$HOME/.termux-runtime/rootfs/system/bin/linker64"
+          bash proot-termux/termux-runtime/termux env create recipe-v4 --arch x86_64
+          rootfs="$HOME/.termux-runtime/envs/x86_64/recipe-v4/rootfs"
+          sha=7f5846898258bfa51b0813135916d7fb1c4d0716a5f7bbae1d3cb9abb046409c
+          python3 proot-termux/termux-runtime/scripts/prepare-nix-rootfs.py \
+            --base-rootfs "$HOME/.termux-runtime/rootfs" \
+            --bootstrap "$HOME/.cache/termux-runtime/termux-nix/bootstrap-x86_64.tar.gz" \
+            --out "$rootfs" \
+            --sha256 "$sha" \
+            --termux-nix-repo "$GITHUB_WORKSPACE/termux-nix"
+          mkdir -p "$rootfs/data/com.termux/files/usr/bin"
+          gp="$rootfs/data/com.termux/files/usr/bin/getprop"
+          rm -f "$gp"
+          printf '#!/system/bin/sh\nexit 0\n' > "$gp"
+          chmod 755 "$gp"
+          # Nix abre un PTY para cada builder; el perfil fast mínimo no
+          # incluye /dev/ptmx. Se crea el nodo de dispositivo en el rootfs
+          # (no se modifica el software de Termux Runtime).
+          mkdir -p "$rootfs/dev"
+          if [ ! -e "$rootfs/dev/ptmx" ] && [ ! -L "$rootfs/dev/ptmx" ]; then
+            sudo mknod "$rootfs/dev/ptmx" c 5 2
+            sudo chmod 666 "$rootfs/dev/ptmx"
+          fi
+          bundle_dir="$rootfs/data/com.termux/files/home/recipe-v4-bundle"
+          mkdir -p "$bundle_dir"
+          tar -xzf rv4-host-x86_64/recipe-v4-android-x86_64.tar.gz \
+            -C "$bundle_dir"
+          cp termux-nix/ci/android-recipe-v4.sh \
+            "$rootfs/data/com.termux/files/home/android-recipe-v4.sh"
+          chmod 755 "$rootfs/data/com.termux/files/home/android-recipe-v4.sh"
+
+      - name: Run Recipe v4 pilot inside Termux Runtime
+        env:
+          BACKEND_LABEL: termux-runtime-${{ matrix.name }}-x86_64
+        run: |
+          set -uo pipefail
+          case "${{ matrix.fidelity }}" in
+            proot)
+              termux_args=(--env recipe-v4 --backend proot)
+              ;;
+            fast)
+              termux_args=(--env recipe-v4 --profile android --fidelity fast)
+              if [ "${{ matrix.selinux }}" = simulated ]; then
+                termux_args+=(--selinux simulated)
+              fi
+              ;;
+            *) echo "fidelity desconocida" >&2; exit 2 ;;
+          esac
+          set +e
+          timeout 5400 bash proot-termux/termux-runtime/termux run \
+            "${termux_args[@]}" -- \
+            env "RECIPE_V4_BUNDLE=/data/data/com.termux/files/home/recipe-v4-bundle" \
+                "RV4_BACKEND_LABEL=${BACKEND_LABEL}" \
+                bash /data/data/com.termux/files/home/android-recipe-v4.sh \
+            2>&1 | tee "$RUNNER_TEMP/recipe-v4-${{ matrix.name }}.log"
+          rc=${PIPESTATUS[0]}
+          set -e
+          echo "recipe-v4 run rc=$rc"
+          [ "$rc" -eq 0 ]
+
+      - name: Extract Recipe v4 runtime evidence
+        if: always() && !cancelled()
+        run: |
+          set -euo pipefail
+          rootfs="$HOME/.termux-runtime/envs/x86_64/recipe-v4/rootfs"
+          edir="$RUNNER_TEMP/rv4-evidence-${{ matrix.name }}"
+          mkdir -p "$edir"
+          cp "$rootfs/data/com.termux/files/home/rv4-evidence/evidence.json" \
+            "$edir/evidence.json"
+          cp "$rootfs/data/com.termux/files/home/rv4-evidence/artifacts-list.txt" \
+            "$edir/artifacts-list.txt"
+          cp "$rootfs/data/com.termux/files/home/rv4-artifacts.tar.gz" \
+            "$edir/rv4-artifacts.tar.gz"
+          cp "$rootfs/data/com.termux/files/home/rv4-evidence/artifacts.tar.gz.sha256" \
+            "$edir/artifacts.tar.gz.sha256"
+          test -s "$edir/evidence.json"
+          python3 - "$edir/evidence.json" <<'PY'
+          import json, sys
+          ev = json.load(open(sys.argv[1]))
+          assert ev.get("ok") is True, ev.get("failures")
+          assert ev.get("runtimeBackend"), ev.get("runtimeBackend")
+          print("evidence OK:", ev["runtimeBackend"],
+                "packages=", len(ev["packages"]),
+                "failures=", ev.get("failures"))
+          PY
+
+      - name: Upload runtime evidence and built artifacts
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: recipe-v4-runtime-${{ matrix.name }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/recipe-v4-${{ matrix.name }}.log
+            ${{ runner.temp }}/rv4-evidence-${{ matrix.name }}/**
+          if-no-files-found: warn
+          retention-days: 14
+
+  runtime-compare:
+    name: Compare Recipe v4 runtime backends (reproducibility)
+    needs: [host, runtime]
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download runtime evidence
+        uses: actions/download-artifact@v4
+        with:
+          pattern: recipe-v4-runtime-*-${{ github.run_id }}
+          path: rv4-runtime
+          merge-multiple: true
+
+      - name: Download host x86_64 provenance
+        uses: actions/download-artifact@v4
+        with:
+          name: recipe-v4-host-x86_64-${{ github.run_id }}
+          path: rv4-host-x86_64
+
+      - name: Compare drvPath/outPath/NAR hash/references across backends and host
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import glob, json, os
+          host = json.load(open("rv4-host-x86_64/pilot-provenance-x86_64.json"))
+          host_pkgs = host["packages"]
+          evidences = sorted(glob.glob("rv4-runtime/**/evidence.json",
+                                        recursive=True))
+          if len(evidences) < 3:
+              raise SystemExit(f"se esperaban >=3 evidencias de runtime, hay {evidences}")
+          summary = {"schema": 1, "backends": {}, "packages": {},
+                     "hostToolchainId": host["toolchainId"],
+                     "hostToolchainDigest": host["toolchainDigest"],
+                     "ok": True}
+          for path in evidences:
+              ev = json.load(open(path))
+              backend = ev.get("runtimeBackend") or os.path.basename(
+                  os.path.dirname(path))
+              if not ev.get("ok"):
+                  raise SystemExit(f"{backend}: evidencia no OK: {ev.get('failures')}")
+              summary["backends"][backend] = {
+                  "ok": ev.get("ok"),
+                  "arch": ev.get("arch"),
+                  "system": ev.get("system"),
+                  "toolchainId": ev.get("toolchainId"),
+                  "toolchainDigest": ev.get("toolchainDigest"),
+                  "negative": {k: v.get("ok") for k, v in
+                                sorted((ev.get("negative") or {}).items())},
+              }
+              for name, rec in sorted(ev["packages"].items()):
+                  a1 = rec.get("attempt1") or {}
+                  a2 = rec.get("attempt2") or {}
+                  h = host_pkgs[name]
+                  checks = {
+                      "attempt1Ok": bool(a1.get("ok")),
+                      "attempt2Ok": bool(a2.get("ok")),
+                      "reproducible": bool(rec.get("reproducible")),
+                      "drvPathHost": a1.get("drvPath") == h["publishedDrvPath"],
+                      "outPathHost": a1.get("outPath") == h["outPath"],
+                      "drvPathStable": a1.get("drvPath") == a2.get("drvPath"),
+                      "outPathStable": a1.get("outPath") == a2.get("outPath"),
+                      "narHashStable": a1.get("narHash") == a2.get("narHash"),
+                      "refsStable": a1.get("registeredReferences")
+                      == a2.get("registeredReferences"),
+                      "metadataStable": a1.get("termuxMetaSha256")
+                      == a2.get("termuxMetaSha256"),
+                      "onlyImmutableBuilder": (
+                          "/data/data/com.termux/files/usr/bin"
+                          not in str(a1.get("builder", ""))
+                          and all(p.startswith(
+                              "/data/data/com.termux/files/usr/nix/store/")
+                              for p in str(
+                                  (a1.get("env") or {}).get("PATH", "")
+                              ).split(":") if p)),
+                  }
+                  entry = summary["packages"].setdefault(name, {
+                      "outPath": a1.get("outPath"),
+                      "drvPath": a1.get("drvPath"),
+                      "narHashes": {},
+                      "backends": {},
+                  })
+                  entry["backends"][backend] = {
+                      "ok": all(checks.values()),
+                      "checks": checks,
+                      "narHash": a1.get("narHash"),
+                      "attempt2NarHash": a2.get("narHash"),
+                      "drvPath": a1.get("drvPath"),
+                      "outPath": a1.get("outPath"),
+                      "fileCount": a1.get("fileCount"),
+                      "pilotChecks": a1.get("pilotChecks"),
+                      "meta": a1.get("meta"),
+                  }
+                  entry["narHashes"][backend] = a1.get("narHash")
+                  if not all(checks.values()):
+                      summary["ok"] = False
+                      raise SystemExit(
+                          f"{backend}/{name}: checks fallidos: "
+                          + json.dumps({k: v for k, v in checks.items()
+                                         if not v}, sort_keys=True))
+          # Todos los backends deben producir el mismo NAR hash por paquete.
+          for name, entry in summary["packages"].items():
+              hashes = set(entry["narHashes"].values())
+              entry["crossBackendNarHashEqual"] = len(hashes) == 1
+              if len(hashes) != 1:
+                  summary["ok"] = False
+                  raise SystemExit(
+                      f"{name}: NAR hash difiere entre backends: "
+                      + json.dumps(entry["narHashes"], sort_keys=True))
+          if summary["backends"] and any(
+                  b.get("toolchainId") != host["toolchainId"]
+                  or b.get("toolchainDigest") != host["toolchainDigest"]
+                  for b in summary["backends"].values()):
+              summary["ok"] = False
+              raise SystemExit("toolchain distinto entre host y runtime")
+          open("recipe-v4-runtime-comparison.json", "w").write(
+              json.dumps(summary, indent=2, sort_keys=True) + "\n")
+          print("RESULTADO: PASS comparación host/PRoot/fast/fast-selinux-sim",
+                "paquetes=", len(summary["packages"]))
+          PY
+
+      - name: Upload runtime comparison
+        uses: actions/upload-artifact@v4
+        with:
+          name: recipe-v4-runtime-comparison-${{ github.run_id }}
+          path: recipe-v4-runtime-comparison.json
+          if-no-files-found: error
+          retention-days: 14
+
+  microvm:
+    name: Termux Runtime MicroVM aarch64 (SELinux enforcing) Recipe v4
+    needs: [host, android-shims, runtime, runtime-compare]
+    if: github.event_name == 'workflow_dispatch' && (inputs.run_microvm == true || inputs.run_microvm == 'true')
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    env:
+      SELINUX_PREFIX: ${{ github.workspace }}/.ci/selinux-prefix
+      SELINUX_SOURCE_CACHE: ${{ github.workspace }}/.ci/selinux-src-cache
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: termux-nix
+
+      - uses: actions/checkout@v4
+        with:
+          repository: Leonisaurov/proot-termux
+          ref: 0317fa618432d7350f2f2d7a4bc941144cde5643
+          path: proot-termux
+
+      - name: Download host Recipe v4 aarch64 artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: recipe-v4-host-aarch64-${{ github.run_id }}
+          path: rv4-host-aarch64
+
+      - name: Download Android shims
+        uses: actions/download-artifact@v4
+        with:
+          name: recipe-v4-android-shims-${{ github.run_id }}
+          path: proot-termux/termux-runtime/src
+
+      - name: Install microVM/Nix build dependencies
+        run: |
+          set -euo pipefail
+          sudo rm -f /etc/apt/sources.list.d/microsoft* /etc/apt/sources.list.d/azure* || true
+          sudo apt-get update
+          sudo apt-get install --yes build-essential flex bison bc libssl-dev \
+            libelf-dev m4 pkg-config libtalloc-dev jq curl ca-certificates \
+            xz-utils openssl qemu-system-arm qemu-utils e2fsprogs fakeroot \
+            clang lld
+
+      - name: Cache pinned kernel tarball and aarch64 Image
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/termux-runtime/microvm
+          key: m21-proot-kernel-6.6-aarch64-v1-${{ hashFiles('proot-termux/termux-runtime/microvm/build-microvm.sh') }}
+
+      - name: Cache pinned SELinux/SecComp policy sources
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/termux-runtime/policy-sources
+            ~/.cache/termux-runtime/aosp-selinux
+            .ci/selinux-prefix
+            .ci/selinux-src-cache
+          key: m21-proot-policy-cache-arm-v1-${{ hashFiles('proot-termux/termux-runtime/scripts/build-seccomp-policy-pack.py', 'proot-termux/termux-runtime/scripts/build-aosp-selinux-pack.py', 'proot-termux/termux-runtime/scripts/build-selinux-tools.sh') }}
+
+      - name: Build microVM image for aarch64 (Linux 6.6 + AOSP SELinux)
+        run: |
+          set -euo pipefail
+          TMPDIR="$RUNNER_TEMP" bash proot-termux/termux-runtime/microvm/build-microvm.sh \
+            --arch aarch64 --out "$RUNNER_TEMP/microvm-image" --jobs 4
+          python3 - "$RUNNER_TEMP/microvm-image/manifest.json" <<'PY'
+          import json, sys
+          m = json.load(open(sys.argv[1]))
+          assert m["arch"] == "aarch64", m
+          assert m["selinux_expected"] == "enforcing", m
+          assert m["kernel_version"] == "6.6", m
+          assert m["policy_sha256"], m
+          print("microVM manifest OK:", m["arch"], m["kernel_image"], m["policy_path"])
+          PY
+
+      - name: Build runtime helpers, SELinux evaluator and aarch64 rootfs
+        run: |
+          set -euo pipefail
+          TMPDIR="$RUNNER_TEMP" bash proot-termux/proot/scripts/build-native.sh --skip-package
+          SELINUX_PREFIX="$SELINUX_PREFIX" SELINUX_SOURCE_CACHE="$SELINUX_SOURCE_CACHE" \
+            bash proot-termux/termux-runtime/scripts/build-selinux-tools.sh
+          SELINUX_PREFIX="$SELINUX_PREFIX" bash proot-termux/termux-runtime/build.sh
+          test -f proot-termux/termux-runtime/src/libbionic-compat-aarch64.so
+          test -x proot-termux/termux-runtime/src/termux-context
+          test -x proot-termux/termux-runtime/src/termux-selinux
+          bash proot-termux/termux-runtime/termux setup --arch aarch64
+          bash proot-termux/termux-runtime/termux env create recipe-v4 --arch aarch64
+
+      - name: Download and verify signed bootstrap aarch64
+        run: |
+          set -euo pipefail
+          cache="$HOME/.cache/termux-runtime/termux-nix"
+          mkdir -p "$cache"
+          base="https://github.com/Leonisaurov/termux-nix/releases/download/v0.4.2-m22"
+          sha=d253e93fde955f6b8dd4c6e59de099eca6701602ae9546f8f960593938ac4cbc
+          for f in bootstrap-aarch64.tar.gz bootstrap-aarch64.tar.gz.json bootstrap-aarch64.tar.gz.json.sig; do
+            if [ ! -f "$cache/$f" ]; then
+              curl -fsSL --retry 3 --max-time 900 -o "$cache/$f" "$base/$f"
+            fi
+          done
+          echo "$sha  $cache/bootstrap-aarch64.tar.gz" | sha256sum -c -
+          openssl pkeyutl -verify -pubin \
+            -inkey termux-nix/keys/catalog-metadata.pub.pem -rawin \
+            -in "$cache/bootstrap-aarch64.tar.gz.json" \
+            -sigfile "$cache/bootstrap-aarch64.tar.gz.json.sig" >/dev/null
+          grep -q "\"sha256\": \"$sha\"" "$cache/bootstrap-aarch64.tar.gz.json"
+
+      - name: Prepare aarch64 termux-nix rootfs
+        run: |
+          set -euo pipefail
+          python3 proot-termux/termux-runtime/scripts/prepare-nix-rootfs.py \
+            --base-rootfs "$HOME/.termux-runtime/rootfs" \
+            --bootstrap "$HOME/.cache/termux-runtime/termux-nix/bootstrap-aarch64.tar.gz" \
+            --out "$HOME/.termux-runtime/envs/aarch64/recipe-v4/rootfs" \
+            --sha256 d253e93fde955f6b8dd4c6e59de099eca6701602ae9546f8f960593938ac4cbc \
+            --termux-nix-repo "$GITHUB_WORKSPACE/termux-nix"
+
+      - name: Build labeled aarch64 ext4 rootfs image with Recipe v4 bundle
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          clang -fuse-ld=lld -nostdlib -static -ffreestanding -fno-builtin \
+            -fno-stack-protector -fno-pie -no-pie -O2 \
+            -o "$RUNNER_TEMP/seccomp-probe" \
+            proot-termux/termux-runtime/tests/android_compat/probe.c
+          chmod 755 proot-termux/termux-runtime/tests/nix/guest_microvm.sh
+          python3 proot-termux/termux-runtime/microvm/build-rootfs-image.py \
+            --rootfs "$HOME/.termux-runtime/envs/aarch64/recipe-v4/rootfs" \
+            --out "$RUNNER_TEMP/nix-rootfs.img" \
+            --init "$RUNNER_TEMP/microvm-image/microvm-init" \
+            --contexts proot-termux/termux-runtime/policies/selinux/aosp-android13-plat-vendor-ts28/contexts.bin \
+            --resolver proot-termux/termux-runtime/src/termux-context \
+            --seccomp-dir proot-termux/termux-runtime/policies/seccomp \
+            --extra "rv4-host-aarch64/recipe-v4-android-aarch64.tar.gz:/data/data/com.termux/files/usr/share/recipe-v4/bundle.tar.gz" \
+            --extra "termux-nix/ci/android-recipe-v4.sh:/data/data/com.termux/files/usr/bin/trvm-recipe-v4.sh"
+
+      - name: Run Recipe v4 pilot inside enforcing aarch64 microVM
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          set -uo pipefail
+          set +e
+          python3 proot-termux/termux-runtime/microvm/run-microvm.py \
+            --image "$RUNNER_TEMP/microvm-image" --arch aarch64 \
+            --rootfs-image "$RUNNER_TEMP/nix-rootfs.img" \
+            --mode auto --timeout 2400 --network --pty \
+            --json-out "$RUNNER_TEMP/recipe-v4-microvm-exec.json" \
+            --env RECIPE_V4_BUNDLE=/data/data/com.termux/files/home/recipe-v4-bundle \
+            --env RECIPE_V4_BUNDLE_TAR=/data/data/com.termux/files/usr/share/recipe-v4/bundle.tar.gz \
+            --env RV4_BACKEND_LABEL=microvm-aarch64-selinux-enforcing \
+            -- bash /data/data/com.termux/files/usr/bin/trvm-recipe-v4.sh \
+            > "$RUNNER_TEMP/recipe-v4-microvm.log" \
+            2> "$RUNNER_TEMP/recipe-v4-microvm.err"
+          rc=$?
+          set -e
+          echo "microVM rc=$rc"
+          tail -n 80 "$RUNNER_TEMP/recipe-v4-microvm.log"
+          cat "$RUNNER_TEMP/recipe-v4-microvm.err" >&2 || true
+          [ "$rc" -eq 0 ]
+          grep -q 'RESULTADO: FAILS=0' "$RUNNER_TEMP/recipe-v4-microvm.log"
+          grep -q 'RECIPE_V4_SUMMARY_JSON=' "$RUNNER_TEMP/recipe-v4-microvm.log"
+          python3 - "$RUNNER_TEMP/recipe-v4-microvm.log" \
+            "rv4-host-aarch64/pilot-provenance-aarch64.json" \
+            "$RUNNER_TEMP/recipe-v4-microvm-exec.json" <<'PY'
+          import json, sys, re
+          log = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+          host = json.load(open(sys.argv[2]))
+          meta = json.load(open(sys.argv[3]))
+          assert meta.get("selinux_enforcing_verified") is True, meta
+          assert meta.get("context_check_ok") is True and meta.get("enforce_check_ok") is True, meta
+          assert (meta.get("context") or "").startswith("u:r:untrusted_app_27:s0:"), meta
+          m = re.search(r"^RECIPE_V4_SUMMARY_JSON=(\{.*\})$", log, re.M)
+          assert m, "falta RECIPE_V4_SUMMARY_JSON"
+          summary = json.loads(m.group(1))
+          assert summary.get("ok") is True, summary.get("failures")
+          assert summary.get("arch") == "aarch64", summary.get("arch")
+          assert summary.get("toolchainId") == host["toolchainId"], "toolchainId distinto"
+          assert summary.get("toolchainDigest") == host["toolchainDigest"], "toolchainDigest distinto"
+          for name, pkg in summary["packages"].items():
+              hp = host["packages"][name]
+              assert pkg["ok"] is True, (name, pkg)
+              assert pkg["reproducible"] is True, (name, pkg)
+              assert pkg["drvPath"] == hp["publishedDrvPath"], (name, pkg["drvPath"], hp["publishedDrvPath"])
+              assert pkg["outPath"] == hp["outPath"], (name, pkg["outPath"], hp["outPath"])
+              assert pkg["narHash"] == pkg["narHash2"], (name, pkg["narHash"], pkg["narHash2"])
+              assert all(pkg["checks"].values()), (name, pkg["checks"])
+          assert all(v.get("ok") for v in summary["negative"].values()), summary["negative"]
+          open("recipe-v4-microvm-summary.json", "w").write(
+              json.dumps(summary, indent=2, sort_keys=True) + "\n")
+          print("RESULTADO: PASS microVM aarch64 SELinux enforcing Recipe v4;",
+                "paquetes=", len(summary["packages"]))
+          PY
+
+      - name: Upload microVM evidence
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: recipe-v4-microvm-aarch64-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/microvm-image/manifest.json
+            ${{ runner.temp }}/recipe-v4-microvm.log
+            ${{ runner.temp }}/recipe-v4-microvm.err
+            ${{ runner.temp }}/recipe-v4-microvm-exec.json
+            recipe-v4-microvm-summary.json
+          if-no-files-found: warn
+          retention-days: 14

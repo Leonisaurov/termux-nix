@@ -1,0 +1,613 @@
+{
+  "arch": "x86_64",
+  "buildOnlyDebs": [
+    "figlet"
+  ],
+  "builtSeeds": {
+    "attr": {
+      "name": "0yxzldj11lshv34f5hxg973cpip2a6v0-termux-attr-2.6.0-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/0yxzldj11lshv34f5hxg973cpip2a6v0-termux-attr-2.6.0-x86_64"
+    },
+    "bash": {
+      "name": "q9v27x13v6v7i20wh951yii2sn03y00j-termux-bash-5.3.20-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/q9v27x13v6v7i20wh951yii2sn03y00j-termux-bash-5.3.20-x86_64"
+    },
+    "bc": {
+      "name": "4rs321ynf3ylxrhgr1zzspqfama3hh2j-termux-bc-1.08.2-1-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/4rs321ynf3ylxrhgr1zzspqfama3hh2j-termux-bc-1.08.2-1-x86_64"
+    },
+    "boost": {
+      "name": "23wk1jqkj7zdqya6ng66gp38zcpa6ng7-termux-boost-1_1.92.0-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/23wk1jqkj7zdqya6ng66gp38zcpa6ng7-termux-boost-1_1.92.0-x86_64"
+    },
+    "brotli": {
+      "name": "k5bgk044kxv50zyzhznz8s4ghad1sp61-termux-brotli-1.2.1-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/k5bgk044kxv50zyzhznz8s4ghad1sp61-termux-brotli-1.2.1-x86_64"
+    },
+    "bzip2": {
+      "name": "fsbb16rz33jik57ynab8phx1z8qjmn54-termux-bzip2-1.0.8-8-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/fsbb16rz33jik57ynab8phx1z8qjmn54-termux-bzip2-1.0.8-8-x86_64"
+    },
+    "ca-certificates": {
+      "name": "s4m00idq6iis3rg48wl28bzh320zfkml-termux-ca-certificates-1_2026.12.03-all",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/s4m00idq6iis3rg48wl28bzh320zfkml-termux-ca-certificates-1_2026.12.03-all"
+    },
+    "command-not-found": {
+      "name": "16nvqpd59w5pd49443qya9bbm6i4jqs9-termux-command-not-found-3.5.0-25-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/16nvqpd59w5pd49443qya9bbm6i4jqs9-termux-command-not-found-3.5.0-25-x86_64"
+    },
+    "coreutils": {
+      "name": "gsbqv0138dfxdjk7x5h8hsmxw2i7vhf6-termux-coreutils-9.13-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/gsbqv0138dfxdjk7x5h8hsmxw2i7vhf6-termux-coreutils-9.13-x86_64"
+    },
+    "curl": {
+      "name": "7jlvpphy7a7a9kjjr72zq83fnzgxs9mx-termux-curl-8.24.0-1-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/7jlvpphy7a7a9kjjr72zq83fnzgxs9mx-termux-curl-8.24.0-1-x86_64"
+    },
+    "dash": {
+      "name": "1ixii8006xrw0jfrc45nplwjiyfrjf9g-termux-dash-0.5.13.6-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/1ixii8006xrw0jfrc45nplwjiyfrjf9g-termux-dash-0.5.13.6-x86_64"
+    },
+    "debianutils": {
+      "name": "rggqmamss8qsfk9h8jshpwznmhsy8qf1-termux-debianutils-5.25-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/rggqmamss8qsfk9h8jshpwznmhsy8qf1-termux-debianutils-5.25-x86_64"
+    },
+    "dialog": {
+      "name": "k4il58zkyf2l3nma3kw5s0c3hkwz0nkx-termux-dialog-1.3-20260721-0-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/k4il58zkyf2l3nma3kw5s0c3hkwz0nkx-termux-dialog-1.3-20260721-0-x86_64"
+    },
+    "diffutils": {
+      "name": "cqc0jd3iv00dfixjlvd8rmy53jc6brvr-termux-diffutils-3.12-2-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/cqc0jd3iv00dfixjlvd8rmy53jc6brvr-termux-diffutils-3.12-2-x86_64"
+    },
+    "dos2unix": {
+      "name": "n9b0ca6x6s0lyvwcwqqzxy0ncixnw1gp-termux-dos2unix-7.5.8-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/n9b0ca6x6s0lyvwcwqqzxy0ncixnw1gp-termux-dos2unix-7.5.8-x86_64"
+    },
+    "ed": {
+      "name": "d20s3k6wd3w8fdi500cnyf35m62xcmcl-termux-ed-1.22.6-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/d20s3k6wd3w8fdi500cnyf35m62xcmcl-termux-ed-1.22.6-x86_64"
+    },
+    "findutils": {
+      "name": "rz9majprmqkx9v2vy8v86j16wffnag8a-termux-findutils-4.11.0-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/rz9majprmqkx9v2vy8v86j16wffnag8a-termux-findutils-4.11.0-x86_64"
+    },
+    "fish": {
+      "name": "n0hl9h1pdrg38zs2iyzixhrwqxsah6kc-termux-fish-4.10.0-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/n0hl9h1pdrg38zs2iyzixhrwqxsah6kc-termux-fish-4.10.0-x86_64"
+    },
+    "flex": {
+      "name": "38i4rkbs8n0g82wpx7x7j5sqsmrghyir-termux-flex-2.7.31-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/38i4rkbs8n0g82wpx7x7j5sqsmrghyir-termux-flex-2.7.31-x86_64"
+    },
+    "fortune": {
+      "name": "1q9l8gbli143spwr74dcfzkq5323m7j3-termux-fortune-1.2-2-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/1q9l8gbli143spwr74dcfzkq5323m7j3-termux-fortune-1.2-2-x86_64"
+    },
+    "gawk": {
+      "name": "l8q57ss5cik07n1i9l72y9z4kvygp8cx-termux-gawk-5.4.2-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/l8q57ss5cik07n1i9l72y9z4kvygp8cx-termux-gawk-5.4.2-x86_64"
+    },
+    "gdbm": {
+      "name": "xvxz2jj48p14iyhaxv2gi24prwg16z6m-termux-gdbm-1.26-1-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/xvxz2jj48p14iyhaxv2gi24prwg16z6m-termux-gdbm-1.26-1-x86_64"
+    },
+    "git": {
+      "name": "hq78khjlwj2qkhaxn1pf8xw1yhf39spa-termux-git-2.98.0-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/hq78khjlwj2qkhaxn1pf8xw1yhf39spa-termux-git-2.98.0-x86_64"
+    },
+    "gpgv": {
+      "name": "n45l4ysgi06kp35dg2vjyvjflkfp4bsl-termux-gpgv-2.5.25-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/n45l4ysgi06kp35dg2vjyvjflkfp4bsl-termux-gpgv-2.5.25-x86_64"
+    },
+    "grep": {
+      "name": "pl50kavyrmbrvvr7kw8i40ccjy0rdcx3-termux-grep-3.12-3-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/pl50kavyrmbrvvr7kw8i40ccjy0rdcx3-termux-grep-3.12-3-x86_64"
+    },
+    "gzip": {
+      "name": "8zrf2k1xb204iw73r62jmc4r6wfrhcy6-termux-gzip-1.15-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/8zrf2k1xb204iw73r62jmc4r6wfrhcy6-termux-gzip-1.15-x86_64"
+    },
+    "hello": {
+      "name": "xhnn0mlkrlp8h3f0803ilxfrm0v3bz6z-termux-hello-2.12.3-1-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/xhnn0mlkrlp8h3f0803ilxfrm0v3bz6z-termux-hello-2.12.3-1-x86_64"
+    },
+    "inetutils": {
+      "name": "acs2hj2vqb43dp0yzgcrl0a1s06yb5xr-termux-inetutils-2.8-1-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/acs2hj2vqb43dp0yzgcrl0a1s06yb5xr-termux-inetutils-2.8-1-x86_64"
+    },
+    "less": {
+      "name": "7xm8ksi1p3lv5j48kn1v16wjdnqajpv0-termux-less-710-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/7xm8ksi1p3lv5j48kn1v16wjdnqajpv0-termux-less-710-x86_64"
+    },
+    "libacl": {
+      "name": "4h9x90c7pqikcqsi6yzvw1cac9kyn2wq-termux-libacl-2.4.0-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/4h9x90c7pqikcqsi6yzvw1cac9kyn2wq-termux-libacl-2.4.0-x86_64"
+    },
+    "libandroid-glob": {
+      "name": "8kjsgvgswapcm6zavm8p45n6djnqg1hi-termux-libandroid-glob-0.6-3-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/8kjsgvgswapcm6zavm8p45n6djnqg1hi-termux-libandroid-glob-0.6-3-x86_64"
+    },
+    "libandroid-posix-semaphore": {
+      "name": "hmnvjpfs7vrmi6cdhynwmq42mcrcyaf7-termux-libandroid-posix-semaphore-0.1-4-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/hmnvjpfs7vrmi6cdhynwmq42mcrcyaf7-termux-libandroid-posix-semaphore-0.1-4-x86_64"
+    },
+    "libandroid-selinux": {
+      "name": "v5x0g9dsvygcd3lp49cwr8ng2bb2v5cv-termux-libandroid-selinux-14.0.0.11-2-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/v5x0g9dsvygcd3lp49cwr8ng2bb2v5cv-termux-libandroid-selinux-14.0.0.11-2-x86_64"
+    },
+    "libandroid-support": {
+      "name": "12fhwvml5q4cp613wgmx6i2bj33qc4zl-termux-libandroid-support-29-1-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/12fhwvml5q4cp613wgmx6i2bj33qc4zl-termux-libandroid-support-29-1-x86_64"
+    },
+    "libandroid-wordexp": {
+      "name": "8kzlmknimf9380cwh2hi1s3w1fj4ysvm-termux-libandroid-wordexp-0.1-1-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/8kzlmknimf9380cwh2hi1s3w1fj4ysvm-termux-libandroid-wordexp-0.1-1-x86_64"
+    },
+    "libarchive": {
+      "name": "bgngvsn1dmfapf8pzg6bsl2zx5aqgjbi-termux-libarchive-3.8.12-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/bgngvsn1dmfapf8pzg6bsl2zx5aqgjbi-termux-libarchive-3.8.12-x86_64"
+    },
+    "libassuan": {
+      "name": "ixav3pm2ss5p8yc2vrjgjwbz8sij4vsb-termux-libassuan-3.0.2-1-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/ixav3pm2ss5p8yc2vrjgjwbz8sij4vsb-termux-libassuan-3.0.2-1-x86_64"
+    },
+    "libbz2": {
+      "name": "szi7s7bh8l1z11n1d40khvvnxj7q8gzr-termux-libbz2-1.0.8-8-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/szi7s7bh8l1z11n1d40khvvnxj7q8gzr-termux-libbz2-1.0.8-8-x86_64"
+    },
+    "libc++": {
+      "name": "gbj82153s1c2qwsn14gsv4zkxrvvydpy-termux-libc++-30-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/gbj82153s1c2qwsn14gsv4zkxrvvydpy-termux-libc++-30-x86_64"
+    },
+    "libcap-ng": {
+      "name": "ggza92xnl9h9rjlfkjs4wrl5rypmvdi7-termux-libcap-ng-2_1.0-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/ggza92xnl9h9rjlfkjs4wrl5rypmvdi7-termux-libcap-ng-2_1.0-x86_64"
+    },
+    "libcrypt": {
+      "name": "jzmbj8r66bkvxadg63s477m95ild98gk-termux-libcrypt-0.2-7-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/jzmbj8r66bkvxadg63s477m95ild98gk-termux-libcrypt-0.2-7-x86_64"
+    },
+    "libcurl": {
+      "name": "n7vgj8ybckc98dqqz5ag4xnx0siprgip-termux-libcurl-8.24.0-1-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/n7vgj8ybckc98dqqz5ag4xnx0siprgip-termux-libcurl-8.24.0-1-x86_64"
+    },
+    "libevent": {
+      "name": "hkqyx9yagfk5jaq853s6kpprrzzv718q-termux-libevent-2.1.13-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/hkqyx9yagfk5jaq853s6kpprrzzv718q-termux-libevent-2.1.13-x86_64"
+    },
+    "libexpat": {
+      "name": "0iy756xbxjckrk3mxz47s03i0n3jha0s-termux-libexpat-2.11.0-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/0iy756xbxjckrk3mxz47s03i0n3jha0s-termux-libexpat-2.11.0-x86_64"
+    },
+    "libffi": {
+      "name": "p6if5sa91r3fyi7x242cvy326jvlynai-termux-libffi-3.8.3-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/p6if5sa91r3fyi7x242cvy326jvlynai-termux-libffi-3.8.3-x86_64"
+    },
+    "libgc": {
+      "name": "qfdmmajaavmsvkdx9rn7vggx046mwk2c-termux-libgc-8.2.12-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/qfdmmajaavmsvkdx9rn7vggx046mwk2c-termux-libgc-8.2.12-x86_64"
+    },
+    "libgcrypt": {
+      "name": "rd6k0j9hi2pjq0j6xsx461ycqm7k9689-termux-libgcrypt-1.12.5-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/rd6k0j9hi2pjq0j6xsx461ycqm7k9689-termux-libgcrypt-1.12.5-x86_64"
+    },
+    "libgit2": {
+      "name": "mpv18d0wbq0h7193sp2sildgjr4nb59d-termux-libgit2-2.0.0-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/mpv18d0wbq0h7193sp2sildgjr4nb59d-termux-libgit2-2.0.0-x86_64"
+    },
+    "libgmp": {
+      "name": "1q42s02bn9nxdyxlgpjs8g4cmyjwarjc-termux-libgmp-6.3.0-2-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/1q42s02bn9nxdyxlgpjs8g4cmyjwarjc-termux-libgmp-6.3.0-2-x86_64"
+    },
+    "libgnutls": {
+      "name": "4x7xxh0k027rhak24nvcaz3gfrbviryb-termux-libgnutls-3.8.14-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/4x7xxh0k027rhak24nvcaz3gfrbviryb-termux-libgnutls-3.8.14-x86_64"
+    },
+    "libgpg-error": {
+      "name": "ni5p9i4dig4lqvgv6c4zffl85gvm50if-termux-libgpg-error-1.61-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/ni5p9i4dig4lqvgv6c4zffl85gvm50if-termux-libgpg-error-1.61-x86_64"
+    },
+    "libiconv": {
+      "name": "q7dgppw7q80dbzmbbib7f8c6d7zb21g5-termux-libiconv-1.19.1-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/q7dgppw7q80dbzmbbib7f8c6d7zb21g5-termux-libiconv-1.19.1-x86_64"
+    },
+    "libidn2": {
+      "name": "yf4bmd88wy0v5x2g5jr5nwdw4krdrl7s-termux-libidn2-2.3.8-1-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/yf4bmd88wy0v5x2g5jr5nwdw4krdrl7s-termux-libidn2-2.3.8-1-x86_64"
+    },
+    "liblz4": {
+      "name": "7knsji3r2idbb138k8ghlw5vni4gr2k0-termux-liblz4-1.12.0-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/7knsji3r2idbb138k8ghlw5vni4gr2k0-termux-liblz4-1.12.0-x86_64"
+    },
+    "liblzma": {
+      "name": "nfkq2da3967x6smafxhb89ygsvfvd7g2-termux-liblzma-5.8.5-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/nfkq2da3967x6smafxhb89ygsvfvd7g2-termux-liblzma-5.8.5-x86_64"
+    },
+    "libmagic": {
+      "name": "17cg19ybv97swrf15pq2gy2fplcm5p7q-termux-libmagic-5.48-3-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/17cg19ybv97swrf15pq2gy2fplcm5p7q-termux-libmagic-5.48-3-x86_64"
+    },
+    "libmd": {
+      "name": "vk0i4plk7lybcj0slpi9sbf6ssc6bxrq-termux-libmd-1.3.0-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/vk0i4plk7lybcj0slpi9sbf6ssc6bxrq-termux-libmd-1.3.0-x86_64"
+    },
+    "libmpfr": {
+      "name": "j7i9v5bbwa1s900kvsbkpw2f8447l871-termux-libmpfr-4.2.2-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/j7i9v5bbwa1s900kvsbkpw2f8447l871-termux-libmpfr-4.2.2-x86_64"
+    },
+    "libnettle": {
+      "name": "avrpzb4zx035kdm7lvm3i22d4b644rwg-termux-libnettle-4.0+really3.10.2-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/avrpzb4zx035kdm7lvm3i22d4b644rwg-termux-libnettle-4.0+really3.10.2-x86_64"
+    },
+    "libnghttp2": {
+      "name": "vy3zcvsw7gi2civyavssg06nfd70sjzm-termux-libnghttp2-1.72.0-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/vy3zcvsw7gi2civyavssg06nfd70sjzm-termux-libnghttp2-1.72.0-x86_64"
+    },
+    "libnghttp3": {
+      "name": "qpll37p2vvvm2xfpzxis0hgzh4lha6xg-termux-libnghttp3-1.20.0-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/qpll37p2vvvm2xfpzxis0hgzh4lha6xg-termux-libnghttp3-1.20.0-x86_64"
+    },
+    "libngtcp2": {
+      "name": "q2qhfqxqkvagpwxkx2zxyq7cn0kjc824-termux-libngtcp2-1.27.1-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/q2qhfqxqkvagpwxkx2zxyq7cn0kjc824-termux-libngtcp2-1.27.1-x86_64"
+    },
+    "libnpth": {
+      "name": "081v34jrxjvah4y9plf05hi8ic4hjlxa-termux-libnpth-1.8-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/081v34jrxjvah4y9plf05hi8ic4hjlxa-termux-libnpth-1.8-x86_64"
+    },
+    "libsmartcols": {
+      "name": "alffgmqxmmn5glik8kyck0pkdv271gjm-termux-libsmartcols-2.42.4-1-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/alffgmqxmmn5glik8kyck0pkdv271gjm-termux-libsmartcols-2.42.4-1-x86_64"
+    },
+    "libsodium": {
+      "name": "j6l9mjii5q2rida1spysf784m4qpqmhx-termux-libsodium-1.0.23-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/j6l9mjii5q2rida1spysf784m4qpqmhx-termux-libsodium-1.0.23-x86_64"
+    },
+    "libsqlite": {
+      "name": "jgza49kgjdjs03zpkd2dij7bb16v4al5-termux-libsqlite-3.55.0-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/jgza49kgjdjs03zpkd2dij7bb16v4al5-termux-libsqlite-3.55.0-x86_64"
+    },
+    "libssh2": {
+      "name": "rpdisyg4m34q70r0xmdmlbnyk5zjm25c-termux-libssh2-1.11.1-4-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/rpdisyg4m34q70r0xmdmlbnyk5zjm25c-termux-libssh2-1.11.1-4-x86_64"
+    },
+    "libtasn1": {
+      "name": "bmxql0z8d3ks2cfcym7ca1i4x589lcp4-termux-libtasn1-4.21.0-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/bmxql0z8d3ks2cfcym7ca1i4x589lcp4-termux-libtasn1-4.21.0-x86_64"
+    },
+    "libtirpc": {
+      "name": "6sa55ncww2jkxn825cyaxmsxlgznssir-termux-libtirpc-1.3.8-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/6sa55ncww2jkxn825cyaxmsxlgznssir-termux-libtirpc-1.3.8-x86_64"
+    },
+    "libunbound": {
+      "name": "gn8wsw4ghaaphnfskpqnvymy8w2g2z9i-termux-libunbound-1.26.3-1-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/gn8wsw4ghaaphnfskpqnvymy8w2g2z9i-termux-libunbound-1.26.3-1-x86_64"
+    },
+    "libunistring": {
+      "name": "vcx757nrl5qrk9j7ffny7kxfq16r8y3q-termux-libunistring-1.5-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/vcx757nrl5qrk9j7ffny7kxfq16r8y3q-termux-libunistring-1.5-x86_64"
+    },
+    "libxml2": {
+      "name": "dnw16gxn9gzyzv9hmspfsw6jlrk32y5s-termux-libxml2-2.15.4-1-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/dnw16gxn9gzyzv9hmspfsw6jlrk32y5s-termux-libxml2-2.15.4-1-x86_64"
+    },
+    "lowdown": {
+      "name": "mp5xb6wa71ljws8j7mb286wn2dxhan64-termux-lowdown-3.2.1-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/mp5xb6wa71ljws8j7mb286wn2dxhan64-termux-lowdown-3.2.1-x86_64"
+    },
+    "lsof": {
+      "name": "nvkphin019qwmmkjfl1ww8s6hgvhfvms-termux-lsof-4.99.7-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/nvkphin019qwmmkjfl1ww8s6hgvhfvms-termux-lsof-4.99.7-x86_64"
+    },
+    "m4": {
+      "name": "lvgjcgzfqiw0yjnfj4yag7sxp22aj9sn-termux-m4-1.4.21-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/lvgjcgzfqiw0yjnfj4yag7sxp22aj9sn-termux-m4-1.4.21-x86_64"
+    },
+    "mandoc": {
+      "name": "qswf86fmb2mndhbmvz85r7l5icphazqp-termux-mandoc-1.14.6-8-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/qswf86fmb2mndhbmvz85r7l5icphazqp-termux-mandoc-1.14.6-8-x86_64"
+    },
+    "nano": {
+      "name": "0p79picv42049ms7bjawhy8zrpwz0c3k-termux-nano-9.4-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/0p79picv42049ms7bjawhy8zrpwz0c3k-termux-nano-9.4-x86_64"
+    },
+    "ncurses": {
+      "name": "k8m6hk6caki0728c87pq22l3ad6fadhv-termux-ncurses-6.6.20260307+really6.5.20250830-1-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/k8m6hk6caki0728c87pq22l3ad6fadhv-termux-ncurses-6.6.20260307+really6.5.20250830-1-x86_64"
+    },
+    "ncurses-ui-libs": {
+      "name": "vm88f2azq1q23zpapm90kaqk0vpifzxb-termux-ncurses-ui-libs-6.6.20260307+really6.5.20250830-1-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/vm88f2azq1q23zpapm90kaqk0vpifzxb-termux-ncurses-ui-libs-6.6.20260307+really6.5.20250830-1-x86_64"
+    },
+    "ncurses-utils": {
+      "name": "062nb6d47ax27pssz0kj003b8n5x1lg5-termux-ncurses-utils-6.6.20260307+really6.5.20250830-1-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/062nb6d47ax27pssz0kj003b8n5x1lg5-termux-ncurses-utils-6.6.20260307+really6.5.20250830-1-x86_64"
+    },
+    "neovim": {
+      "name": "fg8g1j517pckh05fbim8yp89ima9awiw-termux-neovim-0.13.0-1-x86_64-termux-repair",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/fg8g1j517pckh05fbim8yp89ima9awiw-termux-neovim-0.13.0-1-x86_64-termux-repair"
+    },
+    "net-tools": {
+      "name": "mj20y7rxw0hpd66fcs7h8qfrbakgdjfv-termux-net-tools-2.10.0-2-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/mj20y7rxw0hpd66fcs7h8qfrbakgdjfv-termux-net-tools-2.10.0-2-x86_64"
+    },
+    "nlohmann-json": {
+      "name": "fcslzakpb265g0gm10c889414k8iv3gi-termux-nlohmann-json-3.12.0-1-all",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/fcslzakpb265g0gm10c889414k8iv3gi-termux-nlohmann-json-3.12.0-1-all"
+    },
+    "openssl": {
+      "name": "1mrn2adj0nmnq10zcq0zyy5qascm4j4i-termux-openssl-1_4.1.1-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/1mrn2adj0nmnq10zcq0zyy5qascm4j4i-termux-openssl-1_4.1.1-x86_64"
+    },
+    "openssl-tool": {
+      "name": "n11r09gjfk7ndmdmzw6gbw80p7dyfkmh-termux-openssl-tool-1_4.1.1-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/n11r09gjfk7ndmdmzw6gbw80p7dyfkmh-termux-openssl-tool-1_4.1.1-x86_64"
+    },
+    "openssl3": {
+      "name": "hciwjk3w7ihf560yalkh1wk3p7crlyvr-termux-openssl3-3.6.5-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/hciwjk3w7ihf560yalkh1wk3p7crlyvr-termux-openssl3-3.6.5-x86_64"
+    },
+    "p11-kit": {
+      "name": "kg865jgsjcwymkzm0kzhgr4fjbpd03p5-termux-p11-kit-0.26.6-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/kg865jgsjcwymkzm0kzhgr4fjbpd03p5-termux-p11-kit-0.26.6-x86_64"
+    },
+    "patch": {
+      "name": "d0xh874283b9f8pz5ivzlpi5w8p7ns3j-termux-patch-2.8.1-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/d0xh874283b9f8pz5ivzlpi5w8p7ns3j-termux-patch-2.8.1-x86_64"
+    },
+    "pcre2": {
+      "name": "dy9xib3skckiznz1hbgg2mnrl6d3nwyk-termux-pcre2-10.50-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/dy9xib3skckiznz1hbgg2mnrl6d3nwyk-termux-pcre2-10.50-x86_64"
+    },
+    "procps": {
+      "name": "czs4z8qdhna8di71w2ydznb7hvrqkhd4-termux-procps-4.0.7-2-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/czs4z8qdhna8di71w2ydznb7hvrqkhd4-termux-procps-4.0.7-2-x86_64"
+    },
+    "psmisc": {
+      "name": "r1cdpajyqzhjzi7a1fpnij8vfa1wz6n6-termux-psmisc-23.7-1-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/r1cdpajyqzhjzi7a1fpnij8vfa1wz6n6-termux-psmisc-23.7-1-x86_64"
+    },
+    "python": {
+      "name": "94gxv0wsi4y3bdqp53dg4yymq97k31yc-termux-python-3.14.11-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/94gxv0wsi4y3bdqp53dg4yymq97k31yc-termux-python-3.14.11-x86_64"
+    },
+    "python-ensurepip-wheels": {
+      "name": "m77l305kwkx6avkn50pyqb7z9frzvw2z-termux-python-ensurepip-wheels-3.14.11-all",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/m77l305kwkx6avkn50pyqb7z9frzvw2z-termux-python-ensurepip-wheels-3.14.11-all"
+    },
+    "python-msgpack": {
+      "name": "7ijn1hjv0bgxm3515zshqvzhz1n724ni-termux-python-msgpack-1.2.4-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/7ijn1hjv0bgxm3515zshqvzhz1n724ni-termux-python-msgpack-1.2.4-x86_64"
+    },
+    "python-pip": {
+      "name": "544fgva375wgi3ras71kzkhbr3f9qn62-termux-python-pip-26.3.1-all",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/544fgva375wgi3ras71kzkhbr3f9qn62-termux-python-pip-26.3.1-all"
+    },
+    "python-yt-dlp": {
+      "name": "vxm7fb2l6vm6ssk6d4plnzjnlpi8lji6-termux-python-yt-dlp-2026.12.12-1-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/vxm7fb2l6vm6ssk6d4plnzjnlpi8lji6-termux-python-yt-dlp-2026.12.12-1-x86_64"
+    },
+    "readline": {
+      "name": "2639lay13dn62aqk7fn98parl6nrp7rd-termux-readline-8.3.6-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/2639lay13dn62aqk7fn98parl6nrp7rd-termux-readline-8.3.6-x86_64"
+    },
+    "resolv-conf": {
+      "name": "42miaf3fbg7paz06yivrn8lnxbhdnykh-termux-resolv-conf-1.3-1-all",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/42miaf3fbg7paz06yivrn8lnxbhdnykh-termux-resolv-conf-1.3-1-all"
+    },
+    "ripgrep": {
+      "name": "kszgprszk33ax6hp1y7kpi0hf3v036n7-termux-ripgrep-16.0.0-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/kszgprszk33ax6hp1y7kpi0hf3v036n7-termux-ripgrep-16.0.0-x86_64"
+    },
+    "sed": {
+      "name": "vl2w28qhbhnzsdbd28r1s20l1dkjgbny-termux-sed-4.10-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/vl2w28qhbhnzsdbd28r1s20l1dkjgbny-termux-sed-4.10-x86_64"
+    },
+    "sl": {
+      "name": "wb4clx2bhp5fm1181va5ckfgch772a63-termux-sl-5.05-1-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/wb4clx2bhp5fm1181va5ckfgch772a63-termux-sl-5.05-1-x86_64"
+    },
+    "tar": {
+      "name": "g28mbkrykji5b4rvmchn3gk0wy5yhbsq-termux-tar-1.35-3-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/g28mbkrykji5b4rvmchn3gk0wy5yhbsq-termux-tar-1.35-3-x86_64"
+    },
+    "termux-am": {
+      "name": "aigzzd320gcwq7ykh4vway42qc9kqi7g-termux-termux-am-0.8.1-all",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/aigzzd320gcwq7ykh4vway42qc9kqi7g-termux-termux-am-0.8.1-all"
+    },
+    "termux-am-socket": {
+      "name": "kg6k0aw6kcxxq1489gr3jb0w64v57vnq-termux-termux-am-socket-1.5.0-1-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/kg6k0aw6kcxxq1489gr3jb0w64v57vnq-termux-termux-am-socket-1.5.0-1-x86_64"
+    },
+    "termux-core": {
+      "name": "r1z6n4q7n5fapf75k2cczbb33xb8g35z-termux-termux-core-0.4.0-1-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/r1z6n4q7n5fapf75k2cczbb33xb8g35z-termux-termux-core-0.4.0-1-x86_64"
+    },
+    "termux-exec": {
+      "name": "nz9bhwfipg02nvxvf4h3agd98p7q8dz6-termux-termux-exec-1_2.5.0-1-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/nz9bhwfipg02nvxvf4h3agd98p7q8dz6-termux-termux-exec-1_2.5.0-1-x86_64"
+    },
+    "termux-keyring": {
+      "name": "ahnsjln2vxrdg4mcwp9xs6xdbsx4ish7-termux-termux-keyring-3.15-all",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/ahnsjln2vxrdg4mcwp9xs6xdbsx4ish7-termux-termux-keyring-3.15-all"
+    },
+    "termux-licenses": {
+      "name": "pj3mkc8a9vspi6ayw6wj4sh3p20dsz5j-termux-termux-licenses-2.2-all",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/pj3mkc8a9vspi6ayw6wj4sh3p20dsz5j-termux-termux-licenses-2.2-all"
+    },
+    "termux-tools": {
+      "name": "ic2qdxrivyzvw1jax1s54gq29x95acly-termux-termux-tools-1.46.0+really1.45.0-1-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/ic2qdxrivyzvw1jax1s54gq29x95acly-termux-termux-tools-1.46.0+really1.45.0-1-x86_64"
+    },
+    "toml11": {
+      "name": "l225rplac8jlj83kakiv8wqqs9masbw7-termux-toml11-4.4.0-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/l225rplac8jlj83kakiv8wqqs9masbw7-termux-toml11-4.4.0-x86_64"
+    },
+    "unzip": {
+      "name": "id3s1llkm9pxd8xjyjfzy4rcbcld1fh0-termux-unzip-6.0-11-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/id3s1llkm9pxd8xjyjfzy4rcbcld1fh0-termux-unzip-6.0-11-x86_64"
+    },
+    "util-linux": {
+      "name": "c3y64pqwfpmkj8v3nr6xwvm2gsqdyndw-termux-util-linux-2.42.4-1-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/c3y64pqwfpmkj8v3nr6xwvm2gsqdyndw-termux-util-linux-2.42.4-1-x86_64"
+    },
+    "vim": {
+      "name": "0v34mf95iw5hgp989gp1y2kr47x48pp6-termux-vim-9.2.1650-x86_64-termux-repair",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/0v34mf95iw5hgp989gp1y2kr47x48pp6-termux-vim-9.2.1650-x86_64-termux-repair"
+    },
+    "xxhash": {
+      "name": "rdlmqrnnwjfhpnaxl6yghpipprv5f3s0-termux-xxhash-0.8.4-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/rdlmqrnnwjfhpnaxl6yghpipprv5f3s0-termux-xxhash-0.8.4-x86_64"
+    },
+    "xz-utils": {
+      "name": "14vsfv60wjd0jkh9nxmdvbw425a0i060-termux-xz-utils-5.8.5-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/14vsfv60wjd0jkh9nxmdvbw425a0i060-termux-xz-utils-5.8.5-x86_64"
+    },
+    "zlib": {
+      "name": "1438pd20lgb3ixf49hyp589zjc06in54-termux-zlib-1.4-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/1438pd20lgb3ixf49hyp589zjc06in54-termux-zlib-1.4-x86_64"
+    },
+    "zstd": {
+      "name": "ycgl3sr99rzh424wl7vs3m59xhcx6di3-termux-zstd-1.6.0-x86_64",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/ycgl3sr99rzh424wl7vs3m59xhcx6di3-termux-zstd-1.6.0-x86_64"
+    }
+  },
+  "cacheBytes": 163602165,
+  "cacheNarFiles": 285,
+  "cacheNarinfos": 285,
+  "catalogId": "d73591eb385f6e12d16d64d1703bdab8d3c6c4555b409763af369d227d2f014a",
+  "closurePackages": 142,
+  "kind": "termux-nix-recipe-v4-private-cache",
+  "prefetch": {
+    "bytes": 75219500,
+    "failed": 0,
+    "ok": 142,
+    "packages": 142
+  },
+  "privateOnly": true,
+  "published": false,
+  "schema": 1,
+  "seeds": [
+    "attr",
+    "bash",
+    "bc",
+    "boost",
+    "brotli",
+    "bzip2",
+    "ca-certificates",
+    "command-not-found",
+    "coreutils",
+    "curl",
+    "dash",
+    "debianutils",
+    "dialog",
+    "diffutils",
+    "dos2unix",
+    "ed",
+    "findutils",
+    "fish",
+    "flex",
+    "gawk",
+    "gdbm",
+    "gpgv",
+    "grep",
+    "gzip",
+    "inetutils",
+    "less",
+    "libacl",
+    "libandroid-glob",
+    "libandroid-posix-semaphore",
+    "libandroid-selinux",
+    "libandroid-support",
+    "libandroid-wordexp",
+    "libarchive",
+    "libassuan",
+    "libbz2",
+    "libc++",
+    "libcap-ng",
+    "libcrypt",
+    "libcurl",
+    "libevent",
+    "libexpat",
+    "libffi",
+    "libgc",
+    "libgcrypt",
+    "libgit2",
+    "libgmp",
+    "libgnutls",
+    "libgpg-error",
+    "libiconv",
+    "libidn2",
+    "liblz4",
+    "liblzma",
+    "libmagic",
+    "libmd",
+    "libmpfr",
+    "libnettle",
+    "libnghttp2",
+    "libnghttp3",
+    "libngtcp2",
+    "libnpth",
+    "libsmartcols",
+    "libsodium",
+    "libsqlite",
+    "libssh2",
+    "libtasn1",
+    "libtirpc",
+    "libunbound",
+    "libunistring",
+    "libxml2",
+    "lowdown",
+    "lsof",
+    "m4",
+    "mandoc",
+    "nano",
+    "ncurses",
+    "ncurses-ui-libs",
+    "ncurses-utils",
+    "net-tools",
+    "nlohmann-json",
+    "openssl",
+    "openssl-tool",
+    "openssl3",
+    "p11-kit",
+    "patch",
+    "pcre2",
+    "procps",
+    "psmisc",
+    "python",
+    "readline",
+    "resolv-conf",
+    "sed",
+    "tar",
+    "termux-am",
+    "termux-am-socket",
+    "termux-core",
+    "termux-exec",
+    "termux-keyring",
+    "termux-licenses",
+    "termux-tools",
+    "toml11",
+    "unzip",
+    "util-linux",
+    "xxhash",
+    "xz-utils",
+    "zlib",
+    "zstd",
+    "python-pip",
+    "python-yt-dlp",
+    "python-ensurepip-wheels",
+    "python-msgpack",
+    "git",
+    "ripgrep",
+    "hello",
+    "vim",
+    "neovim",
+    "sl",
+    "fortune"
+  ],
+  "system": "x86_64-android",
+  "toolchainDigest": "sha256:819b0a64f585ce603525271ffb360c1ffc17526a8fdf497d3b350cea70ded416",
+  "toolchainId": "termux-recipe-v4-x86_64-819b0a64f585ce60"
+}

@@ -2305,6 +2305,56 @@ class MaintenanceTests(ActivationBase):
         self.assertNotIn("failed-masked", log)
         self.assertEqual(leftovers, [], leftovers)
 
+    def _pip_generation(self, gen_name, postinst_delete=False):
+        pip_pkg = self.package("pip-pkg", {
+            "lib/python3.14/site-packages/pip/__init__.py": "PIP=1\n"}, {})
+        files = {"bin/tool": "tool\n"}
+        scripts = {}
+        if postinst_delete:
+            scripts["postinst"] = (
+                "#!/bin/sh\n"
+                "rm -rf \"$PREFIX/lib/python3.14/site-packages/pip\"\n")
+        py_pkg = self.package("py-pkg-" + gen_name, files, scripts)
+        gen = self.store / gen_name
+        (gen / "bin").mkdir(parents=True)
+        for p in py_pkg.rglob("*"):
+            if p.is_file() and "nix-support" not in p.parts:
+                rel = p.relative_to(py_pkg)
+                (gen / rel).parent.mkdir(parents=True, exist_ok=True)
+                (gen / rel).symlink_to(p)
+        sp = gen / "lib/python3.14/site-packages"
+        sp.mkdir(parents=True)
+        (sp / "pip").symlink_to(pip_pkg / "lib/python3.14/site-packages/pip")
+        return gen, pip_pkg
+
+    def test_postinst_que_borra_site_packages_pip_se_restaura(self):
+        # El postinst real de python borra $PREFIX/lib/python3.14/site-packages/pip
+        # si no detecta python-pip de APT. El perfil Nix debe conservar el enlace
+        # de la generación tras el mantenimiento.
+        gen, _pkg = self._pip_generation(
+            "gen-pip-a", postinst_delete=True)
+        self.run_engine(gen)
+        pip_init = (self.prefix / "lib/python3.14/site-packages/pip"
+                     / "__init__.py")
+        self.assertTrue(pip_init.is_file(), "pip no restaurado tras postinst")
+        self.assertEqual(pip_init.read_text(), "PIP=1\n")
+
+    def test_materialized_ausente_en_delta_se_recrea_sin_error(self):
+        gen_a, _pkg = self._pip_generation("gen-pip-b")
+        self.run_engine(gen_a)
+        target = self.prefix / "lib/python3.14/site-packages/pip"
+        self.assertTrue(target.is_symlink())
+        # Simula journal con directorio materializado cuyo contenido fue retirado
+        # por un postinst (caso real: python retira pip tras py3compile).
+        with self.journal.open("a", encoding="utf-8") as fh:
+            fh.write(f"materialized\t{target}\t{gen_a}/lib/python3.14/site-packages/pip\t-\t-\n")
+        target.unlink()
+        gen_b, _pkg2 = self._pip_generation("gen-pip-c")
+        r = self.run_engine(gen_b, "--upgrade-from", str(gen_a))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(target.is_symlink() or target.is_dir())
+        self.assertEqual((target / "__init__.py").read_text(), "PIP=1\n")
+
 
 class FastPathTests(unittest.TestCase):
     """Equivalencia fast path (python3) vs fallback bash puro."""
@@ -3785,3 +3835,179 @@ class JournalIntegrityTests(ActivationBase):
                              f"shim reescrito: {name}")
             self.assertIn(f"termux-nix maint compat shim: {name}",
                           pub.read_text())
+
+
+class PythonProfileWrapperTests(ActivationBase):
+    """Recipe v4/baseline: el intérprete Python del store debe usar el prefijo
+    fusionado del perfil activo como sys.prefix (site-packages del perfil)."""
+
+    def make_python_gen(self, name, tag):
+        gen = self.generation(name, {
+            "lib/python3.14/site-packages/demo.py":
+                f"VALUE = {tag!r}\n",
+            "bin/python3.14":
+                "#!/bin/sh\nprintf 'PYHOME=%s ARGS=%s\\n' "
+                "\"${PYTHONHOME:-}\" \"$*\"\n",
+        })
+        py = gen / "bin" / "python3.14"
+        py.chmod(0o755)
+        (gen / "bin" / "python3").symlink_to("python3.14")
+        (gen / "bin" / "python").symlink_to("python3")
+        return gen
+
+    def expected_wrapper(self, gen):
+        return (self.prefix / "nix/var/lib/termux-nix/python-wrappers"
+                / gen.name / "python3.14")
+
+    def test_fresh_wrapper_fast_y_fallback_equivalen_y_ejecuta(self):
+        results = {}
+        for tag, extra in (("fast", {"TERMUX_NIX_ACTIVATE_PYTHON": "1"}),
+                            ("slow", {"TERMUX_NIX_ACTIVATE_PYTHON": "0"})):
+            b = PythonProfileWrapperTests("run")
+            b.setUp()
+            try:
+                # bash del prefijo para el shebang del wrapper (fixture host)
+                bash = b.prefix / "bin" / "bash"
+                bash.symlink_to("/bin/bash")
+                env = {**b.env, **extra}
+                gen = b.make_python_gen("abc-python-3.14.11", 1)
+                b.run_engine(gen, env=env)
+                wrapper = b.expected_wrapper(gen)
+                self.assertTrue(wrapper.is_file(), tag)
+                self.assertTrue(wrapper.stat().st_mode & 0o111, tag)
+                for rel in ("bin/python3.14", "bin/python3", "bin/python"):
+                    target = b.prefix / rel
+                    self.assertTrue(target.is_symlink(), (tag, rel))
+                    self.assertEqual(os.readlink(target), str(wrapper),
+                                     (tag, rel))
+                text = wrapper.read_text()
+                self.assertIn(f"#!{b.prefix}/bin/bash", text)
+                self.assertIn("termux-nix python profile wrapper", text)
+                self.assertIn(f'PYTHONHOME="{b.prefix}"', text)
+                self.assertIn(
+                    f'exec -a "$0" "{gen}/bin/python3.14" "$@"', text)
+                sc = wrapper.parent / "sitecustomize.py"
+                self.assertTrue(sc.is_file(), tag)
+                sc_text = sc.read_text()
+                self.assertIn('os.environ.pop("PYTHONHOME", None)', sc_text)
+                self.assertIn(f'{b.prefix}/bin/python3.14', sc_text)
+                self.assertIn("_base = ", sc_text)
+                self.assertIn("sys._base_executable = _base", sc_text)
+                r = subprocess.run(
+                    [str(b.prefix / "bin" / "python3"), "-c", "demo"],
+                    env={"PATH": "/usr/bin:/bin"},
+                    capture_output=True, text=True)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(r.stdout.strip(),
+                                 f"PYHOME={b.prefix} ARGS=-c demo", tag)
+                # -I no inyecta variables: el intérprete recibe el entorno
+                # limpio (sin PYTHONHOME) y el argumento intacto.
+                r_iso = subprocess.run(
+                    [str(b.prefix / "bin" / "python3"), "-I", "-c", "demo"],
+                    env={"PATH": "/usr/bin:/bin"},
+                    capture_output=True, text=True)
+                self.assertEqual(r_iso.returncode, 0, r_iso.stderr)
+                self.assertEqual(r_iso.stdout.strip(),
+                                 "PYHOME= ARGS=-I -c demo", tag)
+                journal = b.journal.read_text()
+                self.assertNotIn(f"symlink\t{b.prefix}/bin/python3\t"
+                                 f"{gen}/bin/python3.14", journal)
+                self.assertIn(str(wrapper), journal)
+                results[tag] = (
+                    text.replace(str(b.prefix), "<PREFIX>"),
+                    sorted(
+                        (p.name,
+                         os.readlink(p).replace(str(b.prefix), "<PREFIX>"))
+                        for p in (b.prefix / "bin").iterdir()
+                        if p.name.startswith("python")))
+                b.run_engine(rollback=True, env=env)
+                for rel in ("bin/python3.14", "bin/python3", "bin/python"):
+                    self.assertFalse((b.prefix / rel).exists()
+                                     or (b.prefix / rel).is_symlink(),
+                                     (tag, rel))
+            finally:
+                b.tearDown()
+        self.assertEqual(results["fast"], results["slow"])
+
+    def test_wrapper_grouped_flags_y_opciones_con_argumento(self):
+        b = PythonProfileWrapperTests("run")
+        b.setUp()
+        try:
+            bash = b.prefix / "bin" / "bash"
+            bash.symlink_to("/bin/bash")
+            env = {**b.env, "TERMUX_NIX_ACTIVATE_PYTHON": "1"}
+            gen = b.make_python_gen("abc-python-3.14.11", 1)
+            b.run_engine(gen, env=env)
+            wrapper = str(b.prefix / "bin" / "python3")
+            profile = str(b.prefix)
+            cases = [
+                (["-BS", "-c", "demo"], "PYHOME= ARGS=-BS -c demo"),
+                (["-W", "ignore", "-I", "-c", "demo"],
+                 "PYHOME= ARGS=-W ignore -I -c demo"),
+                (["-X", "dev", "-E", "-c", "demo"],
+                 "PYHOME= ARGS=-X dev -E -c demo"),
+                (["-Wignore", "-B", "-S", "-c", "demo"],
+                 "PYHOME= ARGS=-Wignore -B -S -c demo"),
+                (["--check-hash-based-pycs", "always", "-S", "-c", "demo"],
+                 "PYHOME= ARGS=--check-hash-based-pycs always -S -c demo"),
+                (["--isolated", "-c", "demo"],
+                 "PYHOME= ARGS=--isolated -c demo"),
+                (["-W", "ignore", "-c", "demo"],
+                 f"PYHOME={profile} ARGS=-W ignore -c demo"),
+                (["-c", "-I"], f"PYHOME={profile} ARGS=-c -I"),
+                (["-cI"], f"PYHOME={profile} ARGS=-cI"),
+                (["-Wignore", "-c", "demo"],
+                 f"PYHOME={profile} ARGS=-Wignore -c demo"),
+                (["--", "-I"], f"PYHOME={profile} ARGS=-- -I"),
+            ]
+            for args, expected in cases:
+                with self.subTest(args=args):
+                    r = subprocess.run(
+                        [wrapper, *args], env={"PATH": "/usr/bin:/bin"},
+                        capture_output=True, text=True)
+                    self.assertEqual(r.returncode, 0, r.stderr)
+                    self.assertEqual(r.stdout.strip(), expected)
+        finally:
+            b.tearDown()
+
+    def test_delta_anade_actualiza_y_retira_wrapper(self):
+        b = PythonProfileWrapperTests("run")
+        b.setUp()
+        try:
+            a = b.generation("aaa-tool", {"bin/tool": "a"})
+            b.run_engine(a)
+            pb = b.make_python_gen("bbb-python-3.14.11", 1)
+            b.run_engine(pb, "--upgrade-from", str(a))
+            wb = b.expected_wrapper(pb)
+            self.assertEqual(os.readlink(b.prefix / "bin/python3"), str(wb))
+            ptext = b.prefix / "bin/python3"
+            self.assertTrue(ptext.is_symlink())
+            pc = b.make_python_gen("ccc-python-3.14.12", 2)
+            b.run_engine(pc, "--upgrade-from", str(pb))
+            wc = b.expected_wrapper(pc)
+            self.assertNotEqual(str(wb), str(wc))
+            self.assertEqual(os.readlink(b.prefix / "bin/python3"), str(wc))
+            self.assertIn(f'exec -a "$0" "{pc}/bin/python3.14" "$@"',
+                          wc.read_text())
+            # Volver a la generación anterior (equivalente a rollback de perfil)
+            b.run_engine(pb, "--upgrade-from", str(pc))
+            self.assertEqual(os.readlink(b.prefix / "bin/python3"), str(wb))
+            # Retirada de Python: desaparecen los enlaces del intérprete
+            pd = b.generation("ddd-tool", {"bin/tool": "d"})
+            b.run_engine(pd, "--upgrade-from", str(pb))
+            for rel in ("bin/python3.14", "bin/python3", "bin/python"):
+                self.assertFalse((b.prefix / rel).exists()
+                                  or (b.prefix / rel).is_symlink(), rel)
+            self.assertEqual(
+                (b.prefix / "bin/tool").read_text(), "d")
+        finally:
+            b.tearDown()
+
+    def test_rollback_completo_retira_wrapper(self):
+        gen = self.make_python_gen("abc-python-3.14.11", 1)
+        self.run_engine(gen)
+        self.assertTrue((self.prefix / "bin/python3").is_symlink())
+        self.run_engine(rollback=True)
+        for rel in ("bin/python3.14", "bin/python3", "bin/python"):
+            self.assertFalse((self.prefix / rel).exists()
+                              or (self.prefix / rel).is_symlink(), rel)

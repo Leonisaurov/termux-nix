@@ -1387,9 +1387,31 @@ def build_catalog(config_path: Path, sources_dir: Path, arch: str,
                   include_disabled: bool = False,
                   allow_unverified: bool = False,
                   recipe_version: int = 1,
-                  recipe_v3_packages=None) -> dict:
-    if int(recipe_version) not in (1, 2, 3):
+                  recipe_v3_packages=None,
+                  toolchain_manifest: Path | None = None) -> dict:
+    if int(recipe_version) not in (1, 2, 3, 4):
         raise CatalogError(f"recipe_version no soportada: {recipe_version!r}")
+    toolchain = None
+    if int(recipe_version) == 4:
+        if toolchain_manifest is None:
+            raise CatalogError(
+                "--recipe-version 4 requiere --toolchain-manifest")
+        import importlib.util
+        rv4_path = Path(__file__).resolve().with_name("termux-recipe-v4.py")
+        spec = importlib.util.spec_from_file_location(
+            "recipe_v4_multirepo", rv4_path)
+        if spec is None or spec.loader is None:
+            raise CatalogError(f"no se pudo cargar {rv4_path}")
+        rv4 = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(rv4)
+        try:
+            toolchain = rv4.load_toolchain(
+                toolchain_manifest, arch=arch, system=f"{arch}-android")
+        except rv4.RecipeV4Error as exc:
+            raise CatalogError(f"toolchain Recipe v4 inválido: {exc}") from exc
+    elif toolchain_manifest is not None:
+        raise CatalogError(
+            "--toolchain-manifest solo se admite con --recipe-version 4")
     v3_names = {n for n in (recipe_v3_packages or []) if n}
     if v3_names and int(recipe_version) != 1:
         raise CatalogError(
@@ -1434,6 +1456,9 @@ def build_catalog(config_path: Path, sources_dir: Path, arch: str,
         for sid in sorted(repos):
             for pkg in result["manifests"][sid].values():
                 pkg["recipe_version"] = int(recipe_version)
+                if int(recipe_version) == 4:
+                    pkg["toolchainId"] = toolchain["toolchainId"]
+                    pkg["toolchainDigest"] = toolchain["toolchainDigest"]
     if v3_names:
         # Receta v3 selectiva: solo esos paquetes cambian de identidad; el
         # resto conserva el outPath v1 ya cacheado (no se reconstruye todo).
@@ -1502,6 +1527,9 @@ def build_catalog(config_path: Path, sources_dir: Path, arch: str,
         catalog_doc, indent=2, sort_keys=True) + "\n"
     files[out_dir / "report.json"] = json.dumps(
         aggregate_report, indent=2, sort_keys=True) + "\n"
+    if toolchain is not None:
+        files[out_dir / "recipe-v4-toolchain.json"] = json.dumps(
+            toolchain, indent=2, sort_keys=True) + "\n"
     for sid in sorted(repos):
         base = out_dir / "repos" / sid
         files[base / "packages.json"] = json.dumps(
@@ -1980,7 +2008,8 @@ def cmd_convert(args: argparse.Namespace) -> int:
         recipe_version=int(getattr(args, "recipe_version", 1)),
         recipe_v3_packages=[
             n for n in (getattr(args, "recipe_v3_packages", "") or "")
-            .replace(",", " ").split() if n])
+            .replace(",", " ").split() if n],
+        toolchain_manifest=getattr(args, "toolchain_manifest", None))
     print(json.dumps(summary, indent=2, sort_keys=True))
     return 0
 
@@ -2041,9 +2070,11 @@ def main(argv: list[str] | None = None) -> int:
                        help="solo pruebas: acepta índices sin firma verificada")
         if name == "convert":
             p.add_argument("--out-dir", required=True)
-            p.add_argument("--recipe-version", type=int, choices=(1, 2, 3),
+            p.add_argument("--recipe-version", type=int, choices=(1, 2, 3, 4),
                            default=1,
                            help="receta opt-in para artefactos nuevos (default v1 histórico)")
+            p.add_argument("--toolchain-manifest", type=Path, default=None,
+                           help="manifiesto del toolchain inmutable (obligatorio con --recipe-version 4)")
             p.add_argument("--recipe-v3-packages", default="",
                            help="nombres separados por espacios/coma con receta v3 selectiva (recipe-version=1)")
             p.set_defaults(func=cmd_convert)

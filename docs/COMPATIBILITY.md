@@ -618,7 +618,7 @@ nueva se anota cuando termine el run.
   payload `payload-sha256`, wrappers Vim/Neovim y OpenSSL, y gate de
   compatibilidad.
 - **Validación física:** ciclo completo M21→M22→rollback→restore **PASS** en
-  SM-G781U `RFCNB036HWV` (Android 13 SDK 33, Termux 0.119.0-beta.3) y smoke
+  SM-G781U `ANON-DEVICE-01` (Android 13 SDK 33, Termux 0.119.0-beta.3) y smoke
   Neovim 0.13.0 + OpenSSL 4.1.1 **PASS** sin `LD_LIBRARY_PATH`/`LD_PRELOAD`
   manuales. Evidencia en `docs/evidence/m22/`.
 - **Límites sin cambios:** B22 16 KiB **NO VERIFICADO**, Pacman
@@ -638,7 +638,7 @@ nueva se anota cuando termine el run.
   `dpkg --compare-versions` en la fachada de mantenimiento (incluido
   `TERMUX_VERSION=0.119.0-beta.3 lt 0.119.0`) y limpia ShellCheck de
   `termux-nix-activate` (SC2295/SC2034).
-- **Validación limpia focalizada:** **PASS** en SM-G781U `RFCNB036HWV`
+- **Validación limpia focalizada:** **PASS** en SM-G781U `ANON-DEVICE-01`
   (Android 13 SDK 33, aarch64, 4 KiB, Seccomp 2, SELinux enforcing, Termux
   `0.119.0-beta.3`) con el bootstrap aarch64 `v0.4.2-m22-rc1` (idéntico a
   `v0.4.2-m22`): `pm clear` autorizado + prerrequisitos + `prepare`/`install

@@ -411,6 +411,22 @@ class CheckpointTests(unittest.TestCase):
         changed = json.loads(json.dumps(SPEC))
         changed["alpha"]["depends"] = ["gamma"]
         self.assertNotEqual(base, mod.catalog_metadata_rev(changed))
+        # Recipe v4: toolchainId/toolchainDigest forman parte de la huella.
+        v4 = json.loads(json.dumps(SPEC))
+        v4["alpha"].update({
+            "recipe_version": 4,
+            "toolchainId": "termux-recipe-v4-x86_64-aaaaaaaaaaaaaaaa",
+            "toolchainDigest": "sha256:" + "1" * 64,
+        })
+        rev4 = mod.catalog_metadata_rev(v4)
+        v4b = json.loads(json.dumps(v4))
+        v4b["alpha"]["toolchainDigest"] = "sha256:" + "2" * 64
+        self.assertNotEqual(rev4, mod.catalog_metadata_rev(v4b))
+        # Un paquete histórico sin esos campos conserva su huella previa.
+        self.assertEqual(
+            mod.package_metadata_rev("alpha", SPEC["alpha"]),
+            mod.package_metadata_rev("alpha", {
+                "version": "1.0", "sha256": "aa", "depends": []}))
 
     def test_catalog_tsv(self):
         self.write_v2(

@@ -1,0 +1,868 @@
+{
+  "arch": "x86_64",
+  "bootstrapBoundary": {
+    "constructedWith": "scripts/termux-apt-to-nix.py --recipe-version 1",
+    "independentOfRecipeV4": true,
+    "indexSha256": "5f793e87495dc781a45b299e10a5ea2040dfb8f1ab734da22df9fca8c8fe3b30",
+    "mode": "historical-s1-recipe-v1",
+    "reason": "El toolchain son outputs S1 inmutables de la receta v1 fijados por .deb URL+sha256 y outPath/drvPath; Recipe v4 los consume como inputs y nunca los construye.",
+    "seeds": [
+      "bash",
+      "dpkg",
+      "coreutils",
+      "findutils",
+      "sed"
+    ],
+    "sourceCommit": "d6da47d036c7f2aba3d172e36583dd76f9e070ac",
+    "upstream": "https://packages-cf.termux.dev/apt/termux-main"
+  },
+  "components": {
+    "attr": {
+      "arch": "x86_64",
+      "debSha256": "47e4ef0557e9b2c3981bd9b834210a597ead144caf9860d343bf1bd004017a1a",
+      "depends": [],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/pv7b4ywdas4jsmq2f667n3lqsplgks75-termux-attr-2.6.0-x86_64\",\"\",\"\")],[],[\"/data/data/com.termux/files/usr/nix/store/gaggwnzc440m06m3j7vjhyf5j300wpap-termux-attr-2.6.0-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/gaggwnzc440m06m3j7vjhyf5j300wpap-termux-attr-2.6.0-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/gaggwnzc440m06m3j7vjhyf5j300wpap-termux-attr-2.6.0-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  attr 2.6.0 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/a/attr/attr_2.6.0_x86_64.deb 47e4ef0557e9b2c3981bd9b834210a597ead144caf9860d343bf1bd004017a1a > $out/nix-support/termux-meta\\nprintf '%s\\\\n'  > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-attr-2.6.0-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/pv7b4ywdas4jsmq2f667n3lqsplgks75-termux-attr-2.6.0-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/031rcpnld8fwkidxlba4imr9c3hjdxzx-termux-attr-2.6.0-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/6z9d6mjd2bxbqwfayf71mfpnbyq6lbq1-termux-attr-2.6.0-x86_64.drv",
+      "hashInput": "680abb19f501c41caa03eafccbcd74004b96c54ab1988c2ae6cc638fd59f484a",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/pv7b4ywdas4jsmq2f667n3lqsplgks75-termux-attr-2.6.0-x86_64",
+      "package": "attr",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/a/attr/attr_2.6.0_x86_64.deb",
+      "version": "2.6.0"
+    },
+    "bash": {
+      "arch": "x86_64",
+      "debSha256": "f8c984e68269df3df2efae9f2835a9d9af381a8f80d08b34160772bc16cd0910",
+      "depends": [
+        "libandroid-support",
+        "libiconv",
+        "readline",
+        "termux-tools"
+      ],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/f01z9202gj4b039dhmb9cacx33msccj7-termux-bash-5.3.20-x86_64\",\"\",\"\")],[(\"/data/data/com.termux/files/usr/nix/store/0ix0j1widgjdlnvd9h38h8hllq4ch5ba-termux-libiconv-1.19.1-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/9jqw676bk50j9a7jga83syzas1pmd2gj-termux-readline-8.3.6-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/n184k8y9nrr337bwkkg58a2fbl52v317-termux-termux-tools-1.46.0+really1.45.0-1-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/rmb95ffgivyf9km9k5i3fxj7qa8syssr-termux-libandroid-support-29-1-x86_64.drv\",[\"out\"])],[\"/data/data/com.termux/files/usr/nix/store/a6aq64m434fgk631li5ilwlrr0mhkqf1-termux-bash-5.3.20-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/a6aq64m434fgk631li5ilwlrr0mhkqf1-termux-bash-5.3.20-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/a6aq64m434fgk631li5ilwlrr0mhkqf1-termux-bash-5.3.20-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  bash 5.3.20 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/b/bash/bash_5.3.20_x86_64.deb f8c984e68269df3df2efae9f2835a9d9af381a8f80d08b34160772bc16cd0910 > $out/nix-support/termux-meta\\nprintf '%s\\\\n' /data/data/com.termux/files/usr/nix/store/cjjb5hnf0a4jgj82lvyg65gr16pbax0l-termux-libandroid-support-29-1-x86_64 /data/data/com.termux/files/usr/nix/store/s3llfcmgn9a9661ajv6gl48iva4xshhm-termux-libiconv-1.19.1-x86_64 /data/data/com.termux/files/usr/nix/store/mn6fqhbh33vyg1w5rxf5z5xz796pgx0y-termux-readline-8.3.6-x86_64 /data/data/com.termux/files/usr/nix/store/hwq6amn75hkv42jsyp7b8593nzir4w1k-termux-termux-tools-1.46.0+really1.45.0-1-x86_64 > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-bash-5.3.20-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/f01z9202gj4b039dhmb9cacx33msccj7-termux-bash-5.3.20-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/4lvgmxpq29fbb7i7wh3fkhaxmjyfg9yy-termux-bash-5.3.20-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/3b5pqpbfi9x2fyn63wbglpgf55y844r1-termux-bash-5.3.20-x86_64.drv",
+      "hashInput": "7087ee7db7a837f532bc284de8c57f360cd4c7284436c895ac755dc3b54a15d7",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/f01z9202gj4b039dhmb9cacx33msccj7-termux-bash-5.3.20-x86_64",
+      "package": "bash",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/b/bash/bash_5.3.20_x86_64.deb",
+      "version": "5.3.20"
+    },
+    "bzip2": {
+      "arch": "x86_64",
+      "debSha256": "1a44821b7573ab8e1df88a517e7201954b77eb99f9368af0ba05d2cdf9a23b3e",
+      "depends": [
+        "libbz2"
+      ],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/97pniw14hhfi8fhzk840p4nzhv2p3zip-termux-bzip2-1.0.8-8-x86_64\",\"\",\"\")],[(\"/data/data/com.termux/files/usr/nix/store/sx9knwklyx8kvp73bz3qrvxs4xixspdb-termux-libbz2-1.0.8-8-x86_64.drv\",[\"out\"])],[\"/data/data/com.termux/files/usr/nix/store/xwjr53hy92x4dpvpg4bdxphkwms14vxz-termux-bzip2-1.0.8-8-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/xwjr53hy92x4dpvpg4bdxphkwms14vxz-termux-bzip2-1.0.8-8-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/xwjr53hy92x4dpvpg4bdxphkwms14vxz-termux-bzip2-1.0.8-8-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  bzip2 1.0.8-8 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/b/bzip2/bzip2_1.0.8-8_x86_64.deb 1a44821b7573ab8e1df88a517e7201954b77eb99f9368af0ba05d2cdf9a23b3e > $out/nix-support/termux-meta\\nprintf '%s\\\\n' /data/data/com.termux/files/usr/nix/store/y1c93qj5i3d0z6rf4m1arx49lks9px7c-termux-libbz2-1.0.8-8-x86_64 > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-bzip2-1.0.8-8-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/97pniw14hhfi8fhzk840p4nzhv2p3zip-termux-bzip2-1.0.8-8-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/vhprbng1g26k41jliya7q8f86g79gh2x-termux-bzip2-1.0.8-8-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/d10n6wrl0h841n5dq3sa9l7y7yr8pyaj-termux-bzip2-1.0.8-8-x86_64.drv",
+      "hashInput": "b05a32439ffee58efec32fbb14e88951c8427ae5041f5e2dd0d987bb7e34b15f",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/97pniw14hhfi8fhzk840p4nzhv2p3zip-termux-bzip2-1.0.8-8-x86_64",
+      "package": "bzip2",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/b/bzip2/bzip2_1.0.8-8_x86_64.deb",
+      "version": "1.0.8-8"
+    },
+    "ca-certificates": {
+      "arch": "all",
+      "debSha256": "88f0589eed0543064cf74b3c327e5dfe17a83dd00081e285c778872fddce7540",
+      "depends": [],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/jx12gh10dqrs0wnkr3d1a22gmr5wmazm-termux-ca-certificates-1_2026.12.03-all\",\"\",\"\")],[],[\"/data/data/com.termux/files/usr/nix/store/bicqj77sk09yg7wid1mffvlzj6s8wamk-termux-ca-certificates-1_2026.12.03-all.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/bicqj77sk09yg7wid1mffvlzj6s8wamk-termux-ca-certificates-1_2026.12.03-all.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/bicqj77sk09yg7wid1mffvlzj6s8wamk-termux-ca-certificates-1_2026.12.03-all.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  ca-certificates 1:2026.12.03 all https://packages-cf.termux.dev/apt/termux-main/pool/main/c/ca-certificates/ca-certificates_1:2026.12.03_all.deb 88f0589eed0543064cf74b3c327e5dfe17a83dd00081e285c778872fddce7540 > $out/nix-support/termux-meta\\nprintf '%s\\\\n'  > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-ca-certificates-1_2026.12.03-all\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/jx12gh10dqrs0wnkr3d1a22gmr5wmazm-termux-ca-certificates-1_2026.12.03-all\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/sbrrqqlkjqnvi80c6sic8xl3kg8fl948-termux-ca-certificates-1_2026.12.03-all.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/698vsdp7ngwi2nn0i31pa9v5nypahbdc-termux-ca-certificates-1_2026.12.03-all.drv",
+      "hashInput": "9af06cd766cce3312f99d7ecca13212c47e878d5ea2c312163919e1c7ac6d194",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/jx12gh10dqrs0wnkr3d1a22gmr5wmazm-termux-ca-certificates-1_2026.12.03-all",
+      "package": "ca-certificates",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/c/ca-certificates/ca-certificates_1:2026.12.03_all.deb",
+      "version": "1:2026.12.03"
+    },
+    "coreutils": {
+      "arch": "x86_64",
+      "debSha256": "67d874c3a05bda3fd77cfde9714b2dabd62886acf1c7c41faa5d982057f33ad4",
+      "depends": [
+        "openssl",
+        "libandroid-selinux",
+        "libandroid-support",
+        "libgmp",
+        "libiconv"
+      ],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/5ca54l2rv6mfa2qzyc2msjddnchjli27-termux-coreutils-9.13-x86_64\",\"\",\"\")],[(\"/data/data/com.termux/files/usr/nix/store/0ix0j1widgjdlnvd9h38h8hllq4ch5ba-termux-libiconv-1.19.1-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/0z94pksjvj2ns0x9a52b15zcwdi0dj3a-termux-openssl-1_4.1.1-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/ia5rilfmwfqfph38zaq86kz86v2fj80p-termux-libandroid-selinux-14.0.0.11-2-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/iagvr0zxpfppjifii3lvfkgnqhwmjy8f-termux-libgmp-6.3.0-2-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/rmb95ffgivyf9km9k5i3fxj7qa8syssr-termux-libandroid-support-29-1-x86_64.drv\",[\"out\"])],[\"/data/data/com.termux/files/usr/nix/store/58pgpg7dpsl6r9jbayi3wssllw17kfw4-termux-coreutils-9.13-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/58pgpg7dpsl6r9jbayi3wssllw17kfw4-termux-coreutils-9.13-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/58pgpg7dpsl6r9jbayi3wssllw17kfw4-termux-coreutils-9.13-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  coreutils 9.13 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/c/coreutils/coreutils_9.13_x86_64.deb 67d874c3a05bda3fd77cfde9714b2dabd62886acf1c7c41faa5d982057f33ad4 > $out/nix-support/termux-meta\\nprintf '%s\\\\n' /data/data/com.termux/files/usr/nix/store/jpyk8s2plw2sxz0jqcsvbjq0c5rvw534-termux-openssl-1_4.1.1-x86_64 /data/data/com.termux/files/usr/nix/store/k6c42v56n5l06kxmv3gqbyy1kd6j5mbz-termux-libandroid-selinux-14.0.0.11-2-x86_64 /data/data/com.termux/files/usr/nix/store/cjjb5hnf0a4jgj82lvyg65gr16pbax0l-termux-libandroid-support-29-1-x86_64 /data/data/com.termux/files/usr/nix/store/b1x22vqa3jp4n065m5yms5h328b1p59q-termux-libgmp-6.3.0-2-x86_64 /data/data/com.termux/files/usr/nix/store/s3llfcmgn9a9661ajv6gl48iva4xshhm-termux-libiconv-1.19.1-x86_64 > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-coreutils-9.13-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/5ca54l2rv6mfa2qzyc2msjddnchjli27-termux-coreutils-9.13-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/jmlr9pbma5s2s5zc2a9ynv6qxrp4f379-termux-coreutils-9.13-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/wyf2s691r2s77rcpiafhvll1ap8q1g1n-termux-coreutils-9.13-x86_64.drv",
+      "hashInput": "67aeafc1f25dd906d6a6fe0580a55b0fd579ca214757226e3a4ad6a7ad77d412",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/5ca54l2rv6mfa2qzyc2msjddnchjli27-termux-coreutils-9.13-x86_64",
+      "package": "coreutils",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/c/coreutils/coreutils_9.13_x86_64.deb",
+      "version": "9.13"
+    },
+    "curl": {
+      "arch": "x86_64",
+      "debSha256": "da2482c3c229e42720e9ca6d084f1885b572543e7092fa7caba596d893422f12",
+      "depends": [
+        "libcurl"
+      ],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/wzjq3vfi9idrbmv02s44k505yqvrk5hf-termux-curl-8.24.0-1-x86_64\",\"\",\"\")],[(\"/data/data/com.termux/files/usr/nix/store/z20zyx71i29dh7ys90haykac51f1nrhj-termux-libcurl-8.24.0-1-x86_64.drv\",[\"out\"])],[\"/data/data/com.termux/files/usr/nix/store/hilp1s7s0035py25fdyfyb3vnha9q0qn-termux-curl-8.24.0-1-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/hilp1s7s0035py25fdyfyb3vnha9q0qn-termux-curl-8.24.0-1-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/hilp1s7s0035py25fdyfyb3vnha9q0qn-termux-curl-8.24.0-1-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  curl 8.24.0-1 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/c/curl/curl_8.24.0-1_x86_64.deb da2482c3c229e42720e9ca6d084f1885b572543e7092fa7caba596d893422f12 > $out/nix-support/termux-meta\\nprintf '%s\\\\n' /data/data/com.termux/files/usr/nix/store/lz6x54v9v7sqcp3falh0yx802ln6idzl-termux-libcurl-8.24.0-1-x86_64 > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-curl-8.24.0-1-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/wzjq3vfi9idrbmv02s44k505yqvrk5hf-termux-curl-8.24.0-1-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/4f6kmzjy0fjndq7khxfw9vkfr65mzr6h-termux-curl-8.24.0-1-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/j8pwchdmf9mpb5mli6x7v8yc78xn7q6s-termux-curl-8.24.0-1-x86_64.drv",
+      "hashInput": "f3991582bde77de20f8d5ded82b4a892dfc0a1bce2b68c02f4c81a38892b6534",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/wzjq3vfi9idrbmv02s44k505yqvrk5hf-termux-curl-8.24.0-1-x86_64",
+      "package": "curl",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/c/curl/curl_8.24.0-1_x86_64.deb",
+      "version": "8.24.0-1"
+    },
+    "dash": {
+      "arch": "x86_64",
+      "debSha256": "797cc641cb0ac29bb8e51a7304866cf3df38460c4e9d6223fbce80c768311a86",
+      "depends": [],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/x20xnq1fzk5nkq6xvb10ynr9ypqadkak-termux-dash-0.5.13.6-x86_64\",\"\",\"\")],[],[\"/data/data/com.termux/files/usr/nix/store/7zaal6p5gdjqm0mcnghmgrpvydwmy7fq-termux-dash-0.5.13.6-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/7zaal6p5gdjqm0mcnghmgrpvydwmy7fq-termux-dash-0.5.13.6-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/7zaal6p5gdjqm0mcnghmgrpvydwmy7fq-termux-dash-0.5.13.6-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  dash 0.5.13.6 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/d/dash/dash_0.5.13.6_x86_64.deb 797cc641cb0ac29bb8e51a7304866cf3df38460c4e9d6223fbce80c768311a86 > $out/nix-support/termux-meta\\nprintf '%s\\\\n'  > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-dash-0.5.13.6-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/x20xnq1fzk5nkq6xvb10ynr9ypqadkak-termux-dash-0.5.13.6-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/lschjlzm3bldpl7z62lfvgc31p4xfvzv-termux-dash-0.5.13.6-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/vpw3xkg4ihqxp8cdprqbvcqsdkygvirx-termux-dash-0.5.13.6-x86_64.drv",
+      "hashInput": "23217d15515c57fce68b3ae3d3c0b4fb97be889a875d1ded6975e4e933bf5e7b",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/x20xnq1fzk5nkq6xvb10ynr9ypqadkak-termux-dash-0.5.13.6-x86_64",
+      "package": "dash",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/d/dash/dash_0.5.13.6_x86_64.deb",
+      "version": "0.5.13.6"
+    },
+    "dialog": {
+      "arch": "x86_64",
+      "debSha256": "322ef140175c592dab77e40c7d0c1166968257b5c5f8e699d058ae04432a07ce",
+      "depends": [
+        "libandroid-support",
+        "ncurses"
+      ],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/pgv4p5xy33h05g42a87gd0330ahs0zp4-termux-dialog-1.3-20260721-0-x86_64\",\"\",\"\")],[(\"/data/data/com.termux/files/usr/nix/store/hdrnppzcimhv7wfz5sm6y0ql4mdzd0i0-termux-ncurses-6.6.20260307+really6.5.20250830-1-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/rmb95ffgivyf9km9k5i3fxj7qa8syssr-termux-libandroid-support-29-1-x86_64.drv\",[\"out\"])],[\"/data/data/com.termux/files/usr/nix/store/f8g4c98z0ak8rm9mv3w8hifaf6p4qfzb-termux-dialog-1.3-20260721-0-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/f8g4c98z0ak8rm9mv3w8hifaf6p4qfzb-termux-dialog-1.3-20260721-0-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/f8g4c98z0ak8rm9mv3w8hifaf6p4qfzb-termux-dialog-1.3-20260721-0-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  dialog 1.3-20260721-0 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/d/dialog/dialog_1.3-20260721-0_x86_64.deb 322ef140175c592dab77e40c7d0c1166968257b5c5f8e699d058ae04432a07ce > $out/nix-support/termux-meta\\nprintf '%s\\\\n' /data/data/com.termux/files/usr/nix/store/cjjb5hnf0a4jgj82lvyg65gr16pbax0l-termux-libandroid-support-29-1-x86_64 /data/data/com.termux/files/usr/nix/store/4rb0wijb73i3a6rl24wn1w5pv49sh4b4-termux-ncurses-6.6.20260307+really6.5.20250830-1-x86_64 > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-dialog-1.3-20260721-0-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/pgv4p5xy33h05g42a87gd0330ahs0zp4-termux-dialog-1.3-20260721-0-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/1i2ax21g31jk0iggqwmj3qkaf4h46m6f-termux-dialog-1.3-20260721-0-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/xf88hgda3kh6pcrrljshqfnm1naswv2m-termux-dialog-1.3-20260721-0-x86_64.drv",
+      "hashInput": "0aaf160361629da78ad502312c65517a2ed45ff2d12edcc29a3d833eacce3655",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/pgv4p5xy33h05g42a87gd0330ahs0zp4-termux-dialog-1.3-20260721-0-x86_64",
+      "package": "dialog",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/d/dialog/dialog_1.3-20260721-0_x86_64.deb",
+      "version": "1.3-20260721-0"
+    },
+    "diffutils": {
+      "arch": "x86_64",
+      "debSha256": "027f349acf5c23c2482d2060c8c78daa91abd7d8f3a9ada61e824e0701c66d44",
+      "depends": [
+        "libiconv"
+      ],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/639y2cspwnyazxdxwaw4jc95w1h7rkhy-termux-diffutils-3.12-2-x86_64\",\"\",\"\")],[(\"/data/data/com.termux/files/usr/nix/store/0ix0j1widgjdlnvd9h38h8hllq4ch5ba-termux-libiconv-1.19.1-x86_64.drv\",[\"out\"])],[\"/data/data/com.termux/files/usr/nix/store/kzm0v1xb0csvn9ya2yzh0irbcjd225fw-termux-diffutils-3.12-2-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/kzm0v1xb0csvn9ya2yzh0irbcjd225fw-termux-diffutils-3.12-2-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/kzm0v1xb0csvn9ya2yzh0irbcjd225fw-termux-diffutils-3.12-2-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  diffutils 3.12-2 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/d/diffutils/diffutils_3.12-2_x86_64.deb 027f349acf5c23c2482d2060c8c78daa91abd7d8f3a9ada61e824e0701c66d44 > $out/nix-support/termux-meta\\nprintf '%s\\\\n' /data/data/com.termux/files/usr/nix/store/s3llfcmgn9a9661ajv6gl48iva4xshhm-termux-libiconv-1.19.1-x86_64 > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-diffutils-3.12-2-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/639y2cspwnyazxdxwaw4jc95w1h7rkhy-termux-diffutils-3.12-2-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/0bf4li8p6dhhnaqnw8ch8wydmzq21yz6-termux-diffutils-3.12-2-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/80a0vhc3cfwb8lyvjx62iz4w9lkxr8rh-termux-diffutils-3.12-2-x86_64.drv",
+      "hashInput": "6bb06bf0558426acf9f16f12b164fd5123afe7f640c176f590215c8d8712e7f7",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/639y2cspwnyazxdxwaw4jc95w1h7rkhy-termux-diffutils-3.12-2-x86_64",
+      "package": "diffutils",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/d/diffutils/diffutils_3.12-2_x86_64.deb",
+      "version": "3.12-2"
+    },
+    "dpkg": {
+      "arch": "x86_64",
+      "debSha256": "6a1476e19b6a76f9d093c34ef53d528948a867cbf919dbedf233d7eeb360fea9",
+      "depends": [
+        "bzip2",
+        "coreutils",
+        "diffutils",
+        "gzip",
+        "less",
+        "libbz2",
+        "liblzma",
+        "libmd",
+        "tar",
+        "xz-utils",
+        "zlib",
+        "zstd"
+      ],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/ikx8ac0s1v027ra6gn1swgyh67291y5f-termux-dpkg-1.22.6-5-x86_64\",\"\",\"\")],[(\"/data/data/com.termux/files/usr/nix/store/48p1n1y7iylvbanzhf8dx9lgcc9pj20q-termux-gzip-1.15-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/4lfajhakjg8580bljhlm9c2mxw8dcvi5-termux-xz-utils-5.8.5-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/80a0vhc3cfwb8lyvjx62iz4w9lkxr8rh-termux-diffutils-3.12-2-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/d10n6wrl0h841n5dq3sa9l7y7yr8pyaj-termux-bzip2-1.0.8-8-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/h5spm1gb81vqwwl7f2f65f8if4qin9m4-termux-libmd-1.3.0-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/i5nzinbvp7296z553vm38s7zbw10c5kd-termux-zlib-1.4-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/izqwjakj0zp8d5i9jf0j5wn0m83ich0j-termux-tar-1.35-3-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/lkjyzsx9xh7scbj80cf17i845hn5q7m7-termux-zstd-1.6.0-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/mginjpqmxcjyvffldy5443sqbn7zqm0v-termux-liblzma-5.8.5-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/sx9knwklyx8kvp73bz3qrvxs4xixspdb-termux-libbz2-1.0.8-8-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/w5fp6q2zsr7z1qhbr3c6g7iqs809p2ib-termux-less-710-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/wyf2s691r2s77rcpiafhvll1ap8q1g1n-termux-coreutils-9.13-x86_64.drv\",[\"out\"])],[\"/data/data/com.termux/files/usr/nix/store/n8cimxwwav9g8q8p8f5rpg7cmhjv66v8-termux-dpkg-1.22.6-5-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/n8cimxwwav9g8q8p8f5rpg7cmhjv66v8-termux-dpkg-1.22.6-5-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/n8cimxwwav9g8q8p8f5rpg7cmhjv66v8-termux-dpkg-1.22.6-5-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  dpkg 1.22.6-5 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/d/dpkg/dpkg_1.22.6-5_x86_64.deb 6a1476e19b6a76f9d093c34ef53d528948a867cbf919dbedf233d7eeb360fea9 > $out/nix-support/termux-meta\\nprintf '%s\\\\n' /data/data/com.termux/files/usr/nix/store/97pniw14hhfi8fhzk840p4nzhv2p3zip-termux-bzip2-1.0.8-8-x86_64 /data/data/com.termux/files/usr/nix/store/5ca54l2rv6mfa2qzyc2msjddnchjli27-termux-coreutils-9.13-x86_64 /data/data/com.termux/files/usr/nix/store/639y2cspwnyazxdxwaw4jc95w1h7rkhy-termux-diffutils-3.12-2-x86_64 /data/data/com.termux/files/usr/nix/store/77nbnlp0nl7jd0806b6y07y1n41z817g-termux-gzip-1.15-x86_64 /data/data/com.termux/files/usr/nix/store/k61725swp6msa0xr1yi6nxg1jjr4r7ra-termux-less-710-x86_64 /data/data/com.termux/files/usr/nix/store/y1c93qj5i3d0z6rf4m1arx49lks9px7c-termux-libbz2-1.0.8-8-x86_64 /data/data/com.termux/files/usr/nix/store/k52iighj0rnkgdb30pgkpk0gx01k3n5p-termux-liblzma-5.8.5-x86_64 /data/data/com.termux/files/usr/nix/store/mrskm0i0g4p5m3j29wjyhsbssg26s1ri-termux-libmd-1.3.0-x86_64 /data/data/com.termux/files/usr/nix/store/qzg4bhh0613jqlgrxazwpg5yb8q3a357-termux-tar-1.35-3-x86_64 /data/data/com.termux/files/usr/nix/store/kgwbiqyw1pgmqxzz383i3pidyi2na12h-termux-xz-utils-5.8.5-x86_64 /data/data/com.termux/files/usr/nix/store/n4hl8fzcwf363lzc1vgcwynazcmca3jj-termux-zlib-1.4-x86_64 /data/data/com.termux/files/usr/nix/store/xwvh7xpfjlq8hd8jxi10z5d9z5n0ydhn-termux-zstd-1.6.0-x86_64 > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-dpkg-1.22.6-5-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/ikx8ac0s1v027ra6gn1swgyh67291y5f-termux-dpkg-1.22.6-5-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/6jl4ygyfkw5s7yh38qnqcsb42palqikb-termux-dpkg-1.22.6-5-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/sb5vgcs2c0zw1q57lmfii5ywwsnnhnl2-termux-dpkg-1.22.6-5-x86_64.drv",
+      "hashInput": "89d3348988654a2e3e62dced30231e419abf059405580ca2a84583c402d11b9d",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/ikx8ac0s1v027ra6gn1swgyh67291y5f-termux-dpkg-1.22.6-5-x86_64",
+      "package": "dpkg",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/d/dpkg/dpkg_1.22.6-5_x86_64.deb",
+      "version": "1.22.6-5"
+    },
+    "findutils": {
+      "arch": "x86_64",
+      "debSha256": "237f28dd9589cb8c4bcc9eae5ed0a0d49ccd93634e15c99d4a880f28328afcb5",
+      "depends": [
+        "libandroid-support"
+      ],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/2prm0g4f8dwml89vpyzl8ba4kn2qrhf3-termux-findutils-4.11.0-x86_64\",\"\",\"\")],[(\"/data/data/com.termux/files/usr/nix/store/rmb95ffgivyf9km9k5i3fxj7qa8syssr-termux-libandroid-support-29-1-x86_64.drv\",[\"out\"])],[\"/data/data/com.termux/files/usr/nix/store/ff06bw41kqjp5jf8pjyl2lkfnjj9dvb5-termux-findutils-4.11.0-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/ff06bw41kqjp5jf8pjyl2lkfnjj9dvb5-termux-findutils-4.11.0-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/ff06bw41kqjp5jf8pjyl2lkfnjj9dvb5-termux-findutils-4.11.0-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  findutils 4.11.0 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/f/findutils/findutils_4.11.0_x86_64.deb 237f28dd9589cb8c4bcc9eae5ed0a0d49ccd93634e15c99d4a880f28328afcb5 > $out/nix-support/termux-meta\\nprintf '%s\\\\n' /data/data/com.termux/files/usr/nix/store/cjjb5hnf0a4jgj82lvyg65gr16pbax0l-termux-libandroid-support-29-1-x86_64 > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-findutils-4.11.0-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/2prm0g4f8dwml89vpyzl8ba4kn2qrhf3-termux-findutils-4.11.0-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/isxllglzs7z3w44jvqyy8122jz8qb3vc-termux-findutils-4.11.0-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/6p482bzlzbbmdqrrv9qzqm98dbbrlx7l-termux-findutils-4.11.0-x86_64.drv",
+      "hashInput": "c7d59c508cd59929088da8e65443a611e03a83fbb63295fe3b40aeab1d7602b1",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/2prm0g4f8dwml89vpyzl8ba4kn2qrhf3-termux-findutils-4.11.0-x86_64",
+      "package": "findutils",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/f/findutils/findutils_4.11.0_x86_64.deb",
+      "version": "4.11.0"
+    },
+    "gawk": {
+      "arch": "x86_64",
+      "debSha256": "3f36fda0aaaf480d317b34c332ab7269a3f9f9640ad9d442550668fab949adf5",
+      "depends": [
+        "libandroid-support",
+        "libgmp",
+        "libmpfr",
+        "readline"
+      ],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/c59i02pncg60dm96pp01ck5ax75ad060-termux-gawk-5.4.2-x86_64\",\"\",\"\")],[(\"/data/data/com.termux/files/usr/nix/store/9jqw676bk50j9a7jga83syzas1pmd2gj-termux-readline-8.3.6-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/iagvr0zxpfppjifii3lvfkgnqhwmjy8f-termux-libgmp-6.3.0-2-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/rmb95ffgivyf9km9k5i3fxj7qa8syssr-termux-libandroid-support-29-1-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/xnix0zba1m9m2pi281639lzivlnhyvr9-termux-libmpfr-4.2.2-x86_64.drv\",[\"out\"])],[\"/data/data/com.termux/files/usr/nix/store/j7n1h5s80lcdkpv2cwi2bagyq1ril727-termux-gawk-5.4.2-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/j7n1h5s80lcdkpv2cwi2bagyq1ril727-termux-gawk-5.4.2-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/j7n1h5s80lcdkpv2cwi2bagyq1ril727-termux-gawk-5.4.2-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  gawk 5.4.2 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/g/gawk/gawk_5.4.2_x86_64.deb 3f36fda0aaaf480d317b34c332ab7269a3f9f9640ad9d442550668fab949adf5 > $out/nix-support/termux-meta\\nprintf '%s\\\\n' /data/data/com.termux/files/usr/nix/store/cjjb5hnf0a4jgj82lvyg65gr16pbax0l-termux-libandroid-support-29-1-x86_64 /data/data/com.termux/files/usr/nix/store/b1x22vqa3jp4n065m5yms5h328b1p59q-termux-libgmp-6.3.0-2-x86_64 /data/data/com.termux/files/usr/nix/store/d432rg5wxcwdbj47m6dj09kcc5hyn70p-termux-libmpfr-4.2.2-x86_64 /data/data/com.termux/files/usr/nix/store/mn6fqhbh33vyg1w5rxf5z5xz796pgx0y-termux-readline-8.3.6-x86_64 > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-gawk-5.4.2-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/c59i02pncg60dm96pp01ck5ax75ad060-termux-gawk-5.4.2-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/pir6dyfbzysj1msl2hw7gy5m03zjs79h-termux-gawk-5.4.2-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/nc1f6m1ng7ja4igbcbdqvwsgfcsi9v41-termux-gawk-5.4.2-x86_64.drv",
+      "hashInput": "4307ffa79983b09b175f1c8aefc8c1e355dc243e3e42d4ffd8e4a86f082805df",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/c59i02pncg60dm96pp01ck5ax75ad060-termux-gawk-5.4.2-x86_64",
+      "package": "gawk",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/g/gawk/gawk_5.4.2_x86_64.deb",
+      "version": "5.4.2"
+    },
+    "grep": {
+      "arch": "x86_64",
+      "debSha256": "2469d26137060b6dc1d9a480fc2ac5159bcd5dbb91e1e1b0947c985460cd1212",
+      "depends": [
+        "libandroid-support",
+        "pcre2"
+      ],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/p2cwf312g9rx8vqpk52243a5h571sahg-termux-grep-3.12-3-x86_64\",\"\",\"\")],[(\"/data/data/com.termux/files/usr/nix/store/7zb37mga80hvdi8yqq00r7gzjgvfzv86-termux-pcre2-10.50-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/rmb95ffgivyf9km9k5i3fxj7qa8syssr-termux-libandroid-support-29-1-x86_64.drv\",[\"out\"])],[\"/data/data/com.termux/files/usr/nix/store/paq3chgk42mw98bxgwzd0xzqix12k03h-termux-grep-3.12-3-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/paq3chgk42mw98bxgwzd0xzqix12k03h-termux-grep-3.12-3-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/paq3chgk42mw98bxgwzd0xzqix12k03h-termux-grep-3.12-3-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  grep 3.12-3 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/g/grep/grep_3.12-3_x86_64.deb 2469d26137060b6dc1d9a480fc2ac5159bcd5dbb91e1e1b0947c985460cd1212 > $out/nix-support/termux-meta\\nprintf '%s\\\\n' /data/data/com.termux/files/usr/nix/store/cjjb5hnf0a4jgj82lvyg65gr16pbax0l-termux-libandroid-support-29-1-x86_64 /data/data/com.termux/files/usr/nix/store/a9lndig88kv7nlrf9rihwbpg3kshjs6b-termux-pcre2-10.50-x86_64 > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-grep-3.12-3-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/p2cwf312g9rx8vqpk52243a5h571sahg-termux-grep-3.12-3-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/v4w9h92ww8m0wgzz4qn3xwpi0fcd7khi-termux-grep-3.12-3-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/nay4zrm29n3rzjb7qch943hx2yl1rd4q-termux-grep-3.12-3-x86_64.drv",
+      "hashInput": "fd5d26bdd15ca2c98683b832dc173b5715266809673356c60294e6facd42f918",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/p2cwf312g9rx8vqpk52243a5h571sahg-termux-grep-3.12-3-x86_64",
+      "package": "grep",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/g/grep/grep_3.12-3_x86_64.deb",
+      "version": "3.12-3"
+    },
+    "gzip": {
+      "arch": "x86_64",
+      "debSha256": "09ed9a290dc15b3148c49972444e8ee2ad1af5caecc38b41598614fb9303889e",
+      "depends": [],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/77nbnlp0nl7jd0806b6y07y1n41z817g-termux-gzip-1.15-x86_64\",\"\",\"\")],[],[\"/data/data/com.termux/files/usr/nix/store/fck8qw8hzss2rckvgmixza6a29lh8bxc-termux-gzip-1.15-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/fck8qw8hzss2rckvgmixza6a29lh8bxc-termux-gzip-1.15-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/fck8qw8hzss2rckvgmixza6a29lh8bxc-termux-gzip-1.15-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  gzip 1.15 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/g/gzip/gzip_1.15_x86_64.deb 09ed9a290dc15b3148c49972444e8ee2ad1af5caecc38b41598614fb9303889e > $out/nix-support/termux-meta\\nprintf '%s\\\\n'  > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-gzip-1.15-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/77nbnlp0nl7jd0806b6y07y1n41z817g-termux-gzip-1.15-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/sbp671v357fypzq1jlhcr0vqkviy92wb-termux-gzip-1.15-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/48p1n1y7iylvbanzhf8dx9lgcc9pj20q-termux-gzip-1.15-x86_64.drv",
+      "hashInput": "73b14609c7f0ffdc2067d16ad46e5054ae0f77c8a854607df4824a6508d6af8e",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/77nbnlp0nl7jd0806b6y07y1n41z817g-termux-gzip-1.15-x86_64",
+      "package": "gzip",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/g/gzip/gzip_1.15_x86_64.deb",
+      "version": "1.15"
+    },
+    "less": {
+      "arch": "x86_64",
+      "debSha256": "7aa5f3d98f849e810f61b7b5b3a26d9ef763461470fe6331848013aea15eb5a3",
+      "depends": [
+        "ncurses",
+        "pcre2"
+      ],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/k61725swp6msa0xr1yi6nxg1jjr4r7ra-termux-less-710-x86_64\",\"\",\"\")],[(\"/data/data/com.termux/files/usr/nix/store/7zb37mga80hvdi8yqq00r7gzjgvfzv86-termux-pcre2-10.50-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/hdrnppzcimhv7wfz5sm6y0ql4mdzd0i0-termux-ncurses-6.6.20260307+really6.5.20250830-1-x86_64.drv\",[\"out\"])],[\"/data/data/com.termux/files/usr/nix/store/82y1pnj1hzbn22rqc72884qsnfy7y0hn-termux-less-710-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/82y1pnj1hzbn22rqc72884qsnfy7y0hn-termux-less-710-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/82y1pnj1hzbn22rqc72884qsnfy7y0hn-termux-less-710-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  less 710 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/l/less/less_710_x86_64.deb 7aa5f3d98f849e810f61b7b5b3a26d9ef763461470fe6331848013aea15eb5a3 > $out/nix-support/termux-meta\\nprintf '%s\\\\n' /data/data/com.termux/files/usr/nix/store/4rb0wijb73i3a6rl24wn1w5pv49sh4b4-termux-ncurses-6.6.20260307+really6.5.20250830-1-x86_64 /data/data/com.termux/files/usr/nix/store/a9lndig88kv7nlrf9rihwbpg3kshjs6b-termux-pcre2-10.50-x86_64 > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-less-710-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/k61725swp6msa0xr1yi6nxg1jjr4r7ra-termux-less-710-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/bg83pvccnjar3y9h4nscbk0i0ya0pz1y-termux-less-710-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/w5fp6q2zsr7z1qhbr3c6g7iqs809p2ib-termux-less-710-x86_64.drv",
+      "hashInput": "de7ac0be2adfd773e0159fd2fa6a79dc041fa6954bb1d0c1a6db3eb046217a46",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/k61725swp6msa0xr1yi6nxg1jjr4r7ra-termux-less-710-x86_64",
+      "package": "less",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/l/less/less_710_x86_64.deb",
+      "version": "710"
+    },
+    "libacl": {
+      "arch": "x86_64",
+      "debSha256": "cfb92789ab1b1aad89d0918cd406e755918f2331276854a2c8a57748fb6c4049",
+      "depends": [
+        "attr"
+      ],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/cb5zmdkwxwjw93q8ri6l93xrgxb5cnia-termux-libacl-2.4.0-x86_64\",\"\",\"\")],[(\"/data/data/com.termux/files/usr/nix/store/6z9d6mjd2bxbqwfayf71mfpnbyq6lbq1-termux-attr-2.6.0-x86_64.drv\",[\"out\"])],[\"/data/data/com.termux/files/usr/nix/store/xnbp703g9vs2v6j5vq749lpwgcl2cr0n-termux-libacl-2.4.0-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/xnbp703g9vs2v6j5vq749lpwgcl2cr0n-termux-libacl-2.4.0-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/xnbp703g9vs2v6j5vq749lpwgcl2cr0n-termux-libacl-2.4.0-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  libacl 2.4.0 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/liba/libacl/libacl_2.4.0_x86_64.deb cfb92789ab1b1aad89d0918cd406e755918f2331276854a2c8a57748fb6c4049 > $out/nix-support/termux-meta\\nprintf '%s\\\\n' /data/data/com.termux/files/usr/nix/store/pv7b4ywdas4jsmq2f667n3lqsplgks75-termux-attr-2.6.0-x86_64 > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-libacl-2.4.0-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/cb5zmdkwxwjw93q8ri6l93xrgxb5cnia-termux-libacl-2.4.0-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/15xc3xhxxf0vbw6n2p7nrq774lw13bj4-termux-libacl-2.4.0-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/8wdck6ayhgfd03fdkbzl7nfxijmwyzkl-termux-libacl-2.4.0-x86_64.drv",
+      "hashInput": "b5e359b12da6921090832b104db2073af896f36339f206e307f139be721901ac",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/cb5zmdkwxwjw93q8ri6l93xrgxb5cnia-termux-libacl-2.4.0-x86_64",
+      "package": "libacl",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/liba/libacl/libacl_2.4.0_x86_64.deb",
+      "version": "2.4.0"
+    },
+    "libandroid-glob": {
+      "arch": "x86_64",
+      "debSha256": "33b5d2ce934e89d50363e7ea267cea697da937d14de9fcea78cc7271956ef86e",
+      "depends": [],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/ds891ra03kld8h4q9vfy4cxc63v4k0w1-termux-libandroid-glob-0.6-3-x86_64\",\"\",\"\")],[],[\"/data/data/com.termux/files/usr/nix/store/h6xki12wvrsf715kqxhjz3xcvl6fflcw-termux-libandroid-glob-0.6-3-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/h6xki12wvrsf715kqxhjz3xcvl6fflcw-termux-libandroid-glob-0.6-3-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/h6xki12wvrsf715kqxhjz3xcvl6fflcw-termux-libandroid-glob-0.6-3-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  libandroid-glob 0.6-3 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/liba/libandroid-glob/libandroid-glob_0.6-3_x86_64.deb 33b5d2ce934e89d50363e7ea267cea697da937d14de9fcea78cc7271956ef86e > $out/nix-support/termux-meta\\nprintf '%s\\\\n'  > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-libandroid-glob-0.6-3-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/ds891ra03kld8h4q9vfy4cxc63v4k0w1-termux-libandroid-glob-0.6-3-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/7x3ivzq0wkwa5jr665vgcgi0jdzlwxkm-termux-libandroid-glob-0.6-3-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/kp1zv5sfdrpmhysxh0mw38id8pl4k1kb-termux-libandroid-glob-0.6-3-x86_64.drv",
+      "hashInput": "5fc661c86424b48f87056c4599dcc84b0cda3d931a09b455417908915b09307c",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/ds891ra03kld8h4q9vfy4cxc63v4k0w1-termux-libandroid-glob-0.6-3-x86_64",
+      "package": "libandroid-glob",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/liba/libandroid-glob/libandroid-glob_0.6-3_x86_64.deb",
+      "version": "0.6-3"
+    },
+    "libandroid-posix-semaphore": {
+      "arch": "x86_64",
+      "debSha256": "4bde3f8bc00fa59761544593f0606a05e4b449801f1c79038c42ce66988d0eb0",
+      "depends": [],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/ynxaxqj0612ir8q0y0q76k11j0bwf8i8-termux-libandroid-posix-semaphore-0.1-4-x86_64\",\"\",\"\")],[],[\"/data/data/com.termux/files/usr/nix/store/6pwr5ss9vyxl3c16m0fl3gxrq6lijjgl-termux-libandroid-posix-semaphore-0.1-4-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/6pwr5ss9vyxl3c16m0fl3gxrq6lijjgl-termux-libandroid-posix-semaphore-0.1-4-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/6pwr5ss9vyxl3c16m0fl3gxrq6lijjgl-termux-libandroid-posix-semaphore-0.1-4-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  libandroid-posix-semaphore 0.1-4 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/liba/libandroid-posix-semaphore/libandroid-posix-semaphore_0.1-4_x86_64.deb 4bde3f8bc00fa59761544593f0606a05e4b449801f1c79038c42ce66988d0eb0 > $out/nix-support/termux-meta\\nprintf '%s\\\\n'  > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-libandroid-posix-semaphore-0.1-4-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/ynxaxqj0612ir8q0y0q76k11j0bwf8i8-termux-libandroid-posix-semaphore-0.1-4-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/lnqwma6hyi4f8hyz72m7hc4vsd0c6wpq-termux-libandroid-posix-semaphore-0.1-4-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/hz52awpgg6k929ycw3nj9cjbng8ngk2f-termux-libandroid-posix-semaphore-0.1-4-x86_64.drv",
+      "hashInput": "b802cb7221596304dda26f4d657d7e22c6e28ca380552790a279eadeea71c989",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/ynxaxqj0612ir8q0y0q76k11j0bwf8i8-termux-libandroid-posix-semaphore-0.1-4-x86_64",
+      "package": "libandroid-posix-semaphore",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/liba/libandroid-posix-semaphore/libandroid-posix-semaphore_0.1-4_x86_64.deb",
+      "version": "0.1-4"
+    },
+    "libandroid-selinux": {
+      "arch": "x86_64",
+      "debSha256": "fe78cd9ad9a00055bb59e86abd1b5ad40187b3337e7e5c020dcebf7423c3dd04",
+      "depends": [
+        "pcre2"
+      ],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/k6c42v56n5l06kxmv3gqbyy1kd6j5mbz-termux-libandroid-selinux-14.0.0.11-2-x86_64\",\"\",\"\")],[(\"/data/data/com.termux/files/usr/nix/store/7zb37mga80hvdi8yqq00r7gzjgvfzv86-termux-pcre2-10.50-x86_64.drv\",[\"out\"])],[\"/data/data/com.termux/files/usr/nix/store/ix8fm9larnkzdr92zhxfklxazlraa5p6-termux-libandroid-selinux-14.0.0.11-2-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/ix8fm9larnkzdr92zhxfklxazlraa5p6-termux-libandroid-selinux-14.0.0.11-2-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/ix8fm9larnkzdr92zhxfklxazlraa5p6-termux-libandroid-selinux-14.0.0.11-2-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  libandroid-selinux 14.0.0.11-2 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/liba/libandroid-selinux/libandroid-selinux_14.0.0.11-2_x86_64.deb fe78cd9ad9a00055bb59e86abd1b5ad40187b3337e7e5c020dcebf7423c3dd04 > $out/nix-support/termux-meta\\nprintf '%s\\\\n' /data/data/com.termux/files/usr/nix/store/a9lndig88kv7nlrf9rihwbpg3kshjs6b-termux-pcre2-10.50-x86_64 > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-libandroid-selinux-14.0.0.11-2-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/k6c42v56n5l06kxmv3gqbyy1kd6j5mbz-termux-libandroid-selinux-14.0.0.11-2-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/p9amdrnhxdh0y0jm7y6vrj2d6xdid0mp-termux-libandroid-selinux-14.0.0.11-2-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/ia5rilfmwfqfph38zaq86kz86v2fj80p-termux-libandroid-selinux-14.0.0.11-2-x86_64.drv",
+      "hashInput": "f327403a75b9cb470e9ae3e82fc3e7a3c8934ffb7945aa86f61ecd0f80fcb0e1",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/k6c42v56n5l06kxmv3gqbyy1kd6j5mbz-termux-libandroid-selinux-14.0.0.11-2-x86_64",
+      "package": "libandroid-selinux",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/liba/libandroid-selinux/libandroid-selinux_14.0.0.11-2_x86_64.deb",
+      "version": "14.0.0.11-2"
+    },
+    "libandroid-support": {
+      "arch": "x86_64",
+      "debSha256": "665900760c05959ec076082a0941f05bd452f301e5a70bdfa7383fd3404d44d5",
+      "depends": [],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/cjjb5hnf0a4jgj82lvyg65gr16pbax0l-termux-libandroid-support-29-1-x86_64\",\"\",\"\")],[],[\"/data/data/com.termux/files/usr/nix/store/32b52jbxbyjg14yhdbsnd79p658h7syz-termux-libandroid-support-29-1-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/32b52jbxbyjg14yhdbsnd79p658h7syz-termux-libandroid-support-29-1-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/32b52jbxbyjg14yhdbsnd79p658h7syz-termux-libandroid-support-29-1-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  libandroid-support 29-1 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/liba/libandroid-support/libandroid-support_29-1_x86_64.deb 665900760c05959ec076082a0941f05bd452f301e5a70bdfa7383fd3404d44d5 > $out/nix-support/termux-meta\\nprintf '%s\\\\n'  > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-libandroid-support-29-1-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/cjjb5hnf0a4jgj82lvyg65gr16pbax0l-termux-libandroid-support-29-1-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/730nlfjqlmx5301n6ag4z398bkzb3pi4-termux-libandroid-support-29-1-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/rmb95ffgivyf9km9k5i3fxj7qa8syssr-termux-libandroid-support-29-1-x86_64.drv",
+      "hashInput": "da080b13efea3f41839319b942efd5f4f925d6927690c90406ae076a4559a5ba",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/cjjb5hnf0a4jgj82lvyg65gr16pbax0l-termux-libandroid-support-29-1-x86_64",
+      "package": "libandroid-support",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/liba/libandroid-support/libandroid-support_29-1_x86_64.deb",
+      "version": "29-1"
+    },
+    "libblkid": {
+      "arch": "x86_64",
+      "debSha256": "74dbeacaff7343eadee6ac252c3dfe68e6c3d4a18cb0f4f92bccb58ad77c64a5",
+      "depends": [
+        "libandroid-posix-semaphore"
+      ],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/fc4ay3lq9x82qywvdrrks8g7v1yqrzjz-termux-libblkid-2.42.4-1-x86_64\",\"\",\"\")],[(\"/data/data/com.termux/files/usr/nix/store/hz52awpgg6k929ycw3nj9cjbng8ngk2f-termux-libandroid-posix-semaphore-0.1-4-x86_64.drv\",[\"out\"])],[\"/data/data/com.termux/files/usr/nix/store/lqcd3axknbkydxmw2qnqblb9z2yzbrwa-termux-libblkid-2.42.4-1-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/lqcd3axknbkydxmw2qnqblb9z2yzbrwa-termux-libblkid-2.42.4-1-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/lqcd3axknbkydxmw2qnqblb9z2yzbrwa-termux-libblkid-2.42.4-1-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  libblkid 2.42.4-1 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/libb/libblkid/libblkid_2.42.4-1_x86_64.deb 74dbeacaff7343eadee6ac252c3dfe68e6c3d4a18cb0f4f92bccb58ad77c64a5 > $out/nix-support/termux-meta\\nprintf '%s\\\\n' /data/data/com.termux/files/usr/nix/store/ynxaxqj0612ir8q0y0q76k11j0bwf8i8-termux-libandroid-posix-semaphore-0.1-4-x86_64 > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-libblkid-2.42.4-1-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/fc4ay3lq9x82qywvdrrks8g7v1yqrzjz-termux-libblkid-2.42.4-1-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/0mpkk9sz099r04i7ra5328x75bqgz63l-termux-libblkid-2.42.4-1-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/bm4ck9fcbgq33gdcv3ailsbn38lyizk4-termux-libblkid-2.42.4-1-x86_64.drv",
+      "hashInput": "67661fcd72b33de9e87ac080ba2cb9012b653bc2d7c60bbbba3bd59c83d2ff6b",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/fc4ay3lq9x82qywvdrrks8g7v1yqrzjz-termux-libblkid-2.42.4-1-x86_64",
+      "package": "libblkid",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/libb/libblkid/libblkid_2.42.4-1_x86_64.deb",
+      "version": "2.42.4-1"
+    },
+    "libbz2": {
+      "arch": "x86_64",
+      "debSha256": "f6f81d38a40c1626202da1e87727e5a3e6de296b1c0eb252af8948646b164ca0",
+      "depends": [],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/y1c93qj5i3d0z6rf4m1arx49lks9px7c-termux-libbz2-1.0.8-8-x86_64\",\"\",\"\")],[],[\"/data/data/com.termux/files/usr/nix/store/rgsiklkrgffpl5s3nih418fwynfk9iy3-termux-libbz2-1.0.8-8-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/rgsiklkrgffpl5s3nih418fwynfk9iy3-termux-libbz2-1.0.8-8-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/rgsiklkrgffpl5s3nih418fwynfk9iy3-termux-libbz2-1.0.8-8-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  libbz2 1.0.8-8 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/libb/libbz2/libbz2_1.0.8-8_x86_64.deb f6f81d38a40c1626202da1e87727e5a3e6de296b1c0eb252af8948646b164ca0 > $out/nix-support/termux-meta\\nprintf '%s\\\\n'  > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-libbz2-1.0.8-8-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/y1c93qj5i3d0z6rf4m1arx49lks9px7c-termux-libbz2-1.0.8-8-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/z8nj79gkyr2xih62a5l58mq3xdlwd83a-termux-libbz2-1.0.8-8-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/sx9knwklyx8kvp73bz3qrvxs4xixspdb-termux-libbz2-1.0.8-8-x86_64.drv",
+      "hashInput": "17a0818557dd08dfc3f8d2009c441b197db6dda5b976889f91675acdac44db90",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/y1c93qj5i3d0z6rf4m1arx49lks9px7c-termux-libbz2-1.0.8-8-x86_64",
+      "package": "libbz2",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/libb/libbz2/libbz2_1.0.8-8_x86_64.deb",
+      "version": "1.0.8-8"
+    },
+    "libc++": {
+      "arch": "x86_64",
+      "debSha256": "c9bcd9a8067a19c9c0e4893a72d314a2e37d6b67ce8dd05c67b9bbacad044b4f",
+      "depends": [],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/mgb6pp15jkh46b67yj4i67zvkmpa2xpw-termux-libc++-30-x86_64\",\"\",\"\")],[],[\"/data/data/com.termux/files/usr/nix/store/kclj6a31kk87pr0rni9x990m8zmbah1m-termux-libc++-30-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/kclj6a31kk87pr0rni9x990m8zmbah1m-termux-libc++-30-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/kclj6a31kk87pr0rni9x990m8zmbah1m-termux-libc++-30-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  libc++ 30 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/libc/libc++/libc++_30_x86_64.deb c9bcd9a8067a19c9c0e4893a72d314a2e37d6b67ce8dd05c67b9bbacad044b4f > $out/nix-support/termux-meta\\nprintf '%s\\\\n'  > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-libc++-30-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/mgb6pp15jkh46b67yj4i67zvkmpa2xpw-termux-libc++-30-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/il3j52ck1cm3b52y8rracggm14nkirmk-termux-libc++-30-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/hajjpl7ygcqz19ypa5rj2a8hpi5j0baq-termux-libc++-30-x86_64.drv",
+      "hashInput": "fc2b1bdb5c7fb4db0d240b4bd3bb477387018fe88791ca9774b270117e654976",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/mgb6pp15jkh46b67yj4i67zvkmpa2xpw-termux-libc++-30-x86_64",
+      "package": "libc++",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/libc/libc++/libc++_30_x86_64.deb",
+      "version": "30"
+    },
+    "libcap-ng": {
+      "arch": "x86_64",
+      "debSha256": "8674d5c207823119fc99844717e39d73d25511b925de61a35c8cd2c323afcb99",
+      "depends": [],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/xp3860hlpvj2r0sph0y4npb3d012hw0j-termux-libcap-ng-2_1.0-x86_64\",\"\",\"\")],[],[\"/data/data/com.termux/files/usr/nix/store/w9xc05mnnc35cp47c2sjcxc2hgbsml4l-termux-libcap-ng-2_1.0-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/w9xc05mnnc35cp47c2sjcxc2hgbsml4l-termux-libcap-ng-2_1.0-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/w9xc05mnnc35cp47c2sjcxc2hgbsml4l-termux-libcap-ng-2_1.0-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  libcap-ng 2:1.0 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/libc/libcap-ng/libcap-ng_2:1.0_x86_64.deb 8674d5c207823119fc99844717e39d73d25511b925de61a35c8cd2c323afcb99 > $out/nix-support/termux-meta\\nprintf '%s\\\\n'  > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-libcap-ng-2_1.0-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/xp3860hlpvj2r0sph0y4npb3d012hw0j-termux-libcap-ng-2_1.0-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/ssif4sss36hx3x8aq709dzgzb77j3y7s-termux-libcap-ng-2_1.0-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/rz0iyvdraf6f8w9lsx0a3506dfrvwmar-termux-libcap-ng-2_1.0-x86_64.drv",
+      "hashInput": "e17edc82039eefda8f3d0d90aa5c72ab41343741b5a44308d4d7393cf84fa638",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/xp3860hlpvj2r0sph0y4npb3d012hw0j-termux-libcap-ng-2_1.0-x86_64",
+      "package": "libcap-ng",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/libc/libcap-ng/libcap-ng_2:1.0_x86_64.deb",
+      "version": "2:1.0"
+    },
+    "libcurl": {
+      "arch": "x86_64",
+      "debSha256": "6fb567937225f570865d9c2ed9c9cf298ae816a20299435a0a6d3d50814d575a",
+      "depends": [
+        "openssl",
+        "libnghttp2",
+        "libnghttp3",
+        "libngtcp2",
+        "libssh2",
+        "zlib",
+        "zstd"
+      ],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/lz6x54v9v7sqcp3falh0yx802ln6idzl-termux-libcurl-8.24.0-1-x86_64\",\"\",\"\")],[(\"/data/data/com.termux/files/usr/nix/store/0z94pksjvj2ns0x9a52b15zcwdi0dj3a-termux-openssl-1_4.1.1-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/a3nc1ri0qcmx4mp80gcrxh5xya3f09vj-termux-libssh2-1.11.1-4-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/db4v6vkmq0fvqpgdklzp7mjxlpsl446x-termux-libnghttp3-1.20.0-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/i5nzinbvp7296z553vm38s7zbw10c5kd-termux-zlib-1.4-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/k74ix6k7kihlwh2ix8q56ffrbwvfls0a-termux-libngtcp2-1.27.1-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/lkjyzsx9xh7scbj80cf17i845hn5q7m7-termux-zstd-1.6.0-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/w7pn8dymq5kx1vgr4n9q1dsfqp6yw2bg-termux-libnghttp2-1.72.0-x86_64.drv\",[\"out\"])],[\"/data/data/com.termux/files/usr/nix/store/k8asizwzgkxibn7lgw05wgrz2s0hri50-termux-libcurl-8.24.0-1-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/k8asizwzgkxibn7lgw05wgrz2s0hri50-termux-libcurl-8.24.0-1-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/k8asizwzgkxibn7lgw05wgrz2s0hri50-termux-libcurl-8.24.0-1-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  libcurl 8.24.0-1 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/libc/libcurl/libcurl_8.24.0-1_x86_64.deb 6fb567937225f570865d9c2ed9c9cf298ae816a20299435a0a6d3d50814d575a > $out/nix-support/termux-meta\\nprintf '%s\\\\n' /data/data/com.termux/files/usr/nix/store/jpyk8s2plw2sxz0jqcsvbjq0c5rvw534-termux-openssl-1_4.1.1-x86_64 /data/data/com.termux/files/usr/nix/store/fskdmy49lpilq87yw5c4raj1w2vqaiyq-termux-libnghttp2-1.72.0-x86_64 /data/data/com.termux/files/usr/nix/store/7k7w4rssjb42wk2y83ys148jwj68hx3r-termux-libnghttp3-1.20.0-x86_64 /data/data/com.termux/files/usr/nix/store/ys5jm6rs3z4xrq75imamj62pa5bkv25j-termux-libngtcp2-1.27.1-x86_64 /data/data/com.termux/files/usr/nix/store/brmprjax2685rclmmh61z615lxn59h40-termux-libssh2-1.11.1-4-x86_64 /data/data/com.termux/files/usr/nix/store/n4hl8fzcwf363lzc1vgcwynazcmca3jj-termux-zlib-1.4-x86_64 /data/data/com.termux/files/usr/nix/store/xwvh7xpfjlq8hd8jxi10z5d9z5n0ydhn-termux-zstd-1.6.0-x86_64 > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-libcurl-8.24.0-1-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/lz6x54v9v7sqcp3falh0yx802ln6idzl-termux-libcurl-8.24.0-1-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/8v0w0g73qrfjpn0g3zbnw61w884n636w-termux-libcurl-8.24.0-1-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/z20zyx71i29dh7ys90haykac51f1nrhj-termux-libcurl-8.24.0-1-x86_64.drv",
+      "hashInput": "1214f5de222df99b9690aa0bc02b0a47f558ad5c4153be8882ad394c57055c6e",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/lz6x54v9v7sqcp3falh0yx802ln6idzl-termux-libcurl-8.24.0-1-x86_64",
+      "package": "libcurl",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/libc/libcurl/libcurl_8.24.0-1_x86_64.deb",
+      "version": "8.24.0-1"
+    },
+    "libgmp": {
+      "arch": "x86_64",
+      "debSha256": "743e742d1d2900bffecf17e85487c830df871653bcdaede223425d2c62ac1b49",
+      "depends": [
+        "libc++"
+      ],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/b1x22vqa3jp4n065m5yms5h328b1p59q-termux-libgmp-6.3.0-2-x86_64\",\"\",\"\")],[(\"/data/data/com.termux/files/usr/nix/store/hajjpl7ygcqz19ypa5rj2a8hpi5j0baq-termux-libc++-30-x86_64.drv\",[\"out\"])],[\"/data/data/com.termux/files/usr/nix/store/897mkg2pdnmg7y29pimmzxb5f730zk76-termux-libgmp-6.3.0-2-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/897mkg2pdnmg7y29pimmzxb5f730zk76-termux-libgmp-6.3.0-2-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/897mkg2pdnmg7y29pimmzxb5f730zk76-termux-libgmp-6.3.0-2-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  libgmp 6.3.0-2 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/libg/libgmp/libgmp_6.3.0-2_x86_64.deb 743e742d1d2900bffecf17e85487c830df871653bcdaede223425d2c62ac1b49 > $out/nix-support/termux-meta\\nprintf '%s\\\\n' /data/data/com.termux/files/usr/nix/store/mgb6pp15jkh46b67yj4i67zvkmpa2xpw-termux-libc++-30-x86_64 > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-libgmp-6.3.0-2-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/b1x22vqa3jp4n065m5yms5h328b1p59q-termux-libgmp-6.3.0-2-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/z046cqcvg6kidhkfdwd0y018sk17yaq7-termux-libgmp-6.3.0-2-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/iagvr0zxpfppjifii3lvfkgnqhwmjy8f-termux-libgmp-6.3.0-2-x86_64.drv",
+      "hashInput": "0e07fce8866bc14d4ff0444580a07b8fe3580bedf8f00afe1d00b1f5f5de96c7",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/b1x22vqa3jp4n065m5yms5h328b1p59q-termux-libgmp-6.3.0-2-x86_64",
+      "package": "libgmp",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/libg/libgmp/libgmp_6.3.0-2_x86_64.deb",
+      "version": "6.3.0-2"
+    },
+    "libiconv": {
+      "arch": "x86_64",
+      "debSha256": "3eb0c454676ad24d26c79601721b2eb3f9485c611ad0179fb86b17229344f46d",
+      "depends": [],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/s3llfcmgn9a9661ajv6gl48iva4xshhm-termux-libiconv-1.19.1-x86_64\",\"\",\"\")],[],[\"/data/data/com.termux/files/usr/nix/store/m288mf0s3d5fjbahg6ymqn7qw25vflp7-termux-libiconv-1.19.1-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/m288mf0s3d5fjbahg6ymqn7qw25vflp7-termux-libiconv-1.19.1-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/m288mf0s3d5fjbahg6ymqn7qw25vflp7-termux-libiconv-1.19.1-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  libiconv 1.19.1 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/libi/libiconv/libiconv_1.19.1_x86_64.deb 3eb0c454676ad24d26c79601721b2eb3f9485c611ad0179fb86b17229344f46d > $out/nix-support/termux-meta\\nprintf '%s\\\\n'  > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-libiconv-1.19.1-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/s3llfcmgn9a9661ajv6gl48iva4xshhm-termux-libiconv-1.19.1-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/q9bh61k3gvdv0jg5hpn8bvxqqvpn550w-termux-libiconv-1.19.1-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/0ix0j1widgjdlnvd9h38h8hllq4ch5ba-termux-libiconv-1.19.1-x86_64.drv",
+      "hashInput": "a2735a397e4ab415fed2cb59ce336749d47d069c24a9b7650e94c48ebbba7656",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/s3llfcmgn9a9661ajv6gl48iva4xshhm-termux-libiconv-1.19.1-x86_64",
+      "package": "libiconv",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/libi/libiconv/libiconv_1.19.1_x86_64.deb",
+      "version": "1.19.1"
+    },
+    "liblzma": {
+      "arch": "x86_64",
+      "debSha256": "20dc2c751cea414312fb1e06c9835e0c31f7ad7a57643745d78fe133878c49f7",
+      "depends": [],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/k52iighj0rnkgdb30pgkpk0gx01k3n5p-termux-liblzma-5.8.5-x86_64\",\"\",\"\")],[],[\"/data/data/com.termux/files/usr/nix/store/avzjjzsa574qns39p709vb1w33p5kh4w-termux-liblzma-5.8.5-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/avzjjzsa574qns39p709vb1w33p5kh4w-termux-liblzma-5.8.5-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/avzjjzsa574qns39p709vb1w33p5kh4w-termux-liblzma-5.8.5-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  liblzma 5.8.5 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/libl/liblzma/liblzma_5.8.5_x86_64.deb 20dc2c751cea414312fb1e06c9835e0c31f7ad7a57643745d78fe133878c49f7 > $out/nix-support/termux-meta\\nprintf '%s\\\\n'  > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-liblzma-5.8.5-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/k52iighj0rnkgdb30pgkpk0gx01k3n5p-termux-liblzma-5.8.5-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/p60cxsw0xjaijlfsanyvx8whyqai4vpi-termux-liblzma-5.8.5-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/mginjpqmxcjyvffldy5443sqbn7zqm0v-termux-liblzma-5.8.5-x86_64.drv",
+      "hashInput": "4bca34f3df355dc8eda99789b8db31e8ba008ee91b6d238a4aff4a744d75da8f",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/k52iighj0rnkgdb30pgkpk0gx01k3n5p-termux-liblzma-5.8.5-x86_64",
+      "package": "liblzma",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/libl/liblzma/liblzma_5.8.5_x86_64.deb",
+      "version": "5.8.5"
+    },
+    "libmd": {
+      "arch": "x86_64",
+      "debSha256": "09ed2ea7bd9f27e685027165247f23477699edcafb708e685609132fa618c10d",
+      "depends": [],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/mrskm0i0g4p5m3j29wjyhsbssg26s1ri-termux-libmd-1.3.0-x86_64\",\"\",\"\")],[],[\"/data/data/com.termux/files/usr/nix/store/y5yyyl7ybwifqmixvcydwr3gk7ikmv2s-termux-libmd-1.3.0-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/y5yyyl7ybwifqmixvcydwr3gk7ikmv2s-termux-libmd-1.3.0-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/y5yyyl7ybwifqmixvcydwr3gk7ikmv2s-termux-libmd-1.3.0-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  libmd 1.3.0 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/libm/libmd/libmd_1.3.0_x86_64.deb 09ed2ea7bd9f27e685027165247f23477699edcafb708e685609132fa618c10d > $out/nix-support/termux-meta\\nprintf '%s\\\\n'  > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-libmd-1.3.0-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/mrskm0i0g4p5m3j29wjyhsbssg26s1ri-termux-libmd-1.3.0-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/m83pbp99j4wl9rmnh17aq0dpl2xsnmxh-termux-libmd-1.3.0-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/h5spm1gb81vqwwl7f2f65f8if4qin9m4-termux-libmd-1.3.0-x86_64.drv",
+      "hashInput": "c57a9cd355db97e0138568f0fe8bb8ccb7ab87174ab4eb554df8dae13eb179f2",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/mrskm0i0g4p5m3j29wjyhsbssg26s1ri-termux-libmd-1.3.0-x86_64",
+      "package": "libmd",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/libm/libmd/libmd_1.3.0_x86_64.deb",
+      "version": "1.3.0"
+    },
+    "libmount": {
+      "arch": "x86_64",
+      "debSha256": "c131b52fd923cffbb832acac51e94878059ab7771d0bf3513dacc6d36e987ad5",
+      "depends": [
+        "libblkid",
+        "libsmartcols"
+      ],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/rysfa3ima6ff3ypa8j08islh97afqjf7-termux-libmount-2.42.4-1-x86_64\",\"\",\"\")],[(\"/data/data/com.termux/files/usr/nix/store/bm4ck9fcbgq33gdcv3ailsbn38lyizk4-termux-libblkid-2.42.4-1-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/lkb78lgvi2xfl4bnq10vq5p2j08aiym8-termux-libsmartcols-2.42.4-1-x86_64.drv\",[\"out\"])],[\"/data/data/com.termux/files/usr/nix/store/yycjq5bwiwjhizqjysnj6k62nmjz5px2-termux-libmount-2.42.4-1-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/yycjq5bwiwjhizqjysnj6k62nmjz5px2-termux-libmount-2.42.4-1-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/yycjq5bwiwjhizqjysnj6k62nmjz5px2-termux-libmount-2.42.4-1-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  libmount 2.42.4-1 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/libm/libmount/libmount_2.42.4-1_x86_64.deb c131b52fd923cffbb832acac51e94878059ab7771d0bf3513dacc6d36e987ad5 > $out/nix-support/termux-meta\\nprintf '%s\\\\n' /data/data/com.termux/files/usr/nix/store/fc4ay3lq9x82qywvdrrks8g7v1yqrzjz-termux-libblkid-2.42.4-1-x86_64 /data/data/com.termux/files/usr/nix/store/hyvy2xhiycs5gy9jnzd30cxkzx9ciq75-termux-libsmartcols-2.42.4-1-x86_64 > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-libmount-2.42.4-1-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/rysfa3ima6ff3ypa8j08islh97afqjf7-termux-libmount-2.42.4-1-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/nkxc0n5q0csfx7z9ir3ngrb1xwbjzs0j-termux-libmount-2.42.4-1-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/4d86bi62169wjyy199rgij450wy8i88y-termux-libmount-2.42.4-1-x86_64.drv",
+      "hashInput": "2cd4c7f6896c0e971e0e8591b64c7205c1df8b34d3d47f5e473b363651a95705",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/rysfa3ima6ff3ypa8j08islh97afqjf7-termux-libmount-2.42.4-1-x86_64",
+      "package": "libmount",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/libm/libmount/libmount_2.42.4-1_x86_64.deb",
+      "version": "2.42.4-1"
+    },
+    "libmpfr": {
+      "arch": "x86_64",
+      "debSha256": "3f9864d04c1167599c0b1c0f7f64daad1bd1d2f59af1ca9d6b961a79181c86b0",
+      "depends": [
+        "libgmp"
+      ],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/d432rg5wxcwdbj47m6dj09kcc5hyn70p-termux-libmpfr-4.2.2-x86_64\",\"\",\"\")],[(\"/data/data/com.termux/files/usr/nix/store/iagvr0zxpfppjifii3lvfkgnqhwmjy8f-termux-libgmp-6.3.0-2-x86_64.drv\",[\"out\"])],[\"/data/data/com.termux/files/usr/nix/store/hbs5c18gxk0wppgqfyy785alfxlqk0c3-termux-libmpfr-4.2.2-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/hbs5c18gxk0wppgqfyy785alfxlqk0c3-termux-libmpfr-4.2.2-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/hbs5c18gxk0wppgqfyy785alfxlqk0c3-termux-libmpfr-4.2.2-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  libmpfr 4.2.2 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/libm/libmpfr/libmpfr_4.2.2_x86_64.deb 3f9864d04c1167599c0b1c0f7f64daad1bd1d2f59af1ca9d6b961a79181c86b0 > $out/nix-support/termux-meta\\nprintf '%s\\\\n' /data/data/com.termux/files/usr/nix/store/b1x22vqa3jp4n065m5yms5h328b1p59q-termux-libgmp-6.3.0-2-x86_64 > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-libmpfr-4.2.2-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/d432rg5wxcwdbj47m6dj09kcc5hyn70p-termux-libmpfr-4.2.2-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/qyfkdgj84r1crnq164412daxbpqalvbw-termux-libmpfr-4.2.2-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/xnix0zba1m9m2pi281639lzivlnhyvr9-termux-libmpfr-4.2.2-x86_64.drv",
+      "hashInput": "d23d6ec60a9915f11117f9866816faff9a95fd511703835aaa2c49ea94af082c",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/d432rg5wxcwdbj47m6dj09kcc5hyn70p-termux-libmpfr-4.2.2-x86_64",
+      "package": "libmpfr",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/libm/libmpfr/libmpfr_4.2.2_x86_64.deb",
+      "version": "4.2.2"
+    },
+    "libnghttp2": {
+      "arch": "x86_64",
+      "debSha256": "6a6d7a32dbbd1f24ee06cfd721a73cfbea0889cf149f9a208908bd5e253022d1",
+      "depends": [],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/fskdmy49lpilq87yw5c4raj1w2vqaiyq-termux-libnghttp2-1.72.0-x86_64\",\"\",\"\")],[],[\"/data/data/com.termux/files/usr/nix/store/hw1asw7mkv8k3z8kf5g013biphgq9jnz-termux-libnghttp2-1.72.0-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/hw1asw7mkv8k3z8kf5g013biphgq9jnz-termux-libnghttp2-1.72.0-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/hw1asw7mkv8k3z8kf5g013biphgq9jnz-termux-libnghttp2-1.72.0-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  libnghttp2 1.72.0 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/libn/libnghttp2/libnghttp2_1.72.0_x86_64.deb 6a6d7a32dbbd1f24ee06cfd721a73cfbea0889cf149f9a208908bd5e253022d1 > $out/nix-support/termux-meta\\nprintf '%s\\\\n'  > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-libnghttp2-1.72.0-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/fskdmy49lpilq87yw5c4raj1w2vqaiyq-termux-libnghttp2-1.72.0-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/hzq2jwdms747fgxkswl00hfyhzdycij2-termux-libnghttp2-1.72.0-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/w7pn8dymq5kx1vgr4n9q1dsfqp6yw2bg-termux-libnghttp2-1.72.0-x86_64.drv",
+      "hashInput": "a58bb6e89ad7d6ed0201b9d0c87a586e843c4b73d488a67d7ccd421a8d559342",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/fskdmy49lpilq87yw5c4raj1w2vqaiyq-termux-libnghttp2-1.72.0-x86_64",
+      "package": "libnghttp2",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/libn/libnghttp2/libnghttp2_1.72.0_x86_64.deb",
+      "version": "1.72.0"
+    },
+    "libnghttp3": {
+      "arch": "x86_64",
+      "debSha256": "f9d960d7211ae097a30b98e4060bf680499b18fba2a6f00851c77c8e2505c19d",
+      "depends": [],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/7k7w4rssjb42wk2y83ys148jwj68hx3r-termux-libnghttp3-1.20.0-x86_64\",\"\",\"\")],[],[\"/data/data/com.termux/files/usr/nix/store/gjiviznxnrbrpkk1bp9m3fv69fkrxwnc-termux-libnghttp3-1.20.0-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/gjiviznxnrbrpkk1bp9m3fv69fkrxwnc-termux-libnghttp3-1.20.0-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/gjiviznxnrbrpkk1bp9m3fv69fkrxwnc-termux-libnghttp3-1.20.0-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  libnghttp3 1.20.0 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/libn/libnghttp3/libnghttp3_1.20.0_x86_64.deb f9d960d7211ae097a30b98e4060bf680499b18fba2a6f00851c77c8e2505c19d > $out/nix-support/termux-meta\\nprintf '%s\\\\n'  > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-libnghttp3-1.20.0-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/7k7w4rssjb42wk2y83ys148jwj68hx3r-termux-libnghttp3-1.20.0-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/5n59x46p1qghwbrc67q7g6d8if091fmg-termux-libnghttp3-1.20.0-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/db4v6vkmq0fvqpgdklzp7mjxlpsl446x-termux-libnghttp3-1.20.0-x86_64.drv",
+      "hashInput": "6d9fb8b0baf554dea2dea334800e4e3403d11705f10119ed0757f221a58c4f72",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/7k7w4rssjb42wk2y83ys148jwj68hx3r-termux-libnghttp3-1.20.0-x86_64",
+      "package": "libnghttp3",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/libn/libnghttp3/libnghttp3_1.20.0_x86_64.deb",
+      "version": "1.20.0"
+    },
+    "libngtcp2": {
+      "arch": "x86_64",
+      "debSha256": "9fdb76e3c376ad57b256880c55f7e13f02d7846b5c786dc5a0e1964f1f81219f",
+      "depends": [
+        "openssl"
+      ],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/ys5jm6rs3z4xrq75imamj62pa5bkv25j-termux-libngtcp2-1.27.1-x86_64\",\"\",\"\")],[(\"/data/data/com.termux/files/usr/nix/store/0z94pksjvj2ns0x9a52b15zcwdi0dj3a-termux-openssl-1_4.1.1-x86_64.drv\",[\"out\"])],[\"/data/data/com.termux/files/usr/nix/store/76awqjbzyfzp8fl45z0s8l9460zfzs93-termux-libngtcp2-1.27.1-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/76awqjbzyfzp8fl45z0s8l9460zfzs93-termux-libngtcp2-1.27.1-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/76awqjbzyfzp8fl45z0s8l9460zfzs93-termux-libngtcp2-1.27.1-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  libngtcp2 1.27.1 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/libn/libngtcp2/libngtcp2_1.27.1_x86_64.deb 9fdb76e3c376ad57b256880c55f7e13f02d7846b5c786dc5a0e1964f1f81219f > $out/nix-support/termux-meta\\nprintf '%s\\\\n' /data/data/com.termux/files/usr/nix/store/jpyk8s2plw2sxz0jqcsvbjq0c5rvw534-termux-openssl-1_4.1.1-x86_64 > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-libngtcp2-1.27.1-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/ys5jm6rs3z4xrq75imamj62pa5bkv25j-termux-libngtcp2-1.27.1-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/7dra4kgrqj7yfrq0y2arnjmhsmsdkn2z-termux-libngtcp2-1.27.1-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/k74ix6k7kihlwh2ix8q56ffrbwvfls0a-termux-libngtcp2-1.27.1-x86_64.drv",
+      "hashInput": "393280295f97b3fd009fe3aba3271020da4f8d3980e76257f9e4338d17d519e8",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/ys5jm6rs3z4xrq75imamj62pa5bkv25j-termux-libngtcp2-1.27.1-x86_64",
+      "package": "libngtcp2",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/libn/libngtcp2/libngtcp2_1.27.1_x86_64.deb",
+      "version": "1.27.1"
+    },
+    "libsmartcols": {
+      "arch": "x86_64",
+      "debSha256": "0c974c76b7b85b5b979968a7221b4cf9c5096d0dfd8f185e5e675d0e66e2f5d6",
+      "depends": [
+        "libandroid-posix-semaphore"
+      ],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/hyvy2xhiycs5gy9jnzd30cxkzx9ciq75-termux-libsmartcols-2.42.4-1-x86_64\",\"\",\"\")],[(\"/data/data/com.termux/files/usr/nix/store/hz52awpgg6k929ycw3nj9cjbng8ngk2f-termux-libandroid-posix-semaphore-0.1-4-x86_64.drv\",[\"out\"])],[\"/data/data/com.termux/files/usr/nix/store/i5pp4523di23v6mgjf88i4bqhk67162k-termux-libsmartcols-2.42.4-1-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/i5pp4523di23v6mgjf88i4bqhk67162k-termux-libsmartcols-2.42.4-1-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/i5pp4523di23v6mgjf88i4bqhk67162k-termux-libsmartcols-2.42.4-1-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  libsmartcols 2.42.4-1 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/libs/libsmartcols/libsmartcols_2.42.4-1_x86_64.deb 0c974c76b7b85b5b979968a7221b4cf9c5096d0dfd8f185e5e675d0e66e2f5d6 > $out/nix-support/termux-meta\\nprintf '%s\\\\n' /data/data/com.termux/files/usr/nix/store/ynxaxqj0612ir8q0y0q76k11j0bwf8i8-termux-libandroid-posix-semaphore-0.1-4-x86_64 > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-libsmartcols-2.42.4-1-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/hyvy2xhiycs5gy9jnzd30cxkzx9ciq75-termux-libsmartcols-2.42.4-1-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/l6k3vpwjv6368lynl87bm9kdvx98dgz4-termux-libsmartcols-2.42.4-1-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/lkb78lgvi2xfl4bnq10vq5p2j08aiym8-termux-libsmartcols-2.42.4-1-x86_64.drv",
+      "hashInput": "5317c9dc85b469224182cd28adfc2599839bf5a0567b789178dd1aaa44e613fb",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/hyvy2xhiycs5gy9jnzd30cxkzx9ciq75-termux-libsmartcols-2.42.4-1-x86_64",
+      "package": "libsmartcols",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/libs/libsmartcols/libsmartcols_2.42.4-1_x86_64.deb",
+      "version": "2.42.4-1"
+    },
+    "libssh2": {
+      "arch": "x86_64",
+      "debSha256": "fc7feba4dc6122fde0c97c5607f1f17c9407876677d662319a867ce31fc5b366",
+      "depends": [
+        "openssl",
+        "zlib"
+      ],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/brmprjax2685rclmmh61z615lxn59h40-termux-libssh2-1.11.1-4-x86_64\",\"\",\"\")],[(\"/data/data/com.termux/files/usr/nix/store/0z94pksjvj2ns0x9a52b15zcwdi0dj3a-termux-openssl-1_4.1.1-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/i5nzinbvp7296z553vm38s7zbw10c5kd-termux-zlib-1.4-x86_64.drv\",[\"out\"])],[\"/data/data/com.termux/files/usr/nix/store/ail6x4r96mmsv2nyvckjjy13fva9ir5i-termux-libssh2-1.11.1-4-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/ail6x4r96mmsv2nyvckjjy13fva9ir5i-termux-libssh2-1.11.1-4-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/ail6x4r96mmsv2nyvckjjy13fva9ir5i-termux-libssh2-1.11.1-4-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  libssh2 1.11.1-4 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/libs/libssh2/libssh2_1.11.1-4_x86_64.deb fc7feba4dc6122fde0c97c5607f1f17c9407876677d662319a867ce31fc5b366 > $out/nix-support/termux-meta\\nprintf '%s\\\\n' /data/data/com.termux/files/usr/nix/store/jpyk8s2plw2sxz0jqcsvbjq0c5rvw534-termux-openssl-1_4.1.1-x86_64 /data/data/com.termux/files/usr/nix/store/n4hl8fzcwf363lzc1vgcwynazcmca3jj-termux-zlib-1.4-x86_64 > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-libssh2-1.11.1-4-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/brmprjax2685rclmmh61z615lxn59h40-termux-libssh2-1.11.1-4-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/c6kz76jwxy2919j6b5bwzvf64vdvpl6y-termux-libssh2-1.11.1-4-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/a3nc1ri0qcmx4mp80gcrxh5xya3f09vj-termux-libssh2-1.11.1-4-x86_64.drv",
+      "hashInput": "46aa8493c937b8749ccc84dd15e64e4d40586f86d37bab4c088c02a6290d1006",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/brmprjax2685rclmmh61z615lxn59h40-termux-libssh2-1.11.1-4-x86_64",
+      "package": "libssh2",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/libs/libssh2/libssh2_1.11.1-4_x86_64.deb",
+      "version": "1.11.1-4"
+    },
+    "ncurses": {
+      "arch": "x86_64",
+      "debSha256": "2e7c0d535c343f235eac5a6df627fba7907525018def0af76354716f6f25d0ba",
+      "depends": [],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/4rb0wijb73i3a6rl24wn1w5pv49sh4b4-termux-ncurses-6.6.20260307+really6.5.20250830-1-x86_64\",\"\",\"\")],[],[\"/data/data/com.termux/files/usr/nix/store/zmvif0raddxcb6ksj73brwcqr9jac6pd-termux-ncurses-6.6.20260307+really6.5.20250830-1-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/zmvif0raddxcb6ksj73brwcqr9jac6pd-termux-ncurses-6.6.20260307+really6.5.20250830-1-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/zmvif0raddxcb6ksj73brwcqr9jac6pd-termux-ncurses-6.6.20260307+really6.5.20250830-1-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  ncurses 6.6.20260307+really6.5.20250830-1 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/n/ncurses/ncurses_6.6.20260307+really6.5.20250830-1_x86_64.deb 2e7c0d535c343f235eac5a6df627fba7907525018def0af76354716f6f25d0ba > $out/nix-support/termux-meta\\nprintf '%s\\\\n'  > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-ncurses-6.6.20260307+really6.5.20250830-1-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/4rb0wijb73i3a6rl24wn1w5pv49sh4b4-termux-ncurses-6.6.20260307+really6.5.20250830-1-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/16v9g51iiiplx9nzzdpgvzi3km8a2277-termux-ncurses-6.6.20260307+really6.5.20250830-1-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/hdrnppzcimhv7wfz5sm6y0ql4mdzd0i0-termux-ncurses-6.6.20260307+really6.5.20250830-1-x86_64.drv",
+      "hashInput": "e5f9cc2ed76211da2fa7b76ed6b45adaf960beb2e8a622a0eafb3741088b2468",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/4rb0wijb73i3a6rl24wn1w5pv49sh4b4-termux-ncurses-6.6.20260307+really6.5.20250830-1-x86_64",
+      "package": "ncurses",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/n/ncurses/ncurses_6.6.20260307+really6.5.20250830-1_x86_64.deb",
+      "version": "6.6.20260307+really6.5.20250830-1"
+    },
+    "openssl": {
+      "arch": "x86_64",
+      "debSha256": "df37942cf8c626a925392607e920c1ba4e2afd6ff7a38c9b601bbce30c4e240c",
+      "depends": [
+        "openssl3",
+        "ca-certificates",
+        "zlib"
+      ],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/jpyk8s2plw2sxz0jqcsvbjq0c5rvw534-termux-openssl-1_4.1.1-x86_64\",\"\",\"\")],[(\"/data/data/com.termux/files/usr/nix/store/698vsdp7ngwi2nn0i31pa9v5nypahbdc-termux-ca-certificates-1_2026.12.03-all.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/cxb6g0qy482x53pxdw430srjdc328hqn-termux-openssl3-3.6.5-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/i5nzinbvp7296z553vm38s7zbw10c5kd-termux-zlib-1.4-x86_64.drv\",[\"out\"])],[\"/data/data/com.termux/files/usr/nix/store/js9i6crij1hqr4ifbz1zbpb0mc1lvfjw-termux-openssl-1_4.1.1-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/js9i6crij1hqr4ifbz1zbpb0mc1lvfjw-termux-openssl-1_4.1.1-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/js9i6crij1hqr4ifbz1zbpb0mc1lvfjw-termux-openssl-1_4.1.1-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  openssl 1:4.1.1 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/o/openssl/openssl_1:4.1.1_x86_64.deb df37942cf8c626a925392607e920c1ba4e2afd6ff7a38c9b601bbce30c4e240c > $out/nix-support/termux-meta\\nprintf '%s\\\\n' /data/data/com.termux/files/usr/nix/store/4jdyryrl7fgvwbw5sa9dd9yilzzfq0mp-termux-openssl3-3.6.5-x86_64 /data/data/com.termux/files/usr/nix/store/jx12gh10dqrs0wnkr3d1a22gmr5wmazm-termux-ca-certificates-1_2026.12.03-all /data/data/com.termux/files/usr/nix/store/n4hl8fzcwf363lzc1vgcwynazcmca3jj-termux-zlib-1.4-x86_64 > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-openssl-1_4.1.1-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/jpyk8s2plw2sxz0jqcsvbjq0c5rvw534-termux-openssl-1_4.1.1-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/525d498gkwcskbblw44ilcpxrhdaq5gb-termux-openssl-1_4.1.1-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/0z94pksjvj2ns0x9a52b15zcwdi0dj3a-termux-openssl-1_4.1.1-x86_64.drv",
+      "hashInput": "99cecc60cb772a411aa71679c1647c5725a95bc0b51a64b8af4b2f4784fe2f2f",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/jpyk8s2plw2sxz0jqcsvbjq0c5rvw534-termux-openssl-1_4.1.1-x86_64",
+      "package": "openssl",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/o/openssl/openssl_1:4.1.1_x86_64.deb",
+      "version": "1:4.1.1"
+    },
+    "openssl3": {
+      "arch": "x86_64",
+      "debSha256": "33c810354e863777744b9fe8e30ab370ccdd57f01a949fd5af7d1e6d9eb631f9",
+      "depends": [
+        "ca-certificates",
+        "zlib"
+      ],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/4jdyryrl7fgvwbw5sa9dd9yilzzfq0mp-termux-openssl3-3.6.5-x86_64\",\"\",\"\")],[(\"/data/data/com.termux/files/usr/nix/store/698vsdp7ngwi2nn0i31pa9v5nypahbdc-termux-ca-certificates-1_2026.12.03-all.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/i5nzinbvp7296z553vm38s7zbw10c5kd-termux-zlib-1.4-x86_64.drv\",[\"out\"])],[\"/data/data/com.termux/files/usr/nix/store/vf9v4rixm0mvjdxjm7wiav400j0krb6v-termux-openssl3-3.6.5-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/vf9v4rixm0mvjdxjm7wiav400j0krb6v-termux-openssl3-3.6.5-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/vf9v4rixm0mvjdxjm7wiav400j0krb6v-termux-openssl3-3.6.5-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  openssl3 3.6.5 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/o/openssl3/openssl3_3.6.5_x86_64.deb 33c810354e863777744b9fe8e30ab370ccdd57f01a949fd5af7d1e6d9eb631f9 > $out/nix-support/termux-meta\\nprintf '%s\\\\n' /data/data/com.termux/files/usr/nix/store/jx12gh10dqrs0wnkr3d1a22gmr5wmazm-termux-ca-certificates-1_2026.12.03-all /data/data/com.termux/files/usr/nix/store/n4hl8fzcwf363lzc1vgcwynazcmca3jj-termux-zlib-1.4-x86_64 > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-openssl3-3.6.5-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/4jdyryrl7fgvwbw5sa9dd9yilzzfq0mp-termux-openssl3-3.6.5-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/x732kgvw5pf3h7sl4wivzzpcvdhazsni-termux-openssl3-3.6.5-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/cxb6g0qy482x53pxdw430srjdc328hqn-termux-openssl3-3.6.5-x86_64.drv",
+      "hashInput": "f14b5cf7159e370b0c572e2b54a39b8369adbc35de203ea4b6e56777ed0e6782",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/4jdyryrl7fgvwbw5sa9dd9yilzzfq0mp-termux-openssl3-3.6.5-x86_64",
+      "package": "openssl3",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/o/openssl3/openssl3_3.6.5_x86_64.deb",
+      "version": "3.6.5"
+    },
+    "pcre2": {
+      "arch": "x86_64",
+      "debSha256": "8e56597a60a92cd0074d3b55f548bc82032f915bf6b0f96d608a9a90844f0396",
+      "depends": [],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/a9lndig88kv7nlrf9rihwbpg3kshjs6b-termux-pcre2-10.50-x86_64\",\"\",\"\")],[],[\"/data/data/com.termux/files/usr/nix/store/r6xmyb3i9pih4qg6bgck8vqp0wjfn44p-termux-pcre2-10.50-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/r6xmyb3i9pih4qg6bgck8vqp0wjfn44p-termux-pcre2-10.50-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/r6xmyb3i9pih4qg6bgck8vqp0wjfn44p-termux-pcre2-10.50-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  pcre2 10.50 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/p/pcre2/pcre2_10.50_x86_64.deb 8e56597a60a92cd0074d3b55f548bc82032f915bf6b0f96d608a9a90844f0396 > $out/nix-support/termux-meta\\nprintf '%s\\\\n'  > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-pcre2-10.50-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/a9lndig88kv7nlrf9rihwbpg3kshjs6b-termux-pcre2-10.50-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/qzx1gklb4dpdn2qgmrdcfhy9pch6asla-termux-pcre2-10.50-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/7zb37mga80hvdi8yqq00r7gzjgvfzv86-termux-pcre2-10.50-x86_64.drv",
+      "hashInput": "8efe5177c2cb90d608d159c8352128a14c2057e86a38c390bac0fea03932070f",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/a9lndig88kv7nlrf9rihwbpg3kshjs6b-termux-pcre2-10.50-x86_64",
+      "package": "pcre2",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/p/pcre2/pcre2_10.50_x86_64.deb",
+      "version": "10.50"
+    },
+    "procps": {
+      "arch": "x86_64",
+      "debSha256": "467eae0564746e03d29c068a29477ed69b1a3d785d1839ce608d5ad9aaf55ef9",
+      "depends": [
+        "libandroid-glob",
+        "libandroid-support",
+        "ncurses"
+      ],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/05rzzcmgiwrl5y9z7bjhlkgv35nb0pd9-termux-procps-4.0.7-2-x86_64\",\"\",\"\")],[(\"/data/data/com.termux/files/usr/nix/store/hdrnppzcimhv7wfz5sm6y0ql4mdzd0i0-termux-ncurses-6.6.20260307+really6.5.20250830-1-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/kp1zv5sfdrpmhysxh0mw38id8pl4k1kb-termux-libandroid-glob-0.6-3-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/rmb95ffgivyf9km9k5i3fxj7qa8syssr-termux-libandroid-support-29-1-x86_64.drv\",[\"out\"])],[\"/data/data/com.termux/files/usr/nix/store/pcsl0c5lnfs4jpq0ln75dsc16w2i0skb-termux-procps-4.0.7-2-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/pcsl0c5lnfs4jpq0ln75dsc16w2i0skb-termux-procps-4.0.7-2-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/pcsl0c5lnfs4jpq0ln75dsc16w2i0skb-termux-procps-4.0.7-2-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  procps 4.0.7-2 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/p/procps/procps_4.0.7-2_x86_64.deb 467eae0564746e03d29c068a29477ed69b1a3d785d1839ce608d5ad9aaf55ef9 > $out/nix-support/termux-meta\\nprintf '%s\\\\n' /data/data/com.termux/files/usr/nix/store/ds891ra03kld8h4q9vfy4cxc63v4k0w1-termux-libandroid-glob-0.6-3-x86_64 /data/data/com.termux/files/usr/nix/store/cjjb5hnf0a4jgj82lvyg65gr16pbax0l-termux-libandroid-support-29-1-x86_64 /data/data/com.termux/files/usr/nix/store/4rb0wijb73i3a6rl24wn1w5pv49sh4b4-termux-ncurses-6.6.20260307+really6.5.20250830-1-x86_64 > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-procps-4.0.7-2-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/05rzzcmgiwrl5y9z7bjhlkgv35nb0pd9-termux-procps-4.0.7-2-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/mxnpqa0rxbr3jhx2hpggb4scqkxvmhjx-termux-procps-4.0.7-2-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/76cylyyhgxvzqy6x9w20i4x5gswgli8s-termux-procps-4.0.7-2-x86_64.drv",
+      "hashInput": "6b5db0220016520b0386e696c1fb6b534b74d4db0bf8d82e6bfcc25a648dcab6",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/05rzzcmgiwrl5y9z7bjhlkgv35nb0pd9-termux-procps-4.0.7-2-x86_64",
+      "package": "procps",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/p/procps/procps_4.0.7-2_x86_64.deb",
+      "version": "4.0.7-2"
+    },
+    "psmisc": {
+      "arch": "x86_64",
+      "debSha256": "68a0b98f8b344f6b2a9491e68a02e6498a1a799515fef9172fde6fb5cfe59f72",
+      "depends": [
+        "ncurses"
+      ],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/m9664yvk81hgzx1q77bhk1yqn9xwfray-termux-psmisc-23.7-1-x86_64\",\"\",\"\")],[(\"/data/data/com.termux/files/usr/nix/store/hdrnppzcimhv7wfz5sm6y0ql4mdzd0i0-termux-ncurses-6.6.20260307+really6.5.20250830-1-x86_64.drv\",[\"out\"])],[\"/data/data/com.termux/files/usr/nix/store/qy0rid6hxra2rjlyp16lg86ba5jzgp1a-termux-psmisc-23.7-1-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/qy0rid6hxra2rjlyp16lg86ba5jzgp1a-termux-psmisc-23.7-1-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/qy0rid6hxra2rjlyp16lg86ba5jzgp1a-termux-psmisc-23.7-1-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  psmisc 23.7-1 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/p/psmisc/psmisc_23.7-1_x86_64.deb 68a0b98f8b344f6b2a9491e68a02e6498a1a799515fef9172fde6fb5cfe59f72 > $out/nix-support/termux-meta\\nprintf '%s\\\\n' /data/data/com.termux/files/usr/nix/store/4rb0wijb73i3a6rl24wn1w5pv49sh4b4-termux-ncurses-6.6.20260307+really6.5.20250830-1-x86_64 > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-psmisc-23.7-1-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/m9664yvk81hgzx1q77bhk1yqn9xwfray-termux-psmisc-23.7-1-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/pkmva9n70rs52nyv2lb7aavdrhvw5azg-termux-psmisc-23.7-1-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/ky9qkj5rbli8m0pxin6rsxj8f0pjv3qg-termux-psmisc-23.7-1-x86_64.drv",
+      "hashInput": "25f88600d789d31577851f6472eff2c337b1e8bc3edfd445e32589621baf0378",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/m9664yvk81hgzx1q77bhk1yqn9xwfray-termux-psmisc-23.7-1-x86_64",
+      "package": "psmisc",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/p/psmisc/psmisc_23.7-1_x86_64.deb",
+      "version": "23.7-1"
+    },
+    "readline": {
+      "arch": "x86_64",
+      "debSha256": "e9684798d13ede05f785315f68d3ff739563db2abef0e73db4dc9b8e17ded368",
+      "depends": [
+        "libandroid-support",
+        "ncurses"
+      ],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/mn6fqhbh33vyg1w5rxf5z5xz796pgx0y-termux-readline-8.3.6-x86_64\",\"\",\"\")],[(\"/data/data/com.termux/files/usr/nix/store/hdrnppzcimhv7wfz5sm6y0ql4mdzd0i0-termux-ncurses-6.6.20260307+really6.5.20250830-1-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/rmb95ffgivyf9km9k5i3fxj7qa8syssr-termux-libandroid-support-29-1-x86_64.drv\",[\"out\"])],[\"/data/data/com.termux/files/usr/nix/store/gvkc8acvyks367gb7jddw22h13qr3vl3-termux-readline-8.3.6-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/gvkc8acvyks367gb7jddw22h13qr3vl3-termux-readline-8.3.6-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/gvkc8acvyks367gb7jddw22h13qr3vl3-termux-readline-8.3.6-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  readline 8.3.6 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/r/readline/readline_8.3.6_x86_64.deb e9684798d13ede05f785315f68d3ff739563db2abef0e73db4dc9b8e17ded368 > $out/nix-support/termux-meta\\nprintf '%s\\\\n' /data/data/com.termux/files/usr/nix/store/cjjb5hnf0a4jgj82lvyg65gr16pbax0l-termux-libandroid-support-29-1-x86_64 /data/data/com.termux/files/usr/nix/store/4rb0wijb73i3a6rl24wn1w5pv49sh4b4-termux-ncurses-6.6.20260307+really6.5.20250830-1-x86_64 > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-readline-8.3.6-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/mn6fqhbh33vyg1w5rxf5z5xz796pgx0y-termux-readline-8.3.6-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/0zyp1ngw41r65b9hk4mhxgndpxs7q38m-termux-readline-8.3.6-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/9jqw676bk50j9a7jga83syzas1pmd2gj-termux-readline-8.3.6-x86_64.drv",
+      "hashInput": "29c8f053f668498c27a4aef10536b892a8a30486ad4067caddf346d1b60c1b19",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/mn6fqhbh33vyg1w5rxf5z5xz796pgx0y-termux-readline-8.3.6-x86_64",
+      "package": "readline",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/r/readline/readline_8.3.6_x86_64.deb",
+      "version": "8.3.6"
+    },
+    "sed": {
+      "arch": "x86_64",
+      "debSha256": "0d916f97833f9e3245c68fcb12ddbd0aa0f33d6e699da7f42ad51b34f653b936",
+      "depends": [],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/y14cch0kix9h5wm7acm6hnjpzr1hm3fs-termux-sed-4.10-x86_64\",\"\",\"\")],[],[\"/data/data/com.termux/files/usr/nix/store/r6p81r10k7bh97msiahh7g7jysrqjwmm-termux-sed-4.10-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/r6p81r10k7bh97msiahh7g7jysrqjwmm-termux-sed-4.10-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/r6p81r10k7bh97msiahh7g7jysrqjwmm-termux-sed-4.10-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  sed 4.10 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/s/sed/sed_4.10_x86_64.deb 0d916f97833f9e3245c68fcb12ddbd0aa0f33d6e699da7f42ad51b34f653b936 > $out/nix-support/termux-meta\\nprintf '%s\\\\n'  > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-sed-4.10-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/y14cch0kix9h5wm7acm6hnjpzr1hm3fs-termux-sed-4.10-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/crbh00w3x0z4am6s5086gd54ybzw5x11-termux-sed-4.10-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/6wny763rmg9s63qv7b7bq44aahy5xq9y-termux-sed-4.10-x86_64.drv",
+      "hashInput": "67290b2e189f474f70657a87a883d02710f4eadcd3c66ba7e5ee8cc299cdf0d2",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/y14cch0kix9h5wm7acm6hnjpzr1hm3fs-termux-sed-4.10-x86_64",
+      "package": "sed",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/s/sed/sed_4.10_x86_64.deb",
+      "version": "4.10"
+    },
+    "tar": {
+      "arch": "x86_64",
+      "debSha256": "7e8c311c04dd4ce66d053a5f55faaf4914cfc34c4c53589c55c162f504788a7f",
+      "depends": [
+        "libacl",
+        "libandroid-glob",
+        "libandroid-selinux",
+        "libiconv"
+      ],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/qzg4bhh0613jqlgrxazwpg5yb8q3a357-termux-tar-1.35-3-x86_64\",\"\",\"\")],[(\"/data/data/com.termux/files/usr/nix/store/0ix0j1widgjdlnvd9h38h8hllq4ch5ba-termux-libiconv-1.19.1-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/8wdck6ayhgfd03fdkbzl7nfxijmwyzkl-termux-libacl-2.4.0-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/ia5rilfmwfqfph38zaq86kz86v2fj80p-termux-libandroid-selinux-14.0.0.11-2-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/kp1zv5sfdrpmhysxh0mw38id8pl4k1kb-termux-libandroid-glob-0.6-3-x86_64.drv\",[\"out\"])],[\"/data/data/com.termux/files/usr/nix/store/bs70id5fdbxrs8slj2zmfc59b3zl542n-termux-tar-1.35-3-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/bs70id5fdbxrs8slj2zmfc59b3zl542n-termux-tar-1.35-3-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/bs70id5fdbxrs8slj2zmfc59b3zl542n-termux-tar-1.35-3-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  tar 1.35-3 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/t/tar/tar_1.35-3_x86_64.deb 7e8c311c04dd4ce66d053a5f55faaf4914cfc34c4c53589c55c162f504788a7f > $out/nix-support/termux-meta\\nprintf '%s\\\\n' /data/data/com.termux/files/usr/nix/store/cb5zmdkwxwjw93q8ri6l93xrgxb5cnia-termux-libacl-2.4.0-x86_64 /data/data/com.termux/files/usr/nix/store/ds891ra03kld8h4q9vfy4cxc63v4k0w1-termux-libandroid-glob-0.6-3-x86_64 /data/data/com.termux/files/usr/nix/store/k6c42v56n5l06kxmv3gqbyy1kd6j5mbz-termux-libandroid-selinux-14.0.0.11-2-x86_64 /data/data/com.termux/files/usr/nix/store/s3llfcmgn9a9661ajv6gl48iva4xshhm-termux-libiconv-1.19.1-x86_64 > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-tar-1.35-3-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/qzg4bhh0613jqlgrxazwpg5yb8q3a357-termux-tar-1.35-3-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/sdqlpdpdwyiczbjhggvv8mgngba8pgck-termux-tar-1.35-3-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/izqwjakj0zp8d5i9jf0j5wn0m83ich0j-termux-tar-1.35-3-x86_64.drv",
+      "hashInput": "aa9e3d09c243ea8f62de5e81e3c283491d5fdf58f4088ef36e992c5ae5e14b7e",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/qzg4bhh0613jqlgrxazwpg5yb8q3a357-termux-tar-1.35-3-x86_64",
+      "package": "tar",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/t/tar/tar_1.35-3_x86_64.deb",
+      "version": "1.35-3"
+    },
+    "termux-am": {
+      "arch": "all",
+      "debSha256": "ee7eed85ec45fbccc6f462578f0d40f5899422fe202d1d68942334a018364cba",
+      "depends": [],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/47y69i57gh258dxv3qcl1wdr2q2z2l3c-termux-termux-am-0.8.1-all\",\"\",\"\")],[],[\"/data/data/com.termux/files/usr/nix/store/nr7rghk442nrda8dxbsvmk4nhlkwi8g5-termux-termux-am-0.8.1-all.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/nr7rghk442nrda8dxbsvmk4nhlkwi8g5-termux-termux-am-0.8.1-all.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/nr7rghk442nrda8dxbsvmk4nhlkwi8g5-termux-termux-am-0.8.1-all.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  termux-am 0.8.1 all https://packages-cf.termux.dev/apt/termux-main/pool/main/t/termux-am/termux-am_0.8.1_all.deb ee7eed85ec45fbccc6f462578f0d40f5899422fe202d1d68942334a018364cba > $out/nix-support/termux-meta\\nprintf '%s\\\\n'  > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-termux-am-0.8.1-all\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/47y69i57gh258dxv3qcl1wdr2q2z2l3c-termux-termux-am-0.8.1-all\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/ks018f61lg35h07w0iji7mhzpfh4i813-termux-termux-am-0.8.1-all.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/cycd0l5nvzgfvbji4hndzs0wqzj7ah2y-termux-termux-am-0.8.1-all.drv",
+      "hashInput": "4544450a40ccb0350a76683496d582cc50889f29ff2d62b4268431dd1767e9e6",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/47y69i57gh258dxv3qcl1wdr2q2z2l3c-termux-termux-am-0.8.1-all",
+      "package": "termux-am",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/t/termux-am/termux-am_0.8.1_all.deb",
+      "version": "0.8.1"
+    },
+    "termux-am-socket": {
+      "arch": "x86_64",
+      "debSha256": "bfcb894d4c3e4bbd31a1ecf0d6d4d9779331f099c1daa719f5db0feea37c7c04",
+      "depends": [
+        "libc++"
+      ],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/fkarwx3xkjh182azbl03h6618ppydf2r-termux-termux-am-socket-1.5.0-1-x86_64\",\"\",\"\")],[(\"/data/data/com.termux/files/usr/nix/store/hajjpl7ygcqz19ypa5rj2a8hpi5j0baq-termux-libc++-30-x86_64.drv\",[\"out\"])],[\"/data/data/com.termux/files/usr/nix/store/g7ywiqdf22cmgaxa3wq3dllc8r2fa47s-termux-termux-am-socket-1.5.0-1-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/g7ywiqdf22cmgaxa3wq3dllc8r2fa47s-termux-termux-am-socket-1.5.0-1-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/g7ywiqdf22cmgaxa3wq3dllc8r2fa47s-termux-termux-am-socket-1.5.0-1-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  termux-am-socket 1.5.0-1 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/t/termux-am-socket/termux-am-socket_1.5.0-1_x86_64.deb bfcb894d4c3e4bbd31a1ecf0d6d4d9779331f099c1daa719f5db0feea37c7c04 > $out/nix-support/termux-meta\\nprintf '%s\\\\n' /data/data/com.termux/files/usr/nix/store/mgb6pp15jkh46b67yj4i67zvkmpa2xpw-termux-libc++-30-x86_64 > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-termux-am-socket-1.5.0-1-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/fkarwx3xkjh182azbl03h6618ppydf2r-termux-termux-am-socket-1.5.0-1-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/zbvah92ygqll971smh2vkl159yn3hyq6-termux-termux-am-socket-1.5.0-1-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/n377rl9353z72fhbw5jvf4s3p1amawwf-termux-termux-am-socket-1.5.0-1-x86_64.drv",
+      "hashInput": "49b055f9df2108fcbc386370637a496608de4ac20637e6a45c2d24e6e3e68d78",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/fkarwx3xkjh182azbl03h6618ppydf2r-termux-termux-am-socket-1.5.0-1-x86_64",
+      "package": "termux-am-socket",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/t/termux-am-socket/termux-am-socket_1.5.0-1_x86_64.deb",
+      "version": "1.5.0-1"
+    },
+    "termux-core": {
+      "arch": "x86_64",
+      "debSha256": "8479a35c2d5caa58e4815d6380d2994b46a2b36d37f6d2014f9c9f0836fe3672",
+      "depends": [],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/kcbqqmphw2s093azdy1g318fs5x5q4ab-termux-termux-core-0.4.0-1-x86_64\",\"\",\"\")],[],[\"/data/data/com.termux/files/usr/nix/store/hcbqgyjqfs0xlx63h8jbmlvzj3qrm3i1-termux-termux-core-0.4.0-1-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/hcbqgyjqfs0xlx63h8jbmlvzj3qrm3i1-termux-termux-core-0.4.0-1-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/hcbqgyjqfs0xlx63h8jbmlvzj3qrm3i1-termux-termux-core-0.4.0-1-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  termux-core 0.4.0-1 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/t/termux-core/termux-core_0.4.0-1_x86_64.deb 8479a35c2d5caa58e4815d6380d2994b46a2b36d37f6d2014f9c9f0836fe3672 > $out/nix-support/termux-meta\\nprintf '%s\\\\n'  > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-termux-core-0.4.0-1-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/kcbqqmphw2s093azdy1g318fs5x5q4ab-termux-termux-core-0.4.0-1-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/hca3pwxsc5niq0xld3wa1xlyi6xv8hsf-termux-termux-core-0.4.0-1-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/rffqmjblqzjdlnrvzlg6h8n8q4qnr6nh-termux-termux-core-0.4.0-1-x86_64.drv",
+      "hashInput": "d86e71518cf0e667bfe6bcd6eb9a139f22ac071f1854f8b61b54b23190b103af",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/kcbqqmphw2s093azdy1g318fs5x5q4ab-termux-termux-core-0.4.0-1-x86_64",
+      "package": "termux-core",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/t/termux-core/termux-core_0.4.0-1_x86_64.deb",
+      "version": "0.4.0-1"
+    },
+    "termux-exec": {
+      "arch": "x86_64",
+      "debSha256": "78a95e9f17fd83de5b33b64d5ea8978266b2b025c89794e82066b0fb904ed93c",
+      "depends": [],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/ycrnq8spwh6rhwbj0rfq5nas2ws9ljfs-termux-termux-exec-1_2.5.0-1-x86_64\",\"\",\"\")],[],[\"/data/data/com.termux/files/usr/nix/store/379p18y335h6vvqsf5wd7y5mv119i6mq-termux-termux-exec-1_2.5.0-1-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/379p18y335h6vvqsf5wd7y5mv119i6mq-termux-termux-exec-1_2.5.0-1-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/379p18y335h6vvqsf5wd7y5mv119i6mq-termux-termux-exec-1_2.5.0-1-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  termux-exec 1:2.5.0-1 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/t/termux-exec/termux-exec_1:2.5.0-1_x86_64.deb 78a95e9f17fd83de5b33b64d5ea8978266b2b025c89794e82066b0fb904ed93c > $out/nix-support/termux-meta\\nprintf '%s\\\\n'  > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-termux-exec-1_2.5.0-1-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/ycrnq8spwh6rhwbj0rfq5nas2ws9ljfs-termux-termux-exec-1_2.5.0-1-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/0mfsvrqsv70rgs2sccbvh6qmy06nianq-termux-termux-exec-1_2.5.0-1-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/iiyagvpxwjn9245zzbp4pnw9g5cj9xn2-termux-termux-exec-1_2.5.0-1-x86_64.drv",
+      "hashInput": "1dace1f818d9a832156cb38129145c0c482bc6ce6ed870ef32c75e765a10f220",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/ycrnq8spwh6rhwbj0rfq5nas2ws9ljfs-termux-termux-exec-1_2.5.0-1-x86_64",
+      "package": "termux-exec",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/t/termux-exec/termux-exec_1:2.5.0-1_x86_64.deb",
+      "version": "1:2.5.0-1"
+    },
+    "termux-tools": {
+      "arch": "x86_64",
+      "debSha256": "2cf9cd1b7767d6a792438357a3c44fa6536b40465e02e9fb0f53c216e841b707",
+      "depends": [
+        "bzip2",
+        "coreutils",
+        "curl",
+        "dash",
+        "diffutils",
+        "findutils",
+        "gawk",
+        "grep",
+        "gzip",
+        "less",
+        "procps",
+        "psmisc",
+        "sed",
+        "tar",
+        "termux-am",
+        "termux-am-socket",
+        "termux-core",
+        "termux-exec",
+        "util-linux",
+        "xz-utils",
+        "dialog"
+      ],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/hwq6amn75hkv42jsyp7b8593nzir4w1k-termux-termux-tools-1.46.0+really1.45.0-1-x86_64\",\"\",\"\")],[(\"/data/data/com.termux/files/usr/nix/store/48p1n1y7iylvbanzhf8dx9lgcc9pj20q-termux-gzip-1.15-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/4lfajhakjg8580bljhlm9c2mxw8dcvi5-termux-xz-utils-5.8.5-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/6p482bzlzbbmdqrrv9qzqm98dbbrlx7l-termux-findutils-4.11.0-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/6wny763rmg9s63qv7b7bq44aahy5xq9y-termux-sed-4.10-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/76cylyyhgxvzqy6x9w20i4x5gswgli8s-termux-procps-4.0.7-2-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/80a0vhc3cfwb8lyvjx62iz4w9lkxr8rh-termux-diffutils-3.12-2-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/cycd0l5nvzgfvbji4hndzs0wqzj7ah2y-termux-termux-am-0.8.1-all.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/d10n6wrl0h841n5dq3sa9l7y7yr8pyaj-termux-bzip2-1.0.8-8-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/hyb9jrbjrndsq1i9y750xpv6gg9xhqmg-termux-util-linux-2.42.4-1-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/iiyagvpxwjn9245zzbp4pnw9g5cj9xn2-termux-termux-exec-1_2.5.0-1-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/izqwjakj0zp8d5i9jf0j5wn0m83ich0j-termux-tar-1.35-3-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/j8pwchdmf9mpb5mli6x7v8yc78xn7q6s-termux-curl-8.24.0-1-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/ky9qkj5rbli8m0pxin6rsxj8f0pjv3qg-termux-psmisc-23.7-1-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/n377rl9353z72fhbw5jvf4s3p1amawwf-termux-termux-am-socket-1.5.0-1-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/nay4zrm29n3rzjb7qch943hx2yl1rd4q-termux-grep-3.12-3-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/nc1f6m1ng7ja4igbcbdqvwsgfcsi9v41-termux-gawk-5.4.2-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/rffqmjblqzjdlnrvzlg6h8n8q4qnr6nh-termux-termux-core-0.4.0-1-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/vpw3xkg4ihqxp8cdprqbvcqsdkygvirx-termux-dash-0.5.13.6-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/w5fp6q2zsr7z1qhbr3c6g7iqs809p2ib-termux-less-710-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/wyf2s691r2s77rcpiafhvll1ap8q1g1n-termux-coreutils-9.13-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/xf88hgda3kh6pcrrljshqfnm1naswv2m-termux-dialog-1.3-20260721-0-x86_64.drv\",[\"out\"])],[\"/data/data/com.termux/files/usr/nix/store/0djqsx6ms8q1nl9bnkmrqicd2zdy9qf7-termux-termux-tools-1.46.0+really1.45.0-1-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/0djqsx6ms8q1nl9bnkmrqicd2zdy9qf7-termux-termux-tools-1.46.0+really1.45.0-1-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/0djqsx6ms8q1nl9bnkmrqicd2zdy9qf7-termux-termux-tools-1.46.0+really1.45.0-1-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  termux-tools 1.46.0+really1.45.0-1 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/t/termux-tools/termux-tools_1.46.0+really1.45.0-1_x86_64.deb 2cf9cd1b7767d6a792438357a3c44fa6536b40465e02e9fb0f53c216e841b707 > $out/nix-support/termux-meta\\nprintf '%s\\\\n' /data/data/com.termux/files/usr/nix/store/97pniw14hhfi8fhzk840p4nzhv2p3zip-termux-bzip2-1.0.8-8-x86_64 /data/data/com.termux/files/usr/nix/store/5ca54l2rv6mfa2qzyc2msjddnchjli27-termux-coreutils-9.13-x86_64 /data/data/com.termux/files/usr/nix/store/wzjq3vfi9idrbmv02s44k505yqvrk5hf-termux-curl-8.24.0-1-x86_64 /data/data/com.termux/files/usr/nix/store/x20xnq1fzk5nkq6xvb10ynr9ypqadkak-termux-dash-0.5.13.6-x86_64 /data/data/com.termux/files/usr/nix/store/639y2cspwnyazxdxwaw4jc95w1h7rkhy-termux-diffutils-3.12-2-x86_64 /data/data/com.termux/files/usr/nix/store/2prm0g4f8dwml89vpyzl8ba4kn2qrhf3-termux-findutils-4.11.0-x86_64 /data/data/com.termux/files/usr/nix/store/c59i02pncg60dm96pp01ck5ax75ad060-termux-gawk-5.4.2-x86_64 /data/data/com.termux/files/usr/nix/store/p2cwf312g9rx8vqpk52243a5h571sahg-termux-grep-3.12-3-x86_64 /data/data/com.termux/files/usr/nix/store/77nbnlp0nl7jd0806b6y07y1n41z817g-termux-gzip-1.15-x86_64 /data/data/com.termux/files/usr/nix/store/k61725swp6msa0xr1yi6nxg1jjr4r7ra-termux-less-710-x86_64 /data/data/com.termux/files/usr/nix/store/05rzzcmgiwrl5y9z7bjhlkgv35nb0pd9-termux-procps-4.0.7-2-x86_64 /data/data/com.termux/files/usr/nix/store/m9664yvk81hgzx1q77bhk1yqn9xwfray-termux-psmisc-23.7-1-x86_64 /data/data/com.termux/files/usr/nix/store/y14cch0kix9h5wm7acm6hnjpzr1hm3fs-termux-sed-4.10-x86_64 /data/data/com.termux/files/usr/nix/store/qzg4bhh0613jqlgrxazwpg5yb8q3a357-termux-tar-1.35-3-x86_64 /data/data/com.termux/files/usr/nix/store/47y69i57gh258dxv3qcl1wdr2q2z2l3c-termux-termux-am-0.8.1-all /data/data/com.termux/files/usr/nix/store/fkarwx3xkjh182azbl03h6618ppydf2r-termux-termux-am-socket-1.5.0-1-x86_64 /data/data/com.termux/files/usr/nix/store/kcbqqmphw2s093azdy1g318fs5x5q4ab-termux-termux-core-0.4.0-1-x86_64 /data/data/com.termux/files/usr/nix/store/ycrnq8spwh6rhwbj0rfq5nas2ws9ljfs-termux-termux-exec-1_2.5.0-1-x86_64 /data/data/com.termux/files/usr/nix/store/g3db694pypyg59f8dvn9syk0anvy0jfp-termux-util-linux-2.42.4-1-x86_64 /data/data/com.termux/files/usr/nix/store/kgwbiqyw1pgmqxzz383i3pidyi2na12h-termux-xz-utils-5.8.5-x86_64 /data/data/com.termux/files/usr/nix/store/pgv4p5xy33h05g42a87gd0330ahs0zp4-termux-dialog-1.3-20260721-0-x86_64 > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-termux-tools-1.46.0+really1.45.0-1-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/hwq6amn75hkv42jsyp7b8593nzir4w1k-termux-termux-tools-1.46.0+really1.45.0-1-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/sp1afjr6fjk5bff56r3pdn4920d83h1j-termux-termux-tools-1.46.0+really1.45.0-1-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/n184k8y9nrr337bwkkg58a2fbl52v317-termux-termux-tools-1.46.0+really1.45.0-1-x86_64.drv",
+      "hashInput": "8b65dde0dc26135d5963af87bc5939e4b103c2dd1adcf9efc53aefb6abbed3c6",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/hwq6amn75hkv42jsyp7b8593nzir4w1k-termux-termux-tools-1.46.0+really1.45.0-1-x86_64",
+      "package": "termux-tools",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/t/termux-tools/termux-tools_1.46.0+really1.45.0-1_x86_64.deb",
+      "version": "1.46.0+really1.45.0-1"
+    },
+    "util-linux": {
+      "arch": "x86_64",
+      "debSha256": "9f48d4bf3a6d200f6d3c7f7f73a44ec733af7f08258b17f57d4075469e883236",
+      "depends": [
+        "libandroid-glob",
+        "libandroid-posix-semaphore",
+        "libcap-ng",
+        "libmount",
+        "libsmartcols",
+        "ncurses",
+        "zlib"
+      ],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/g3db694pypyg59f8dvn9syk0anvy0jfp-termux-util-linux-2.42.4-1-x86_64\",\"\",\"\")],[(\"/data/data/com.termux/files/usr/nix/store/4d86bi62169wjyy199rgij450wy8i88y-termux-libmount-2.42.4-1-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/hdrnppzcimhv7wfz5sm6y0ql4mdzd0i0-termux-ncurses-6.6.20260307+really6.5.20250830-1-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/hz52awpgg6k929ycw3nj9cjbng8ngk2f-termux-libandroid-posix-semaphore-0.1-4-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/i5nzinbvp7296z553vm38s7zbw10c5kd-termux-zlib-1.4-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/kp1zv5sfdrpmhysxh0mw38id8pl4k1kb-termux-libandroid-glob-0.6-3-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/lkb78lgvi2xfl4bnq10vq5p2j08aiym8-termux-libsmartcols-2.42.4-1-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/rz0iyvdraf6f8w9lsx0a3506dfrvwmar-termux-libcap-ng-2_1.0-x86_64.drv\",[\"out\"])],[\"/data/data/com.termux/files/usr/nix/store/grwb2dgrzy9w9h1zwmw5ibfjqn1hrqvq-termux-util-linux-2.42.4-1-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/grwb2dgrzy9w9h1zwmw5ibfjqn1hrqvq-termux-util-linux-2.42.4-1-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/grwb2dgrzy9w9h1zwmw5ibfjqn1hrqvq-termux-util-linux-2.42.4-1-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  util-linux 2.42.4-1 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/u/util-linux/util-linux_2.42.4-1_x86_64.deb 9f48d4bf3a6d200f6d3c7f7f73a44ec733af7f08258b17f57d4075469e883236 > $out/nix-support/termux-meta\\nprintf '%s\\\\n' /data/data/com.termux/files/usr/nix/store/ds891ra03kld8h4q9vfy4cxc63v4k0w1-termux-libandroid-glob-0.6-3-x86_64 /data/data/com.termux/files/usr/nix/store/ynxaxqj0612ir8q0y0q76k11j0bwf8i8-termux-libandroid-posix-semaphore-0.1-4-x86_64 /data/data/com.termux/files/usr/nix/store/xp3860hlpvj2r0sph0y4npb3d012hw0j-termux-libcap-ng-2_1.0-x86_64 /data/data/com.termux/files/usr/nix/store/rysfa3ima6ff3ypa8j08islh97afqjf7-termux-libmount-2.42.4-1-x86_64 /data/data/com.termux/files/usr/nix/store/hyvy2xhiycs5gy9jnzd30cxkzx9ciq75-termux-libsmartcols-2.42.4-1-x86_64 /data/data/com.termux/files/usr/nix/store/4rb0wijb73i3a6rl24wn1w5pv49sh4b4-termux-ncurses-6.6.20260307+really6.5.20250830-1-x86_64 /data/data/com.termux/files/usr/nix/store/n4hl8fzcwf363lzc1vgcwynazcmca3jj-termux-zlib-1.4-x86_64 > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-util-linux-2.42.4-1-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/g3db694pypyg59f8dvn9syk0anvy0jfp-termux-util-linux-2.42.4-1-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/krwj87pgcfac1v3x5lncjcql67i5s5i9-termux-util-linux-2.42.4-1-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/hyb9jrbjrndsq1i9y750xpv6gg9xhqmg-termux-util-linux-2.42.4-1-x86_64.drv",
+      "hashInput": "e94f8ab9263b0892433d432a13caf6305ea063ce34beee13f365f005e19fa578",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/g3db694pypyg59f8dvn9syk0anvy0jfp-termux-util-linux-2.42.4-1-x86_64",
+      "package": "util-linux",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/u/util-linux/util-linux_2.42.4-1_x86_64.deb",
+      "version": "2.42.4-1"
+    },
+    "xz-utils": {
+      "arch": "x86_64",
+      "debSha256": "959100d064193cf80e9590bf93e60b9647c33eb96575a8ffc9098cdba15fdd3c",
+      "depends": [
+        "liblzma"
+      ],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/kgwbiqyw1pgmqxzz383i3pidyi2na12h-termux-xz-utils-5.8.5-x86_64\",\"\",\"\")],[(\"/data/data/com.termux/files/usr/nix/store/mginjpqmxcjyvffldy5443sqbn7zqm0v-termux-liblzma-5.8.5-x86_64.drv\",[\"out\"])],[\"/data/data/com.termux/files/usr/nix/store/mfsg9533syaa7iqkp7i4352g26qfpzra-termux-xz-utils-5.8.5-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/mfsg9533syaa7iqkp7i4352g26qfpzra-termux-xz-utils-5.8.5-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/mfsg9533syaa7iqkp7i4352g26qfpzra-termux-xz-utils-5.8.5-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  xz-utils 5.8.5 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/x/xz-utils/xz-utils_5.8.5_x86_64.deb 959100d064193cf80e9590bf93e60b9647c33eb96575a8ffc9098cdba15fdd3c > $out/nix-support/termux-meta\\nprintf '%s\\\\n' /data/data/com.termux/files/usr/nix/store/k52iighj0rnkgdb30pgkpk0gx01k3n5p-termux-liblzma-5.8.5-x86_64 > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-xz-utils-5.8.5-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/kgwbiqyw1pgmqxzz383i3pidyi2na12h-termux-xz-utils-5.8.5-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/qjy45gpflam7c5js8ynbvf8jd3ir2gx1-termux-xz-utils-5.8.5-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/4lfajhakjg8580bljhlm9c2mxw8dcvi5-termux-xz-utils-5.8.5-x86_64.drv",
+      "hashInput": "a190aef37c1cbd3528f226704c6f0455450365efe807a1fd0b97a5a1f457452f",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/kgwbiqyw1pgmqxzz383i3pidyi2na12h-termux-xz-utils-5.8.5-x86_64",
+      "package": "xz-utils",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/x/xz-utils/xz-utils_5.8.5_x86_64.deb",
+      "version": "5.8.5"
+    },
+    "zlib": {
+      "arch": "x86_64",
+      "debSha256": "55ab8f16e492d6ed03c2e2bf701af52cf54a313442dd7adedd3d6f3e3eba2e4f",
+      "depends": [],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/n4hl8fzcwf363lzc1vgcwynazcmca3jj-termux-zlib-1.4-x86_64\",\"\",\"\")],[],[\"/data/data/com.termux/files/usr/nix/store/rr7q7ldl7wapdfn4cdqv3pvpfx7nlxgw-termux-zlib-1.4-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/rr7q7ldl7wapdfn4cdqv3pvpfx7nlxgw-termux-zlib-1.4-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/rr7q7ldl7wapdfn4cdqv3pvpfx7nlxgw-termux-zlib-1.4-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  zlib 1.4 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/z/zlib/zlib_1.4_x86_64.deb 55ab8f16e492d6ed03c2e2bf701af52cf54a313442dd7adedd3d6f3e3eba2e4f > $out/nix-support/termux-meta\\nprintf '%s\\\\n'  > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-zlib-1.4-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/n4hl8fzcwf363lzc1vgcwynazcmca3jj-termux-zlib-1.4-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/z87ks168cy5i62hg218c1nzimiirxqkd-termux-zlib-1.4-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/i5nzinbvp7296z553vm38s7zbw10c5kd-termux-zlib-1.4-x86_64.drv",
+      "hashInput": "8f839731aaa0f8380a27e18e189d8b2f4dfe740d35ba68122cbc386f4e03b703",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/n4hl8fzcwf363lzc1vgcwynazcmca3jj-termux-zlib-1.4-x86_64",
+      "package": "zlib",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/z/zlib/zlib_1.4_x86_64.deb",
+      "version": "1.4"
+    },
+    "zstd": {
+      "arch": "x86_64",
+      "debSha256": "ca9b36002f306ce1f442867f778276eb9c3b7ce81e5f9ef61c6e03efbaf6b041",
+      "depends": [
+        "liblzma",
+        "zlib"
+      ],
+      "drvContent": "Derive([(\"out\",\"/data/data/com.termux/files/usr/nix/store/xwvh7xpfjlq8hd8jxi10z5d9z5n0ydhn-termux-zstd-1.6.0-x86_64\",\"\",\"\")],[(\"/data/data/com.termux/files/usr/nix/store/i5nzinbvp7296z553vm38s7zbw10c5kd-termux-zlib-1.4-x86_64.drv\",[\"out\"]),(\"/data/data/com.termux/files/usr/nix/store/mginjpqmxcjyvffldy5443sqbn7zqm0v-termux-liblzma-5.8.5-x86_64.drv\",[\"out\"])],[\"/data/data/com.termux/files/usr/nix/store/rcmm78ayfa4bqqklav1qs2hyxccgm4in-termux-zstd-1.6.0-x86_64.deb\"],\"x86_64-android\",\"/data/data/com.termux/files/usr/bin/bash\",[\"-c\",\"set -e\\nmkdir -p $out\\n/data/data/com.termux/files/usr/bin/dpkg-deb -x /data/data/com.termux/files/usr/nix/store/rcmm78ayfa4bqqklav1qs2hyxccgm4in-termux-zstd-1.6.0-x86_64.deb $out/.deb\\nif [ -d $out/.deb/data/data/com.termux/files/usr ]; then\\n  cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\\n  rm -rf $out/.deb/data/data/com.termux/files/usr\\nfi\\nif [ -n \\\"$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)\\\" ]; then\\n  echo \\\"ERROR: payload fuera de /data/data/com.termux/files/usr:\\\" >&2\\n  find $out/.deb -mindepth 1 ! -type d | head -50 >&2\\n  exit 1\\nfi\\nrm -rf $out/.deb\\nmkdir -p $out/nix-support/control\\n/data/data/com.termux/files/usr/bin/dpkg-deb -e /data/data/com.termux/files/usr/nix/store/rcmm78ayfa4bqqklav1qs2hyxccgm4in-termux-zstd-1.6.0-x86_64.deb $out/nix-support/control\\nprintf 'pkg=%s\\\\nversion=%s\\\\narch=%s\\\\nurl=%s\\\\nsha256=%s\\\\n' \\\\\\n  zstd 1.6.0 x86_64 https://packages-cf.termux.dev/apt/termux-main/pool/main/z/zstd/zstd_1.6.0_x86_64.deb ca9b36002f306ce1f442867f778276eb9c3b7ce81e5f9ef61c6e03efbaf6b041 > $out/nix-support/termux-meta\\nprintf '%s\\\\n' /data/data/com.termux/files/usr/nix/store/k52iighj0rnkgdb30pgkpk0gx01k3n5p-termux-liblzma-5.8.5-x86_64 /data/data/com.termux/files/usr/nix/store/n4hl8fzcwf363lzc1vgcwynazcmca3jj-termux-zlib-1.4-x86_64 > $out/nix-support/termux-deps\\n\"],[(\"PATH\",\"/data/data/com.termux/files/usr/bin\"),(\"builder\",\"/data/data/com.termux/files/usr/bin/bash\"),(\"name\",\"termux-zstd-1.6.0-x86_64\"),(\"out\",\"/data/data/com.termux/files/usr/nix/store/xwvh7xpfjlq8hd8jxi10z5d9z5n0ydhn-termux-zstd-1.6.0-x86_64\"),(\"system\",\"x86_64-android\")])",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/3nsav485ryy8irwacj4xrsnr02jdywy5-termux-zstd-1.6.0-x86_64.drv",
+      "facadeDrvPath": "/data/data/com.termux/files/usr/nix/store/lkjyzsx9xh7scbj80cf17i845hn5q7m7-termux-zstd-1.6.0-x86_64.drv",
+      "hashInput": "51fdf5e21e663e6746fe6313dbea9c32b44e84cf4d83ee0b72808e08527a0bb8",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/xwvh7xpfjlq8hd8jxi10z5d9z5n0ydhn-termux-zstd-1.6.0-x86_64",
+      "package": "zstd",
+      "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/z/zstd/zstd_1.6.0_x86_64.deb",
+      "version": "1.6.0"
+    }
+  },
+  "recipeVersion": 4,
+  "schema": 1,
+  "storeDir": "/data/data/com.termux/files/usr/nix/store",
+  "system": "x86_64-android",
+  "toolchainDigest": "sha256:819b0a64f585ce603525271ffb360c1ffc17526a8fdf497d3b350cea70ded416",
+  "toolchainId": "termux-recipe-v4-x86_64-819b0a64f585ce60",
+  "tools": {
+    "bash": "bash",
+    "coreutils": "coreutils",
+    "dpkg-deb": "dpkg",
+    "findutils": "findutils",
+    "sed": "sed"
+  }
+}

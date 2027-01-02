@@ -4,6 +4,258 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
+## Recipe v4 RV4-3 — cierre de integración, migración y runtime privado (sesión 73, 2027-01-02)
+
+- **Estado Git**: rama `feat/recipe-v4-immutable-builders`, PR #14 draft
+  abierto y sin fusionar. Base `d6da47d036c7f2aba3d172e36583dd76f9e070ac`;
+  commit de código cualificado
+  `c178f888692336a3fe395381b8aed36b8f749b84`. `main` remoto, `v0.4.2-m22`
+  y su distribución pública siguen intactos.
+- **RV4-GAP-001 FIXED**: `scripts/recipe-v4-private-catalog.py` +
+  `ci/recipe-v4-full-catalog.sh`: snapshot con los 4 componentes obligatorios
+  (incluidos `.sig`), id canónico, snapshot firmado, toolchain+seed atados,
+  `candidate-info.json` schema 2 firmado y verificado con consumidores reales.
+- **RV4-GAP-002 FIXED**: `termux-nix-migrate-profile.py` migra elementos
+  canónicos v1/v2/v3 y legacy a la generación objetivo; selección explícita
+  `--package`/`--target-recipe-version`, preserva ajenos/prioridades/inactivos,
+  plan con identidades exactas, locks antes de leer y verificación de plan
+  obsoleto/mutación competidora.
+- **RV4-GAP-003 FIXED**: backup/rollback de `current`, catálogo/firmas, vista
+  estable de flake, registro, toolchain, `nix.conf` y activación; jamás
+  sobrescribe snapshots content-addressed; transacción durable
+  `.profile-migrate.tx` con recuperación idempotente.
+- **Catálogo completo + paridad Nix**: run `53233683048` **success** (x86_64
+  3073 y aarch64 3078 paquetes; 0 excluidos; `versionViolations=1`,
+  `closureConflicts=49`, ciclos 0; `catalogId` x86_64
+  `d73591eb…`, aarch64 `df40ab87…`). Paridad Nix 3073/3073 y 3078/3078 con 2
+  procesos por arquitectura; `installabilityClaimed=false`.
+- **Cualificación final**: run `53241292058` **success** sobre `c178f88`:
+  fast **52/52**, fast-selinux-sim **52/52**, proot **46 PASS / 0 FAIL / 6
+  SKIP** (GC no soportado por PRoot), migración real **18/18** en los tres
+  backends x86_64, y MicroVM aarch64 SELinux enforcing **31 PASS / 0 FAIL /
+  21 SKIP** en modo low-memory (256 MB, sin loopback; los 21 SKIP son pruebas
+  de evaluación/instalación de flake y cache cubiertas en fast/proot).
+  Bootstrap x86_64 sha256 `97c2a04c…`, aarch64 `5976ba6a…`; cache privada
+  firmada de 142 paquetes (285 paths) por arquitectura.
+- **Tests**: batería focalizada **Ran 267 tests in 61.983s, OK**; lint push
+  `53241292223` y PR `53241296831` success.
+- **Límites**: NPS-006 sigue STAGED; 16 KiB abierto; sin teléfono físico; sin
+  publicación. Evidencia completa en
+  `docs/evidence/recipe-v4-rv4-3-2027-01-01.md`.
+
+## Recipe v4 RV4-2 — catálogo privado completo, seed firmado y locks nativos (sesión 72, 2026-12-31)
+
+- **Estado Git**: rama `feat/recipe-v4-immutable-builders`, PR #14 draft
+  abierto y sin fusionar. Base `d6da47d036c7f2aba3d172e36583dd76f9e070ac`;
+  head previo `b8f7ca63723d4eae486da6e34da49fdbc47b7f36`; producción RV4-2
+  `72bbda8a6fd94897e9374601f51f021a4e98d990` más correcciones
+  `7bdce18`, `4830569`, `dfeedcc` y `d59eca5`. `main` remoto, `v0.4.2-m22`,
+  tags, Releases, Pages, S2 bindings y cachés públicas sin cambios.
+- **Locks RV4-2 (Nix revisión 6)**: `lockProfile()` usa
+  `PathLocks::lockPathsRecoveringStaleContent()` (flock exclusivo → verificación
+  `fstat`/`stat` dev+ino → `ftruncate` por descriptor solo bajo el flock →
+  reintento si el inodo es obsoleto); nunca trunca/desenlaza un lock activo de
+  otro proceso. `TermuxProfileLocks` declara `extLock` antes de `profileLock` y
+  el destructor resetea `profileLock` primero; el `lockFile()` externo se
+  reintenta hasta obtener el lock. Marcador nuevo:
+  `termux-nix-build m13 revision 6 patch0008-native-lock-recovery`
+  (`TERMUX_PKG_REVISION=6`). Regresiones runtime directas sobre `default.lock`
+  contaminado con PID (add/remove/rollback sin `pkg`), lock activo no truncado,
+  contención de perfiles alternativos + transacción bootstrap y orden de
+  liberación; tests estáticos en `tests/test_profile_lock_contract.py`.
+- **Catálogo privado completo**: v4 integrado en `gen-flake.py`
+  (directo/reuse/snapshot), `gen-batch-nix.py`, `catalog-checkpoint.py`,
+  `build-catalog.sh`, `repo-pilot.py`, `multirepo-catalog.py` y
+  `publish-cache.sh`. Selección explícita v1/v2/v3/v4 por paquete; metadata
+  obligatoria `recipeVersion`/`toolchainId`/`toolchainDigest`; `recipeSelection`,
+  `recipeV4Contract`, 54 `hiddenDrvs`, `catalogId` de procedencia. Los
+  catálogos sin v4 no cambian.
+  - x86_64: 3077 stanzas → 3071 expuestos/reconstruidos, 0 exclusiones,
+    `catalogId=6aedf2898d06064a3291c6a65d230d23a5f5037efb113909feef0f735e319724`,
+    `toolchainId=termux-recipe-v4-x86_64-819b0a64f585ce60`.
+  - aarch64: 3082 stanzas → 3076 expuestos/reconstruidos, 0 exclusiones,
+    `catalogId=05ead7a5e52dd72d2624d5684ad2bcdcc70ec14f3b7e5d5eef620eeb29bce57c`,
+    `toolchainId=termux-recipe-v4-aarch64-03cf65b9d0e641d5`.
+  - Motivos explícitos: `unresolved=[]`, `missing_dependencies=[]`,
+    `version_violations=1` (`tsduck-plugins` requiere `libtsduck =
+    3.45.4798-2`; índice ofrece `3.46.5001`), `closure_conflicts=49`, ciclos 0,
+    `gen-flake skipped=0`. No se redujo cobertura.
+- **Bootstrap/cache privada**: `recipe-v4-toolchain-seed.py` verifica
+  manifiesto/descriptor/export NAR/firmas Ed25519 e importa con `nix-store
+  --import` verificando 108 paths; `build-bootstrap.sh` lo integra con
+  `RECIPE_V4_TOOLCHAIN_{SEED,MANIFEST,EXPORT}`. `candidate-provenance.py`
+  schema 2 con bloque `toolchain` firmado; `release-policy.py` conserva sus
+  gates (`qualification_incomplete`, `promotionEligible=false`,
+  `stableReleaseReady=false`). Workflow privado `recipe-v4-catalog.yml` sube
+  solo artefactos de Actions.
+- **Migración mixta y rollback**: `termux-nix-migrate-profile.py` valida
+  generaciones v1–v4 y cierre lógico; `termux-nix migrate-profile` respalda
+  perfil/activación/catálogo/firma/caché, aplica con `--remove-element` atómico
+  cuando existe y `--rollback DIR` restaura y reactiva el estado previo.
+- **Verificación local**: batería focalizada de 12 módulos de test → **Ran 250
+  tests, OK**; suite completa con `tcr` → **Ran 1549 tests in 911.126s, OK
+  (skipped=1)**.
+- **CI verificada**: `recipe-v4-catalog` run `53078080760` **success**
+  (artefactos privados firmados x86_64/aarch64); `build` run `53080009175`
+  **success** (`nix_2.36.0-6_x86_64.deb` `51e2853e…`, `nix_2.36.0-6_aarch64.deb`
+  `d76486a3…`, ELF PASS); `baseline-regressions` run `53083323341` **success**
+  con `nix_build_run_id=53080009175`: PRoot/Fast/Fast-SELinux-sim **113/113**
+  y MicroVM aarch64 SELinux enforcing **53/53**, incluidas las regresiones de
+  recuperación nativa directa de `default.lock` contaminado, no truncado de
+  lock activo, contención de perfiles alternativos/bootstrap y orden de
+  liberación. `lint` push `53080177572` success. Evidencia en
+  `docs/evidence/recipe-v4-rv4-2-2026-12-31.md` y
+  `docs/evidence/recipe-v4-rv4-2/`.
+- **Límites**: NPS-006 sigue STAGED; limitación Android 16 KiB abierta; sin
+  tocar teléfono físico, sin Docker/QEMU/MicroVM/AVD local, sin publicar nada.
+
+## Cierre de gaps RV4-1 (2026-12-31, continuación de sesión 71)
+
+- **Estado**: rama `feat/recipe-v4-immutable-builders`, PR draft #14 abierto
+  y **sin merge**. `v0.4.2-m22` y `origin/main` intactos. `main` local tiene
+  el commit documental `e54a0e1` (misma redacción del serial; sin push).
+- **Commits nuevos sobre la cualificación previa**:
+  `5311025` (locks verificados por fd + EXT_LOCK antes de mutar),
+  `bbeb0df` (wrapper Python con flags agrupadas y opciones con argumento),
+  `c18b504` (serial -> `ANON-DEVICE-01`), `9655226` (rechazo de flags sin fd),
+  `6408b6c` (paths lógicos/canónicos), `3e1b87c` (fallback al build de la
+  rama), `b33bc88` (`spawnProgram` preserva fds de lock al invocar el hook) y
+  `e9b40d4` (test de retención de fds).
+- **Nix reconstruido real**: build run `53037473158` (push sobre `b33bc88`)
+  **success**; `nix_2.36.0-5_x86_64.deb` sha256
+  `45bab07bf0ba363b18a83196e8e1cf4794784e91d1ca84ff0337469cf3396e66`,
+  `nix_2.36.0-5_aarch64.deb` sha256
+  `32c533545d77f0e280ebd856b6c5b9c169cd35f77018c890f4c74408c7023c4f`;
+  marcador `termux-nix-build m13 revision 5 patch0008-lock-fd`. La cualificación
+  runtime usa este artefacto (store x86_64
+  `fqa99r8inm2inpr1wypvj6l6j00y0pqk-nix-2.36.0-termux`), no el Nix revisión 4
+  del bootstrap público.
+- **Locks nativos**:
+  - `termuxLockProfile` adquiere `EXT_LOCK` -> `<profile>.lock` antes de mutar;
+    `lockProfile` verifica el fd heredado por inodo + `flock` real.
+  - `pkg` exporta los fds 7/8; el hook y el Nix anidado solo omiten locks con
+    descriptor verificado. `termuxActivateProfile` retiene ambos fds con
+    `spawnProgram` + `FdRedirection`.
+  - Run `53058542659`: Fast/PRoot/SELinux simulado **3 × 94 PASS / 0 FAIL**,
+    incluyendo pkg -> bare `nix profile` -> pkg sobre el mismo perfil default,
+    activación, rollback nativo, bloqueo por `EXT_LOCK`, orden
+    `EXT_LOCK`->perfil y rechazo de flags sin fd/ fd inválido.
+  - MicroVM aarch64 enforcing job `164304988205`: **success**;
+    `RESULTADO: FAILS=0 PASS=44`;
+    `BASELINE_REGRESSION_SUMMARY_JSON={"backend":"microvm-aarch64-selinux-enforcing","failed":[],"ok":true,"passed":44,"total":44}`.
+- **Python**:
+  - Wrapper parsea flags agrupadas (`-BS`) y opciones con argumento (`-W`,
+    `-X`, `--check-hash-based-pycs`) antes de `-I`/`-E`/`-S`.
+  - Subprocesos aislados no heredan `PYTHONHOME`/`PYTHONPATH` inyectados.
+  - `nix run termux#python` es ejecución autónoma del store (no ve yt-dlp del
+    perfil, entorno limpio). Límite: wrapper solo cubre `$PREFIX/bin/python*`;
+    ejecutar el binario del store directamente no obtiene fusión del perfil.
+- **Privacidad**: serial físico sustituido por `ANON-DEVICE-01` en 41
+  ficheros rastreados (83 ocurrencias), conservando SM-G781U, Android 13 SDK
+  33, arm64-v8a/aarch64, 4 KiB, kernel 4.19.113, Seccomp 2 y SELinux
+  enforcing. Sin referencias a los hashes previos de los ficheros redactados;
+  checksums del repo verificados sin cambios. Sin reescribir historia ni tags.
+- **Verificación de cierre**:
+  - Build Nix (revisión 5): `53037473158` success, Validate ELF PASS.
+  - Baseline runtime + MicroVM final: `53058542659`; Fast/PRoot/SELinux sim
+    **94/94** cada uno; MicroVM aarch64 enforcing job `164304988205`
+    **44/44 PASS**.
+  - Lint push sobre `e9b40d4`: `53037626832` success,
+    `Ran 1528 tests in 556.518s` / `OK (skipped=15)`, ShellCheck OK.
+- **RV4-1**: lista para revisión/fusión posterior del PR #14 dentro de su
+  alcance acotado; **NPS-006 sigue STAGED** y no se declara resuelto para el
+  catálogo completo. Requisitos RV4-2 en `docs/RECIPE-V4.md` §8 (selección de
+  catálogo v4, flake canónico, bootstrap seeds, binary cache v4 firmada,
+  compatibilidad mixta, migración reversible de perfiles, rollback, transición
+  de distribución pública, integración reuse/snapshot/batch/repo-pilot y
+  cualificación nativa aarch64/payloads).
+- **Evidencia**: `docs/evidence/recipe-v4-2026-12-31.md` §5–§6,
+  `docs/PROFILE-LOCKS-AND-PYTHON.md`, `docs/PATCHES.md`.
+
+## Recipe v4 RV4-1 y correcciones base de locks/Python (2026-12-31, sesión 71)
+
+- **Estado Git**: rama `feat/recipe-v4-immutable-builders` sobre `main`
+  `d6da47d036c7f2aba3d172e36583dd76f9e070ac` (merge G
+  `2e107550d8b1dc26a54e2115af12a1ccba881f7e` preservado); sin merge a
+  `main` y sin cambios en la distribución pública (`v0.4.2-m22` sigue en
+  `5088563917c1ede8b7ed6cf00436c108faf3fb50`). PR draft:
+  <https://github.com/Leonisaurov/termux-nix/pull/14>.
+- **Recipe v4 / NPS-006 (sigue STAGED)**:
+  - Implementación compartida en `scripts/termux-recipe-v4.py`, integrada en
+    `scripts/termux-apt-to-nix.py` (`--recipe-version 4
+    --toolchain-manifest`), `scripts/gen-flake.py` (`--recipe-v4-toolchain`),
+    `scripts/build-catalog.sh` y `scripts/catalog-checkpoint.py`. Recetas
+    v1/v2/v3 intactas.
+  - Toolchain inmutable de 54 componentes (bash 5.3.20, dpkg 1.22.6-5,
+    coreutils 9.13, findutils 4.11.0, sed 4.10 + cierre `Depends`), construido
+    con la receta S1 v1 (bootstrap boundary sin ciclo). Manifiestos:
+    `toolchains/recipe-v4/{x86_64,aarch64}.json`; ids/digests
+    `termux-recipe-v4-x86_64-819b0a64f585ce60`
+    (`sha256:819b0a64f585ce603525271ffb360c1ffc17526a8fdf497d3b350cea70ded416`)
+    y `termux-recipe-v4-aarch64-03cf65b9d0e641d5`
+    (`sha256:03cf65b9d0e641d592496b9aee983225cd6b4238431a4b67f917eb1b95fbdc55`).
+  - Metadata congelada del piloto en `pilot/recipe-v4/Packages-{x86_64,aarch64}`
+    (7 paquetes: hello, libiconv, readline, ncurses, libandroid-support,
+    bzip2, libbz2) verificada contra el índice APT firmado.
+  - **Paridad real con Nix 2.36.0** en x86_64 y aarch64: 7/7 paquetes PASS
+    (`RESULTADO: PASS (paquetes=7, fallos=0)`), comparando builder, args,
+    env, inputDrvs, inputSrcs, ATerm del .drv, hash, drvPath, outPath y
+    referencias registradas.
+  - **Termux Runtime Fast/PRoot/SELinux simulado** (run `52954074247`):
+    `Termux Runtime proot`, `fast` y `fast-selinux-sim` success; comparación
+    cross-backend success con NAR hashes idénticos y coincidentes con host.
+    Pruebas negativas `mutableBashRejected`, `wrongToolchainDigest` y
+    `missingBuilder` PASS en los tres backends.
+  - **MicroVM aarch64 SELinux enforcing** (`job 163953365340`, run
+    `52954074247`): **success**; `RESULTADO: PASS microVM aarch64 SELinux
+    enforcing Recipe v4; paquetes= 7`, `selinux_enforcing_verified=true`,
+    `context=u:r:untrusted_app_27:s0:c1,c256,c512,c768`, `enforce=1`. Los 7
+    NAR hashes aarch64 coinciden entre los dos builds independientes.
+  - No se regeneró el catálogo público ni se publicó nada. El contrato de
+    migración RV4-2 está en `docs/RECIPE-V4.md` §8. NPS-006 no se declara
+    resuelto para el ecosistema completo.
+- **Correcciones base (independientes de Recipe v4)**:
+  - **Locks**: `scripts/termux-nix`, `scripts/termux-nix-profile-hook`,
+    `scripts/nix-bootstrap-init` y `scripts/termux-nix-bootstrap` dejaron de
+    escribir PIDs en `<profile>.lock` (PathLocks de Nix 2.36 exige size 0),
+    verifican inodo tras `flock`, recuperan locks contaminados truncando solo
+    con el flock exclusivo, y el parche 0008 adquiere el lock antes de fijar
+    `TERMUX_NIX_PROFILE_LOCKED=1` + `TERMUX_NIX_PROFILE_LOCKED_PATH=<profile>`.
+  - **Python**: `scripts/termux-nix-activate` enlaza `bin/python*` a un wrapper
+    gestionado con `PYTHONHOME=$PREFIX` y `exec -a "$0"`; un `sitecustomize.py`
+    privado limpia el entorno y fija `sys._base_executable` al intérprete del
+    prefijo. El postinst real de Python que borra `site-packages/pip` se
+    compensa re-enlazando solo `lib/python*/site-packages/*` ausentes de la
+    generación activa; directorios `materialized` ausentes se recrean.
+  - **Reproducción baseline** (run `52936420291`, bootstrap público
+    v0.4.2-m22): `reproduced: true`; `sys.prefix` apuntaba al store
+    (`lcq2fzhb…-termux-python-3.14.11-x86_64`), `python-msgpack` existía en
+    output y perfil pero `import msgpack` fallaba; `pkg install python-yt-dlp`
+    fallaba en postinst de `python-pip` (`ModuleNotFoundError: No module named
+    'pip'`).
+  - **Cualificación runtime** (run `52971832322`, commit `4f324e5`; también
+    verde en `52954122748`/`52952253696`):
+    Termux Runtime proot/fast/fast-selinux-sim **3 × 59 PASS / 0 FAIL** con
+    Nix 2.36.0 real; cubre locks, recuperación de lock contaminado, interop
+    pkg/native Nix/rollback, Python (pip, yt-dlp, módulos puros, extensiones
+    nativas, `.pth`, venv, aislamiento del store, remove/rollback) y concurrencia.
+    Lint final en `52971834096` y `52971844803` success
+    (**1523 tests OK, skipped=15**).
+  - **MicroVM aarch64 SELinux enforcing** (`job 164013668469`, run
+    `52971832322`): **success**; `RESULTADO: PASS baseline MicroVM aarch64
+    SELinux enforcing`; `BASELINE_REGRESSION_SUMMARY_JSON={"backend":"microvm-aarch64-selinux-enforcing","failed":[],"ok":true,"passed":26,"total":26}`;
+    `selinux_enforcing_verified=true`,
+    `context=u:r:untrusted_app_27:s0:c1,c256,c512,c768`, `enforce=1`,
+    `enforce_boot=1`, `pty=true`, `accel=tcg`.
+- **Límites**: no se ejecutó teléfono físico; el binario Nix de los bootstraps
+  públicos v0.4.2-m22 conserva el compilado previo del parche 0008 (la fuente
+  corregida se cualifica al reconstruirlo); la brecha 16 KiB Android sigue
+  abierta; no se publicó ni promovió ninguna release.
+- **Evidencia**: `docs/RECIPE-V4.md`,
+  `docs/PROFILE-LOCKS-AND-PYTHON.md`,
+  `docs/evidence/recipe-v4-2026-12-31.md`; ADR
+  `docs/adr/0013-recipe-v4-immutable-builder-toolchain.md`.
+
 ## Integración final Workstream G y cierre consolidado A–G (2026-12-31, sesión 70)
 
 - **Estado Git**: PR #13 (`fix/audit-general-robustness`,
@@ -30,7 +282,7 @@ criterios de aceptación.
   `mergedAt=2026-12-31T06:50:41Z`, base `8f92221…`, head `f8ec3a1…`.
 - **Cualificación G preservada (reutilizada, no repetida)**: suite completa
   **1493 tests, OK (skipped=1)**; batería focalizada G **65 tests, OK**;
-  validación física acotada en SM-G781U `RFCNB036HWV` (Android 13, aarch64,
+  validación física acotada en SM-G781U `ANON-DEVICE-01` (Android 13, aarch64,
   4 KiB) **31 PASS / 0 FAIL**; `lint` push `52903519311`, `lint` PR
   `52903567096` y sobre `f8ec3a1` push `52915657859` / PR `52915664697`
   **success**; `catalog` push `52903519380` **success** (`catalog`/`release`
@@ -114,7 +366,7 @@ se preserva.
 2. **Entornos de ejecución cualificados.**
    - Host Ubuntu y GitHub Actions: unitarios, lint, CI no publicante,
      candidatos privados firmados y AVD x86_64 4 KiB de las sesiones previas.
-   - Teléfono físico **SM-G781U `RFCNB036HWV`** (Android 13 SDK 33, aarch64,
+   - Teléfono físico **SM-G781U `ANON-DEVICE-01`** (Android 13 SDK 33, aarch64,
      kernel 4.19.113, **PAGE_SIZE=4096**, SELinux Enforcing, Seccomp 2):
      A (fresh install autorizada con `pm clear`), A+C (swap/rollback/restore,
      Vim/Neovim, concurrencia), B+D (dependencias, runtime nativo),
@@ -239,7 +491,7 @@ se preserva.
   (`catalog`/`release` skipped); `bootstrap-parity-qual` dispatch
   `52905361830` success (x86_64 + aarch64). Sin publicación ni cambios en
   `main`/tags/Releases/Pages/caché/bindings públicos.
-- **Validación física acotada (SM-G781U `RFCNB036HWV`, 2026-12-31)**: con el
+- **Validación física acotada (SM-G781U `ANON-DEVICE-01`, 2026-12-31)**: con el
   teléfono conectado y autorizado por el usuario se ejecutaron 31 comprobaciones
   en Termux real (28 + 3), **31 PASS / 0 FAIL**, cubriendo GEN-001, JSON inválido en
   `termux-nix`/closure/env/bootstrap, recepción de errores de recorrido y
@@ -257,7 +509,7 @@ se preserva.
 ## Workstream E — cualificación física y fusión en `main` (2026-12-31, sesión 68)
 
 - **Estado Git**: PR #12 (`fix/audit-profile-performance`) fusionado en `main` con merge commit `3caaefa562c0168f6daefa0cae220287dbc6178d` (padres `1455ce0b432e95450f163e7e660fa8e2592c32fc` + `bfacbd5d8ef5436adcb5d4d1f7f234f0f3942cf0`), sin squash/rebase/force-push; la rama se conserva en `bfacbd5…`. Producción E `8f2e2d508d8af1239032eec7dc92987a69ea5e5f`; evidencia física `e967c5e` y `bfacbd5`. `main` local y remoto sincronizados; `v0.4.2-m22` sigue en `5088563917c1ede8b7ed6cf00436c108faf3fb50`.
-- **Cualificación física SM-G781U `RFCNB036HWV`** (Android 13 SDK 33, `arm64-v8a`, `PAGE_SIZE=4096`, kernel `4.19.113` aarch64): se desplegó de forma reversible el artefacto CI `nix_2.36.0-4_aarch64.deb` sha256 `5edd58fc0860460a18edf46978cd6af22e49d815bd660c823ffabdf133617810` del build PR `52860767972` (`headSha=8f2e2d5`). `strings` del binario aarch64 contiene `remove-element` y la descripción del flag; se registró en el store real como `qyzyf6gqv2l37lvjafl4xir3pgg843b0-nix-2.36.0-termux` (`termux-meta` 2.36.0-4), con `nix-store --verify-path` rc=0 y enlaces de prefijo apuntando a él. Los scripts de la rama desplegados tenían hashes `termux-nix f78e6252…`, `termux-nix-activate 00758221…`, `termux-nix-closure.py 680fdcb1…`, `termux-nix-profile-hook c269919c…`.
+- **Cualificación física SM-G781U `ANON-DEVICE-01`** (Android 13 SDK 33, `arm64-v8a`, `PAGE_SIZE=4096`, kernel `4.19.113` aarch64): se desplegó de forma reversible el artefacto CI `nix_2.36.0-4_aarch64.deb` sha256 `5edd58fc0860460a18edf46978cd6af22e49d815bd660c823ffabdf133617810` del build PR `52860767972` (`headSha=8f2e2d5`). `strings` del binario aarch64 contiene `remove-element` y la descripción del flag; se registró en el store real como `qyzyf6gqv2l37lvjafl4xir3pgg843b0-nix-2.36.0-termux` (`termux-meta` 2.36.0-4), con `nix-store --verify-path` rc=0 y enlaces de prefijo apuntando a él. Los scripts de la rama desplegados tenían hashes `termux-nix f78e6252…`, `termux-nix-activate 00758221…`, `termux-nix-closure.py 680fdcb1…`, `termux-nix-profile-hook c269919c…`.
 - **Resultados físicos** (prefijo/perfil controlados en `$HOME/we-qual/sandbox/usr`, store real, binario nativo real, el perfil real no se mutó):
   - **PERF-005**: plan S1 con retirada de `weperf-dep 1.0` + alta de `2.0` mediante una sola llamada nativa `nix profile add --remove-element … -- …` (sin `profile remove`), una única generación visible nueva (`default-5-link` → `default-7-link`, intermedia `default-6-link` retirada), manifiesto final de 24 elementos con `weperf-app`/`dep2` y sin `dep1`, entrada canónica `zlib` preservada; rollback nativo rc=0 (`switching profile from version 7 to 5`), perfil y `activation.current` en `bqvrv3v1…-profile`; locks libres y sin autointerbloqueo.
   - **PERF-001**: calentamiento full con 22 raíces; adición pequeña `mode=incremental-add`, `roots_total=23`, `roots_submitted=1`, `query_invocations=1`; no-op repetido `mode=cache`, 0 consultas y 0 generaciones; invalidación de caché → full 23 raíces; reemplazo/retirada → full 23 raíces y manifiesto correcto.
@@ -295,7 +547,7 @@ se preserva.
 - **Implementación**: `s2-candidate-v2.yml` exporta/subir NARs privados S2 v2 a Actions (sin tocar bindings/caché pública); test asociado. Sin otros cambios de producto.
 - **Aplicabilidad**: bootstrap F1 (`52735352023`/`52735356865`), repair `52735361266` y bindings S2 v2 F1 siguen aplicables; ruta schema 2 regenerada y verificada en runs `52830544884`/`52832010589` (`publish=false`, firmas/pin OK). S2 v2 aarch64 run `52832005764` reproduce 12/12 identidades y exporta NARs privados; `s2-v2-promotion` rc=2 sin cualificación nativa.
 - **Política**: evaluación sobre candidatos reales con evidencia solo de casos host → `qualification_incomplete`, no elegible; publicación denegada; `v0.4.2-m22` binding verificado.
-- **Sesión física ejecutada (SM-G781U `RFCNB036HWV`, Android 13 aarch64 4 KiB)**: firmas/hashes en dispositivo OK; `prepare`+`install --swap` con bootstrap F1 `a08d00ee…` rc=0 y procedencia/flake coherentes (`v0.4.2-m22-66-gbfde358`); `nix-store --import` del export S2 v2 (26 paths) y matriz nativa 12/12 OK (intérprete `/system/bin/linker64`, RUNPATH Android/store con dependencias presentes, sin wrappers shell, pruebas funcionales y `dlopen` OK); rollback rc=0 al B+D (`01600cbd…`, `v0.4.2-m22-62-g20df428`), limpieza de `usr-f3`/staging y `$PREFIX-n` intacto. Logs en `docs/evidence/workstream-f3-2026-12-30-physical/`.
+- **Sesión física ejecutada (SM-G781U `ANON-DEVICE-01`, Android 13 aarch64 4 KiB)**: firmas/hashes en dispositivo OK; `prepare`+`install --swap` con bootstrap F1 `a08d00ee…` rc=0 y procedencia/flake coherentes (`v0.4.2-m22-66-gbfde358`); `nix-store --import` del export S2 v2 (26 paths) y matriz nativa 12/12 OK (intérprete `/system/bin/linker64`, RUNPATH Android/store con dependencias presentes, sin wrappers shell, pruebas funcionales y `dlopen` OK); rollback rc=0 al B+D (`01600cbd…`, `v0.4.2-m22-62-g20df428`), limpieza de `usr-f3`/staging y `$PREFIX-n` intacto. Logs en `docs/evidence/workstream-f3-2026-12-30-physical/`.
 - **Siguiente**: gates aún no ejercitados (Vim/Neovim funcional, emulador Android 4 KiB, casos de política fresh-install/migration/S2 v1 compat, x86_64 nativo/16 KiB) y falta firma de producción de evidencia de cualificación; `nativeExecutionQualified` sigue false. Detalle y hashes en `docs/evidence/workstream-f3-2026-12-30.md` y `PROGRESS.md` sesión 65. No fusionar ni publicar; NPS-006 STAGED; 16 KiB BLOCKED.
 
 ## Workstream F1 — candidatos privados coherentes y S2 v2 privado (2026-12-30, sesión 63)
@@ -347,7 +599,7 @@ se preserva.
   `termux-nix-bootstrap`
   `f692db9d04bac24a04c87655cd0c783c1adef8efdafea6436c256f924ded09aa`;
   firmas Ed25519 y hashes verificados.
-- **Cualificación física limpia final (PASS)**: SM-G781U `RFCNB036HWV`,
+- **Cualificación física limpia final (PASS)**: SM-G781U `ANON-DEVICE-01`,
   `pm clear com.termux` autorizado, prerrequisitos, `prepare`/`install --swap
   --yes` rc=0; 17/17 comprobaciones del cualificador con 106 semillas + 3
   propios. Vim/Neovim/hello/bsdtar instalados y ejecutados, cierre de Vim con
@@ -382,7 +634,7 @@ se preserva.
   helper embarcado `7af8df8a5776160a29f6bb02cfc3b5764b7cfa472f8d11ace2d7b20727ccc294`
   y activador `cf00c4b6c3f6279bfc78f1a1a18688373bac79121d7e5b8955bfee8a77a7fa26`
   en ambos tarballs.
-- **Validación física limpia focalizada (PASS)**: SM-G781U `RFCNB036HWV`
+- **Validación física limpia focalizada (PASS)**: SM-G781U `ANON-DEVICE-01`
   (Android 13 SDK 33, aarch64, 4 KiB, Seccomp 2, SELinux enforcing, Termux
   `0.119.0-beta.3`); `pm clear` autorizado + prerrequisitos + `prepare`
   (firma/manifiesto/sha256 verificados) + `install --swap --yes` rc=0;
@@ -470,7 +722,7 @@ se preserva.
 - **Estado Git de partida**: `HEAD == origin/main == bb7223d67eb99bbb23356690470d62afea236f7a`,
   árbol limpio; evidencia nueva en
   `docs/evidence/m22/handoff-physical-verification-2026-12-26/`.
-- **Resultado**: **PHYSICAL HANDOFF VERIFIED** en SM-G781U (`RFCNB036HWV`,
+- **Resultado**: **PHYSICAL HANDOFF VERIFIED** en SM-G781U (`ANON-DEVICE-01`,
   Android 13) con hashes exactos de `bb7223d` y staging 230/230 ficheros.
 - **Antes**: teléfono en línea base M21 restaurada e idéntica a
   `restored-m21-verify.json` (perfil `default-1-link -> 7hhnsb48…`, hashes
@@ -571,7 +823,7 @@ se preserva.
   `pkg` `a1e8a720…`.
 - **Staging exacto**: `git archive bed489f … scripts nix keys` sha
   `d9b7afb8…`, 230/230 hashes verificados en dispositivo (`$HOME/tn-final-src`).
-- **Ciclo real en SM-G781U `RFCNB036HWV`** (Android 13 SDK 33, Termux
+- **Ciclo real en SM-G781U `ANON-DEVICE-01`** (Android 13 SDK 33, Termux
   `0.119.0-beta.3` 1022, Nix 2.36.0, Python 3.14.11):
   - Upgrade producción `device-candidate-install.sh $HOME/tn-final-src` rc=0;
     backup `…20261226T101118Z`; candidato
@@ -662,7 +914,7 @@ se preserva.
   conservado); este bloque incluye código/tests/evidencia/documentación de la
   cualificación física autorizada. `pins/`, `v0.4.0-m22`, tags, releases y
   artefactos estables intactos; candidato NO promovido; sin rebuilds ni GC.
-- **Resultado**: **CUALIFICADO en Samsung SM-G781U `RFCNB036HWV`** sobre
+- **Resultado**: **CUALIFICADO en Samsung SM-G781U `ANON-DEVICE-01`** sobre
   línea base M21 limpia creada tras `pm clear com.termux` autorizado y
   bootstrap oficial `v0.3.0-m21` verificado (sha `d39274cf…`, manifiesto
   `0c2af439…` + firma OK). Evidencia previa del dispositivo preservada en
@@ -734,7 +986,7 @@ se preserva.
 - **Resultado**: **BLOQUEADO por ausencia de línea base M21 física segura**.
   No se ejecutó upgrade, rollback ni restauración en el dispositivo y no se
   mutó el estado estable (solo inspección de solo lectura).
-- **Dispositivo (solo lectura)**: SM-G781U `RFCNB036HWV`, Android 13 SDK 33,
+- **Dispositivo (solo lectura)**: SM-G781U `ANON-DEVICE-01`, Android 13 SDK 33,
   `arm64-v8a`, `com.termux 0.119.0-beta.3` (1022), Nix 2.36.0, prefijo
   `/data/data/com.termux/files/usr`; único `com.termux` en usuario 0; usuario
   150 Secure Folder inaccesible (`SecurityException`); `run-as` no permitido.
@@ -813,7 +1065,7 @@ se preserva.
   en su elemento `termux-nix` al candidato `kpdls333…`; no hay GC-root directo
   en `var/nix/gcroots`, pero los enlaces de generación del perfil son roots, así
   que no es huérfano obsoleto demostrado. No se borró ni se ejecutó GC.
-- **Dispositivo físico**: ADB conectado (`RFCNB036HWV`, SM-G781U), solo
+- **Dispositivo físico**: ADB conectado (`ANON-DEVICE-01`, SM-G781U), solo
   inspección de lectura; su perfil vivo no es línea base M21 limpia (gestor/
   metadatos M22 estables, `maintenance.migrated` presente). Validación física
   del ciclo M21→M22 **pendiente**; no se alteró el estado estable. Sprint 6
@@ -837,7 +1089,7 @@ se preserva.
   tests.test_activation_lifecycle tests.test_activation_fault_recovery
   tests.test_compat_gate -q` → **44 OK** (152.708 s); payload solo 7 OK;
   `bash -n`, `py_compile`, `fish -n`, `git diff --check` OK.
-- **Procedencia cerrada en las cuatro capas** (SM-G781U `RFCNB036HWV`,
+- **Procedencia cerrada en las cuatro capas** (SM-G781U `ANON-DEVICE-01`,
   Android 13, `arm64-v8a`, `com.termux 0.119.0-beta.3`):
   código fuente `scripts/termux-nix-activate` sha `35e0a1d3…` con fix
   (`_dir_ok_no_symlink`=3, `real_dir_no_symlink`=2) → payload de producción
@@ -881,7 +1133,7 @@ se preserva.
   `tests/test_activation_cache_integrity.py`) y este bloque documental. Árbol
   limpio; `v0.4.0-m22`, `pins/` y releases intactos; sin rebuild de
   Nix/LLVM/Neovim/OpenSSL/bootstrap ni suite completa de 282 tests.
-- **Defecto real**: en SM-G781U `RFCNB036HWV` (Android 13, Termux
+- **Defecto real**: en SM-G781U `ANON-DEVICE-01` (Android 13, Termux
   `0.119.0-beta.3`) el perfil real contiene directorios de paquete enlazados
   (`etc/termux -> generación -> store`, `etc/tls-3`, `glibc/var/krb5kdc`);
   `_cache_dir_dirs`/`cache_expected_dirs` los sellaban atravesando symlinks y
@@ -948,7 +1200,7 @@ se preserva.
   conteos) en `docs/evidence/m22/sprint4-2026-12-25.md`; corrige la
   ambigüedad `2.975/1.834 s` de Sprint 3 en
   `docs/evidence/m22/sprint3-2026-12-25.md`.
-- **Fallo de dispositivo**: SM-G781U `RFCNB036HWV` desconectado (`adb devices`
+- **Fallo de dispositivo**: SM-G781U `ANON-DEVICE-01` desconectado (`adb devices`
   vacío): **sin validación física de Sprint 4**. Preparado y no ejecutado
   `scripts/device-sprint4-check.fish` (~5 min, sin reset/reinstalar
   bootstrap/borrar Store): fixture sintético (fresca, no-op hit, índice
@@ -995,7 +1247,7 @@ se preserva.
   remove/rollback solo tienen cota local; falta ejecutar la prueba física
   agrupada (un no-op, add/remove, rollback y enlace externo) y restaurar el
   estado.
-- **Siguiente**: cuando reconecte el SM-G781U `RFCNB036HWV`, validar mínima y
+- **Siguiente**: cuando reconecte el SM-G781U `ANON-DEVICE-01`, validar mínima y
   agrupadamente con logs a disco y restaurar; registrar tiempos reales.
   Después, solo con autorización explícita, considerar promoción.
 
@@ -1032,7 +1284,7 @@ se preserva.
   `test_m13_profile` 46 OK; `test_tools_payload`+pkg_frontend+native_ux+
   p2_compat+build_candidate_flake+android_update_flow 62 OK; sintaxis
   `bash -n`/`fish -n`/`py_compile`/`git diff --check` OK.
-- **Validación física** (SM-G781U `RFCNB036HWV`, logs
+- **Validación física** (SM-G781U `ANON-DEVICE-01`, logs
   `$HOME/termux-nix-validation-20261225T071853Z`, backup
   `termux-nix-candidate-backup-20261225T071632Z`, resumen
   `$HOME/tn-sprint-validation-4.out`): `RESULT: OK`, exit 0. Neovim (run/
@@ -2632,7 +2884,7 @@ guía web: `site/index.html`
   - `python3 -m unittest tests.test_gen_flake tests.test_native_ux tests.test_repair_package tests.test_pkg_frontend tests.test_p2_compat tests.test_compat_gate tests.test_build_candidate_flake -q` → **84 OK** (14.06s).
   - `python3 -m unittest tests.test_activation tests.test_activation_perf -q` → **115 OK** (217.53s; log `/tmp/opencode/activation-tests.log`, warnings ResourceWarning preexistentes en tests de señales).
   - `python3 -m py_compile` de scripts nuevos/modificados, `bash -n` de `termux-nix`, `termux-nix-activate`, `device-candidate-install.sh`, `repair-runtime.sh`, `fish -n scripts/device-validate-candidate.fish` y `git diff --check`: OK.
-- **Validación física ya realizada (Samsung SM-G781U `RFCNB036HWV`, Android 13, arm64-v8a, Termux oficial)** sobre flake candidato `$HOME/tn-candidate-flake` (generado desde `$HOME/tn-cand-src`; `termuxpkgsSha256=7e95a00a…`):
+- **Validación física ya realizada (Samsung SM-G781U `ANON-DEVICE-01`, Android 13, arm64-v8a, Termux oficial)** sobre flake candidato `$HOME/tn-candidate-flake` (generado desde `$HOME/tn-cand-src`; `termuxpkgsSha256=7e95a00a…`):
   - `nix eval`: neovim `mainProgramPath=bin/nvim`; app `openssl` → `.../g5nh0srfm1np7dyj5dqxjjp6p6zlc8h4-termux-openssl-tool-1_4.1.1-aarch64/bin/openssl`; neovim repair `p8hgb75ymyzjc5hz1jl6ifnlzplcybzw-termux-neovim-0.13.0-1-aarch64-termux-repair` (base `q83vmzl…`), vim repair `w3znbc5vqk53b5gv8gvpz3g075x51hdf-termux-vim-9.2.1550-aarch64-termux-repair`.
   - `nix run path:$HOME/tn-candidate-flake#neovim -- --version` (y `nix shell ...#neovim --command nvim --version`) → `NVIM v0.13.0`, `LuaJIT 2.1.1795877850`; también con entorno limpio `env -i`.
   - Lua/headless: `Lua 5.1`, `lpeg true table`, tree-sitter c/lua cargan; parse real C root `translation_unit`, Lua root `chunk`.
@@ -2650,7 +2902,7 @@ guía web: `site/index.html`
 
 - **Estado Git**: `origin/main` al día tras este bloque documental; commits nuevos `187aa33` (filtro `builtins.pathExists` en `libDirsFor`), `8efb664` (equivalencia real en `stale_store_links_exist` + test), `09e6c87` (smoke `pkg ins` sin argumentos en script de dispositivo). Árbol limpio; `v0.4.0-m22` y `pins/` intactos; candidato NO promovido a estable.
 - **Gate en dispositivo**: `scripts/compat-gate.py` sobre el candidato con outputs repair nuevos (`zgfiw9am…-neovim-repair`, `wyzm9kv8…-vim-repair`) → `compat-gate: OK (5 checks)` (`catalog_apps`, `editors_metadata`, `editors_wrappers`, `pkg_protection`, `activation`). La sesión previa había detectado que el output neovim viejo no tenía `$out/lib` y el cierre incluía `tree-sitter-parsers` sin `lib/`; corregido en `187aa33` y `repair-runtime.sh`.
-- **Validación física final** (SM-G781U `RFCNB036HWV`, Android 13, arm64-v8a, Termux oficial, flake candidato `$HOME/termux-nix-candidate-flake`, backup `termux-nix-candidate-backup-20261225T062441Z`; logs `$HOME/termux-nix-validation-20261225T062449Z`):
+- **Validación física final** (SM-G781U `ANON-DEVICE-01`, Android 13, arm64-v8a, Termux oficial, flake candidato `$HOME/termux-nix-candidate-flake`, backup `termux-nix-candidate-backup-20261225T062441Z`; logs `$HOME/termux-nix-validation-20261225T062449Z`):
   - `RESULT: OK`: `nvim_run_version`, `nvim_shell_version`, `nvim_functional` (Lua 5.1+LPeg+tree-sitter C/Lua), `nvim_develop`, `vim_start`, `vim_edit`, `openssl_version` 4.1.1, `openssl_sha256` abc correcto, `pkg_ins_alias` (sin args, rc=1 esperado, no toca perfil), `indep_*` (add/list/remove/rollback), `existing_c_project`, `profile_restored`, `candidate_restored`.
   - Perfil principal: `main_remove_hello` **66.446 s rc=0** (antes con doble activación: 147.760 s), `main_rollback_hello` **33.717 s rc=0** (antes 86.851 s), `main_noop` **5.118 s rc=0** (estable previo: 30–45 s en logs de validación).
   - Journal: 15.770 líneas antes → 15.785 (+15) tras remove → 15.800 (+15) tras rollback → 15.800 (0) tras noop; 5.135.441 bytes finales. Cada `pkg remove`/`rollback` registra una sola activación, sin `re-activando` ni compactación 30k→15k.

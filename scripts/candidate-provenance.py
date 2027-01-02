@@ -32,7 +32,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import importlib.util
+import importlib.util  # noqa: F401
 import json
 import re
 import subprocess
@@ -47,12 +47,19 @@ COMMIT = re.compile(r"^[0-9a-f]{40}$")
 STORE_DIR = "/data/data/com.termux/files/usr/nix/store"
 
 KIND = "termux-nix-private-candidate"
-SCHEMA = 1
+SCHEMA = 2
+LEGACY_SCHEMAS = (1,)
 
 REQUIRED_KEYS = {
     "schema", "kind", "private_only", "published", "not_stable",
     "stable_release", "source", "flake", "arch", "system", "store_dir",
     "created", "base", "snapshot", "components",
+}
+REQUIRED_KEYS_V2 = REQUIRED_KEYS | {"toolchain"}
+TOOLCHAIN_KEYS = {
+    "required", "recipeVersion", "toolchainId", "toolchainDigest",
+    "manifestSha256", "exportSha256", "exportSize", "initialTrust",
+    "importMechanism",
 }
 SOURCE_KEYS = {"commit", "ref", "termuxpkgs_sha256"}
 FLAKE_KEYS = {
@@ -62,6 +69,17 @@ FLAKE_KEYS = {
 BASE_KEYS = {
     "snapshot", "generated", "catalog_sha256", "flake_sha256",
     "termuxpkgs_sha256",
+}
+DEFAULT_TOOLCHAIN = {
+    "required": False,
+    "recipeVersion": 4,
+    "toolchainId": "",
+    "toolchainDigest": "",
+    "manifestSha256": "",
+    "exportSha256": "",
+    "exportSize": 0,
+    "initialTrust": "keys/catalog-metadata.pub.pem",
+    "importMechanism": "historical-s1-recipe-v1-seed",
 }
 
 
@@ -167,7 +185,8 @@ def catalog_provenance(flake_dir: Path) -> tuple[dict, dict]:
 def build_info(*, arch: str, source_commit: str, source_ref: str,
                source_tp_hash: str, flake_dir: Path, snapshot: dict,
                components: dict, base: dict, created: str,
-               store_dir: str = STORE_DIR) -> dict:
+               store_dir: str = STORE_DIR,
+               toolchain: dict | None = None) -> dict:
     if not COMMIT.match(source_commit):
         raise ProvenanceError(f"source_commit inválido: {source_commit!r}")
     if not isinstance(source_ref, str):
@@ -216,6 +235,8 @@ def build_info(*, arch: str, source_commit: str, source_ref: str,
         },
         "snapshot": snapshot.get("snapshot", ""),
         "components": components,
+        "toolchain": dict(toolchain) if toolchain is not None
+        else dict(DEFAULT_TOOLCHAIN),
     }
     validate_info(info)
     return info
@@ -224,14 +245,44 @@ def build_info(*, arch: str, source_commit: str, source_ref: str,
 def validate_info(doc) -> dict:
     if not isinstance(doc, dict):
         raise ProvenanceError("candidate-info no es un objeto")
-    if set(doc) != REQUIRED_KEYS:
-        missing = sorted(REQUIRED_KEYS - set(doc))
-        extra = sorted(set(doc) - REQUIRED_KEYS)
+    schema = doc.get("schema")
+    if type(schema) is not int or schema not in (SCHEMA, *LEGACY_SCHEMAS):
+        raise ProvenanceError("candidate-info schema/kind inesperado")
+    expected_keys = REQUIRED_KEYS if schema in LEGACY_SCHEMAS \
+        else REQUIRED_KEYS_V2
+    if set(doc) != expected_keys:
+        missing = sorted(expected_keys - set(doc))
+        extra = sorted(set(doc) - expected_keys)
         raise ProvenanceError(
             f"candidate-info claves inesperadas (faltan={missing}, sobran={extra})")
-    if type(doc.get("schema")) is not int or doc.get("schema") != SCHEMA \
-            or doc.get("kind") != KIND:
+    if doc.get("kind") != KIND:
         raise ProvenanceError("candidate-info schema/kind inesperado")
+    if schema == SCHEMA:
+        tc = doc.get("toolchain")
+        if not isinstance(tc, dict) or set(tc) != TOOLCHAIN_KEYS:
+            raise ProvenanceError(
+                "candidate-info.toolchain ausente o con claves inesperadas")
+        if tc.get("required") is False:
+            pass
+        elif tc.get("required") is True:
+            if tc.get("recipeVersion") != 4:
+                raise ProvenanceError(
+                    "toolchain.recipeVersion debe ser 4")
+            for key in ("toolchainId", "initialTrust", "importMechanism"):
+                if not isinstance(tc.get(key), str) or not tc[key]:
+                    raise ProvenanceError(f"toolchain.{key} inválido")
+            for key in ("manifestSha256", "exportSha256"):
+                if not isinstance(tc.get(key), str) \
+                        or not HEX64.match(tc[key]):
+                    raise ProvenanceError(f"toolchain.{key} inválido")
+            if type(tc.get("exportSize")) is not int \
+                    or tc["exportSize"] <= 0:
+                raise ProvenanceError("toolchain.exportSize inválido")
+            if not isinstance(tc.get("toolchainDigest"), str) \
+                    or not tc["toolchainDigest"].startswith("sha256:"):
+                raise ProvenanceError("toolchain.toolchainDigest inválido")
+        else:
+            raise ProvenanceError("toolchain.required debe ser booleano")
     # Un candidato privado nunca puede presentarse como publicado/estable.
     if doc.get("private_only") is not True or doc.get("published") is not False:
         raise ProvenanceError("candidate-info debe ser private_only=true y published=false")
@@ -391,7 +442,55 @@ def verify_info(doc: dict, *, fixture_dir: Path | None = None,
         if sha256_file(flake_dir / "catalog.json") != doc["flake"]["catalog_sha256"]:
             raise ProvenanceError(
                 "catalog.json del flake no coincide con candidate-info")
+    if doc.get("schema") == SCHEMA \
+            and (doc.get("toolchain") or {}).get("required") is True \
+            and fixture_dir is not None:
+        tc = doc["toolchain"]
+        manifest_path = fixture_dir / "recipe-v4-toolchain.json"
+        export_path = fixture_dir / "toolchain-export.nar"
+        if not manifest_path.is_file():
+            raise ProvenanceError(
+                f"falta {manifest_path.name} en el fixture del candidato")
+        if not export_path.is_file():
+            raise ProvenanceError(
+                f"falta {export_path.name} en el fixture del candidato")
+        if sha256_file(manifest_path) != tc["manifestSha256"]:
+            raise ProvenanceError(
+                "recipe-v4-toolchain.json no coincide con candidate-info")
+        if sha256_file(export_path) != tc["exportSha256"]:
+            raise ProvenanceError(
+                "toolchain-export.nar no coincide con candidate-info")
+        if export_path.stat().st_size != tc["exportSize"]:
+            raise ProvenanceError(
+                "tamaño de toolchain-export.nar no coincide con candidate-info")
+        mod = _load_recipe_v4_module()
+        try:
+            manifest = mod.load_toolchain(
+                manifest_path, arch=doc["arch"],
+                system=f"{doc['arch']}-android")
+        except Exception as exc:
+            raise ProvenanceError(
+                f"manifiesto de toolchain inválido: {exc}") from exc
+        if manifest.get("toolchainId") != tc["toolchainId"] \
+                or manifest.get("toolchainDigest") != tc["toolchainDigest"]:
+            raise ProvenanceError(
+                "identidad del toolchain no coincide con candidate-info")
+        boundary = manifest.get("bootstrapBoundary") or {}
+        if boundary.get("independentOfRecipeV4") is not True:
+            raise ProvenanceError(
+                "toolchain Recipe v4 sin frontera de bootstrap independiente")
     return doc
+
+
+def _load_recipe_v4_module():
+    path = ROOT / "scripts" / "termux-recipe-v4.py"
+    spec = importlib.util.spec_from_file_location(
+        "recipe_v4_candidate_provenance", path)
+    if spec is None or spec.loader is None:
+        raise ProvenanceError(f"no se pudo cargar {path}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def verify_candidate(*, candidate_info: Path, sig: Path | None = None,
@@ -414,6 +513,11 @@ def verify_candidate(*, candidate_info: Path, sig: Path | None = None,
             for name in ("snapshot.json", "termux-flake.tar.gz", "catalog.tsv"):
                 verify_signature(pubkey, fixture_dir / name,
                                  fixture_dir / f"{name}.sig")
+            if doc.get("schema") == SCHEMA \
+                    and (doc.get("toolchain") or {}).get("required") is True:
+                verify_signature(
+                    pubkey, fixture_dir / "recipe-v4-toolchain.json",
+                    fixture_dir / "recipe-v4-toolchain.json.sig")
     return verify_info(doc, fixture_dir=fixture_dir, flake_dir=flake_dir,
                        repo_root=repo_root, expected_commit=expected_commit)
 

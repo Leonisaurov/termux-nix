@@ -1,0 +1,254 @@
+name: recipe-v4-catalog
+
+# Generación PRIVADA del catálogo completo Recipe v4 (x86_64 y aarch64),
+# con toolchain S1 v1 fijado por manifiesto, seed export y artefactos
+# firmados. No publica nada: no toca main, Releases, tags, Pages, bindings
+# S2 ni binary cache públicas. Todos los resultados son artefactos privados
+# de GitHub Actions.
+on:
+  workflow_dispatch:
+    inputs:
+      arch:
+        description: 'Arquitectura'
+        type: choice
+        options: [both, x86_64, aarch64]
+        default: both
+  push:
+    branches:
+      - feat/recipe-v4-immutable-builders
+    paths:
+      - 'ci/recipe-v4-full-catalog.sh'
+      - 'scripts/recipe-v4-private-catalog.py'
+      - 'scripts/verify-recipe-v4-full-parity.py'
+      - 'scripts/recipe-v4-toolchain*.py'
+      - 'tests/test_recipe_v4_private_catalog.py'
+      - 'scripts/termux-recipe-v4.py'
+      - 'scripts/termux-apt-to-nix.py'
+      - 'scripts/gen-flake.py'
+      - 'toolchains/recipe-v4/**'
+      - '.github/workflows/recipe-v4-catalog.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: recipe-v4-catalog-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  unit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tests unitarios de integración de catálogo Recipe v4
+        run: |
+          set -euo pipefail
+          python3 -m py_compile scripts/termux-recipe-v4.py \
+            scripts/recipe-v4-toolchain.py \
+            scripts/recipe-v4-toolchain-build.py \
+            scripts/recipe-v4-toolchain-seed.py \
+            scripts/recipe-v4-private-catalog.py \
+            scripts/verify-recipe-v4-full-parity.py \
+            scripts/termux-apt-to-nix.py scripts/gen-flake.py \
+            scripts/gen-batch-nix.py scripts/repo-pilot.py \
+            scripts/multirepo-catalog.py scripts/catalog-checkpoint.py \
+            scripts/candidate-provenance.py
+          bash -n ci/recipe-v4-full-catalog.sh scripts/build-catalog.sh
+          python3 -m unittest tests.test_recipe_v4 \
+            tests.test_recipe_v4_seed tests.test_recipe_v4_private_catalog \
+            tests.test_recipe_v4_full_parity tests.test_gen_flake \
+            tests.test_gen_batch_nix tests.test_repo_pilot \
+            tests.test_multirepo_catalog tests.test_catalog_checkpoint \
+            tests.test_candidate_provenance tests.test_profile_lock_contract \
+            tests.test_profile_migration -v
+
+  full-catalog:
+    needs: [unit]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      PREFIX: /data/data/com.termux/files/usr
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJSON(inputs.arch == 'x86_64' && '["x86_64"]' || inputs.arch == 'aarch64' && '["aarch64"]' || '["x86_64","aarch64"]') }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Instalar Nix 2.36.0 oficial
+        run: |
+          set -euo pipefail
+          sudo mkdir -p /nix
+          sudo chown "$(id -u):$(id -g)" /nix
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/nix.tar.xz" \
+            https://releases.nixos.org/nix/nix-2.36.0/nix-2.36.0-x86_64-linux.tar.xz
+          tar -xf "$RUNNER_TEMP/nix.tar.xz" -C /nix --strip-components=1
+          NIX_BIN=$(ls -d /nix/store/*-nix-2.36.0/bin | head -1)
+          echo "$NIX_BIN" >> "$GITHUB_PATH"
+          "$NIX_BIN/nix" --version
+
+      - name: Prefijo lógico de Termux y herramientas de host
+        run: |
+          set -euo pipefail
+          sudo mkdir -p "$PREFIX/bin"
+          sudo chown -R "$(id -u):$(id -g)" /data/data
+          for tool in bash sh dpkg-deb mkdir cp rm find head printf cat sed \
+                      grep tar xz gzip env ls mv chmod touch install dirname \
+                      basename sort cut ln realpath readlink; do
+            src=$(type -P "$tool" || true)
+            [ -n "$src" ] && ln -sfn "$src" "$PREFIX/bin/$tool"
+          done
+
+      - name: Índice APT de Termux verificado
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/index"
+          curl -fsSL --retry 3 -A "TermuxNix/1.0" \
+            -o "$RUNNER_TEMP/index/Packages-${{ matrix.arch }}" \
+            "https://packages-cf.termux.dev/apt/termux-main/dists/stable/main/binary-${{ matrix.arch }}/Packages"
+          bash scripts/verify-termux-index.sh "${{ matrix.arch }}" \
+            "$RUNNER_TEMP/index/Packages-${{ matrix.arch }}" \
+            "$RUNNER_TEMP/index/verify-${{ matrix.arch }}" >/dev/null
+
+      - name: Construir seed del toolchain inmutable (S1 v1 independiente)
+        env:
+          WORK: ${{ runner.temp }}/toolchain-${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$WORK/nix-state" "$WORK/nix-log" "$WORK/nix-conf"
+          export NIX_STORE_DIR="$PREFIX/nix/store"
+          export NIX_STATE_DIR="$WORK/nix-state"
+          export NIX_LOG_DIR="$WORK/nix-log"
+          export NIX_CONF_DIR="$WORK/nix-conf"
+          cat > "$NIX_CONF_DIR/nix.conf" <<EOF
+          experimental-features = nix-command flakes
+          build-users-group =
+          sandbox = false
+          filter-syscalls = false
+          allow-symlinked-store = true
+          auto-optimise-store = false
+          system = ${{ matrix.arch }}-android
+          max-jobs = 4
+          substituters =
+          require-sigs = true
+          EOF
+          mkdir -p "$PREFIX/nix/store"
+          nix-store --init
+          python3 scripts/recipe-v4-toolchain.py write-toolchain-packages \
+            --manifest "toolchains/recipe-v4/${{ matrix.arch }}.json" \
+            --out-dir "$WORK/toolchain-build"
+          python3 scripts/recipe-v4-toolchain-build.py \
+            --manifest "toolchains/recipe-v4/${{ matrix.arch }}.json" \
+            --default-nix "$WORK/toolchain-build/default.nix" \
+            --out-dir "$WORK" \
+            | tee "$WORK/toolchain-build.log"
+
+      - name: Generar catálogo privado completo firmado (sin publicar)
+        env:
+          METADATA_SECRET_KEY: ${{ secrets.TERMUX_CATALOG_METADATA_KEY }}
+          NIX_STORE_DIR: /data/data/com.termux/files/usr/nix/store
+          NIX_STATE_DIR: ${{ runner.temp }}/toolchain-${{ matrix.arch }}/nix-state
+          NIX_LOG_DIR: ${{ runner.temp }}/toolchain-${{ matrix.arch }}/nix-log
+          NIX_CONF_DIR: ${{ runner.temp }}/toolchain-${{ matrix.arch }}/nix-conf
+        run: |
+          set -euo pipefail
+          [ -n "${METADATA_SECRET_KEY:-}" ] \
+            || { echo "FAIL: falta TERMUX_CATALOG_METADATA_KEY" >&2; exit 1; }
+          key="$RUNNER_TEMP/rv4-metadata.key"
+          printf '%s\n' "$METADATA_SECRET_KEY" > "$key"
+          chmod 600 "$key"
+          got=$(openssl pkey -in "$key" -pubout 2>/dev/null \
+            | openssl pkey -pubin -outform DER 2>/dev/null | sha256sum | cut -d' ' -f1)
+          want=$(openssl pkey -pubin -in keys/catalog-metadata.pub.pem \
+            -outform DER 2>/dev/null | sha256sum | cut -d' ' -f1)
+          [ "$got" = "$want" ] \
+            || { echo "FAIL: la clave no coincide con la pública del repo" >&2; exit 1; }
+          bash ci/recipe-v4-full-catalog.sh \
+            --arch "${{ matrix.arch }}" \
+            --index "$RUNNER_TEMP/index/Packages-${{ matrix.arch }}" \
+            --manifest "toolchains/recipe-v4/${{ matrix.arch }}.json" \
+            --toolchain-export "$RUNNER_TEMP/toolchain-${{ matrix.arch }}/toolchain-export.nar" \
+            --key-file "$key" \
+            --pubkey keys/catalog-metadata.pub.pem \
+            --source-commit "${{ github.sha }}" \
+            --source-ref "${{ github.ref }}" \
+            --nix-parity \
+            --out-dir "$RUNNER_TEMP/rv4-catalog-${{ matrix.arch }}" \
+            | tee "$RUNNER_TEMP/recipe-v4-full-catalog-${{ matrix.arch }}.log"
+          rm -f "$key"
+          python3 - "$RUNNER_TEMP/rv4-catalog-${{ matrix.arch }}" <<'PY'
+          import json, sys
+          from pathlib import Path
+          out = Path(sys.argv[1])
+          summary = json.loads((out / "catalog-summary.json").read_text())
+          parity = json.loads(
+              (out / "nix-eval-parity.json").read_text())
+          info = json.loads((out / "candidate-info.json").read_text())
+          print(json.dumps({
+              "arch": summary["arch"],
+              "inventory": summary["inventory"],
+              "toolchainId": summary["toolchain"]["toolchainId"],
+              "toolchainDigest": summary["toolchain"]["toolchainDigest"],
+              "catalogId": summary["catalogId"],
+              "snapshotId": summary.get("snapshotId"),
+              "candidateInfoSchema": info.get("schema"),
+              "nixEvalParity": {
+                  "ok": parity["ok"],
+                  "catalogPackages": parity["catalogPackages"],
+                  "evaluatedPackages": parity["evaluatedPackages"],
+                  "matchedPackages": parity["matchedPackages"],
+                  "drvContentChecked": parity["drvContentChecked"],
+                  "evaluationProcesses": parity["evaluationProcesses"],
+                  "repairWrappers": sorted(parity["repairWrappers"]),
+                  "reconciliation": {
+                      k: parity["reconciliation"][k]
+                      for k in ("aptStanzas", "uniquePackageNames",
+                                "duplicateExtraStanzas",
+                                "selectedEqualsUniqueNames")
+                  } if parity.get("reconciliation") else None,
+              },
+              "privateOnly": summary["privateOnly"],
+              "published": summary["published"],
+          }, indent=2, sort_keys=True))
+          assert summary["privateOnly"] is True
+          assert summary["published"] is False
+          assert summary["inventory"]["exposedPackages"] > 3000
+          assert summary["inventory"]["derivationReconstructionOk"] \
+              == summary["inventory"]["exposedPackages"]
+          assert parity["ok"] is True, parity.get("mismatches")
+          assert parity["matchedPackages"] == parity["catalogPackages"]
+          assert parity["evaluationProcesses"] == 2
+          assert parity["installabilityClaimed"] is False
+          assert info.get("schema") == 2
+          assert info["toolchain"]["required"] is True
+          PY
+
+      - name: Verificar firmas privadas y consumidores de producción
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/rv4-catalog-${{ matrix.arch }}"
+          for f in termux-flake.tar.gz catalog.tsv snapshot.json \
+                   recipe-v4-toolchain.json toolchain-export.nar \
+                   recipe-v4-toolchain-seed.json candidate-info.json; do
+            openssl pkeyutl -verify -pubin \
+              -inkey keys/catalog-metadata.pub.pem -rawin \
+              -in "$out/$f" -sigfile "$out/$f.sig" >/dev/null
+          done
+          python3 scripts/recipe-v4-private-catalog.py verify \
+            --arch "${{ matrix.arch }}" --out-dir "$out" \
+            --pubkey keys/catalog-metadata.pub.pem \
+            --source-commit "${{ github.sha }}"
+          echo "firmas privadas y consumidores verificados con keys/catalog-metadata.pub.pem"
+
+      - name: Subir artefacto privado del catálogo (sin publicar)
+        uses: actions/upload-artifact@v4
+        with:
+          name: recipe-v4-full-catalog-${{ matrix.arch }}-${{ github.run_id }}
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 90
+          path: |
+            ${{ runner.temp }}/recipe-v4-full-catalog-${{ matrix.arch }}.log
+            ${{ runner.temp }}/rv4-catalog-${{ matrix.arch }}

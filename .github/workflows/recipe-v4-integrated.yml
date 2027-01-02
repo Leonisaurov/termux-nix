@@ -1,0 +1,686 @@
+name: recipe-v4-integrated
+
+# Candidato privado Recipe v4 integrado y cualificación real en Termux Runtime
+# (sin publicar nada). Construye un bootstrap con Nix revisión 6, scripts
+# actuales, catálogo/flake/snapshot v4 firmados, seed autenticado del
+# toolchain, procedencia schema 2 y una substituter privada firmada con
+# derivaciones v4 reales. Después cualifica:
+#   - instalación fresca del bootstrap privado;
+#   - Python/python-pip/python-yt-dlp, Vim/Neovim funcionales y compilados;
+#   - sustitución autenticada desde la cache privada y rechazo si no firma;
+#   - ejecución real de una derivación v4 (bzip2) con su .deb en la cache;
+#   - pkg/nix interop, reinstalación, GC y persistencia entre sesiones;
+#   - migración real desde un perfil canónico pre-v4 y rollback;
+#   - MicroVM aarch64 con SELinux enforcing (opt-in) como gate final.
+on:
+  workflow_dispatch:
+    inputs:
+      nix_build_run_id:
+        description: 'Run ID de build.yml con los .deb de Nix revisión 6'
+        required: false
+        default: '53080009175'
+      run_microvm:
+        description: 'Ejecutar MicroVM aarch64 SELinux enforcing tras fast/PRoot'
+        type: boolean
+        default: true
+  push:
+    branches:
+      - feat/recipe-v4-immutable-builders
+    paths:
+      - '.github/workflows/recipe-v4-integrated.yml'
+      - 'ci/recipe-v4-build-private-*.sh'
+      - 'ci/recipe-v4-integrated-runtime.sh'
+      - 'ci/recipe-v4-migration-runtime.sh'
+      - 'scripts/build-bootstrap.sh'
+      - 'scripts/termux-nix'
+      - 'scripts/termux-nix-migrate-profile.py'
+      - 'scripts/recipe-v4-*.py'
+      - 'scripts/candidate-provenance.py'
+      - 'scripts/prefetch-debs.py'
+      - 'tests/test_recipe_v4_*.py'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: recipe-v4-integrated-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  build-private:
+    name: Build private Recipe v4 candidate (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+            cache_backend: fast
+            public_bootstrap_sha: 7f5846898258bfa51b0813135916d7fb1c4d0716a5f7bbae1d3cb9abb046409c
+            nix_deb_sha: 51e2853e405b77ac55004a9fcb62c07a33be76fcb7b5b2405d0856c6eb5f131c
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+            cache_backend: fast
+            public_bootstrap_sha: d253e93fde955f6b8dd4c6e59de099eca6701602ae9546f8f960593938ac4cbc
+            nix_deb_sha: d76486a36a1f6065ae2d9e136eecc376c59e5c85791d31f7338e94baf57af598
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/checkout@v4
+        with:
+          repository: Leonisaurov/proot-termux
+          ref: 0317fa618432d7350f2f2d7a4bc941144cde5643
+          path: proot-termux
+
+      - name: Install host dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --yes build-essential flex bison m4 pkg-config \
+            libtalloc-dev jq curl ca-certificates xz-utils openssl \
+            dpkg-dev patchelf binutils
+
+      - name: Cache pinned Termux rootfs
+        uses: actions/cache@v4
+        with:
+          path: ~/.termux-runtime/rootfs
+          key: termux-runtime-rootfs-${{ matrix.arch }}-v1
+
+      - name: Cache pinned public bootstrap
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/termux-runtime/termux-nix
+          key: termux-nix-bootstrap-${{ matrix.arch }}-${{ matrix.public_bootstrap_sha }}
+
+      - name: Download and verify public bootstrap
+        run: |
+          set -euo pipefail
+          cache="$HOME/.cache/termux-runtime/termux-nix"
+          mkdir -p "$cache"
+          base="https://github.com/Leonisaurov/termux-nix/releases/download/v0.4.2-m22"
+          for f in bootstrap-${{ matrix.arch }}.tar.gz bootstrap-${{ matrix.arch }}.tar.gz.json bootstrap-${{ matrix.arch }}.tar.gz.json.sig; do
+            [ -f "$cache/$f" ] || curl -fsSL --retry 3 --max-time 900 -o "$cache/$f" "$base/$f"
+          done
+          echo "${{ matrix.public_bootstrap_sha }}  $cache/bootstrap-${{ matrix.arch }}.tar.gz" | sha256sum -c -
+          openssl pkeyutl -verify -pubin \
+            -inkey keys/catalog-metadata.pub.pem -rawin \
+            -in "$cache/bootstrap-${{ matrix.arch }}.tar.gz.json" \
+            -sigfile "$cache/bootstrap-${{ matrix.arch }}.tar.gz.json.sig" >/dev/null
+          grep -q "\"sha256\": \"${{ matrix.public_bootstrap_sha }}\"" "$cache/bootstrap-${{ matrix.arch }}.tar.gz.json"
+
+      - name: Instalar Nix 2.36.0 oficial
+        run: |
+          set -euo pipefail
+          host_arch=$(uname -m)
+          sudo mkdir -p /nix
+          sudo chown "$(id -u):$(id -g)" /nix
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/nix.tar.xz" \
+            "https://releases.nixos.org/nix/nix-2.36.0/nix-2.36.0-${host_arch}-linux.tar.xz"
+          tar -xf "$RUNNER_TEMP/nix.tar.xz" -C /nix --strip-components=1
+          NIX_BIN=$(ls -d /nix/store/*-nix-2.36.0/bin | head -1)
+          echo "$NIX_BIN" >> "$GITHUB_PATH"
+          "$NIX_BIN/nix" --version
+
+      - name: Descargar .deb de Nix revisión 6 y libblake3
+        uses: actions/download-artifact@v4
+        with:
+          name: debs-${{ matrix.arch }}
+          path: nix-debs
+          run-id: ${{ inputs.nix_build_run_id || '53080009175' }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+
+      - name: Preparar índice APT y claves privadas
+        env:
+          METADATA_SECRET_KEY: ${{ secrets.TERMUX_CATALOG_METADATA_KEY }}
+          CACHE_SECRET_KEY: ${{ secrets.TERMUX_CACHE_SECRET_KEY }}
+        run: |
+          set -euo pipefail
+          [ -n "${METADATA_SECRET_KEY:-}" ] \
+            || { echo "FAIL: falta TERMUX_CATALOG_METADATA_KEY" >&2; exit 1; }
+          printf '%s\n' "$METADATA_SECRET_KEY" > "$RUNNER_TEMP/metadata.key"
+          chmod 600 "$RUNNER_TEMP/metadata.key"
+          got=$(openssl pkey -in "$RUNNER_TEMP/metadata.key" -pubout 2>/dev/null \
+            | openssl pkey -pubin -outform DER 2>/dev/null | sha256sum | cut -d' ' -f1)
+          want=$(openssl pkey -pubin -in keys/catalog-metadata.pub.pem \
+            -outform DER 2>/dev/null | sha256sum | cut -d' ' -f1)
+          [ "$got" = "$want" ] \
+            || { echo "FAIL: la clave de metadatos no coincide con la pública del repo" >&2; exit 1; }
+          if [ -n "${CACHE_SECRET_KEY:-}" ]; then
+            printf '%s\n' "$CACHE_SECRET_KEY" > "$RUNNER_TEMP/cache-secret.key"
+            chmod 600 "$RUNNER_TEMP/cache-secret.key"
+            nix --extra-experimental-features nix-command key convert-secret-to-public \
+              < "$RUNNER_TEMP/cache-secret.key" > "$RUNNER_TEMP/cache-public.key"
+            cmp -s "$RUNNER_TEMP/cache-public.key" keys/cache-public.key \
+              || { echo "FAIL: TERMUX_CACHE_SECRET_KEY no coincide con keys/cache-public.key" >&2; exit 1; }
+            echo "cache_key_source=TERMUX_CACHE_SECRET_KEY" >> "$GITHUB_ENV"
+          else
+            nix --extra-experimental-features nix-command key generate-secret \
+              --key-name termux-nix-private-ci > "$RUNNER_TEMP/cache-secret.key"
+            nix --extra-experimental-features nix-command key convert-secret-to-public \
+              < "$RUNNER_TEMP/cache-secret.key" > "$RUNNER_TEMP/cache-public.key"
+            echo "cache_key_source=ephemeral-private-ci" >> "$GITHUB_ENV"
+          fi
+          mkdir -p "$RUNNER_TEMP/index"
+          curl -fsSL --retry 3 -A "TermuxNix/1.0" \
+            -o "$RUNNER_TEMP/index/Packages-${{ matrix.arch }}" \
+            "https://packages-cf.termux.dev/apt/termux-main/dists/stable/main/binary-${{ matrix.arch }}/Packages"
+          bash scripts/verify-termux-index.sh "${{ matrix.arch }}" \
+            "$RUNNER_TEMP/index/Packages-${{ matrix.arch }}" \
+            "$RUNNER_TEMP/index/verify-${{ matrix.arch }}" >/dev/null
+          nix_deb=$(find nix-debs -name 'nix_*.deb' | head -1)
+          blake3_deb=$(find nix-debs -name 'libblake3_*.deb' | head -1)
+          [ -n "$nix_deb" ] && [ -n "$blake3_deb" ] \
+            || { echo "FAIL: faltan .deb de Nix/libblake3 en el artefacto de build" >&2; exit 1; }
+          echo "${{ matrix.nix_deb_sha }}  $nix_deb" | sha256sum -c -
+          echo "NIX_DEB=$nix_deb" >> "$GITHUB_ENV"
+          echo "LIBBLAKE3_DEB=$blake3_deb" >> "$GITHUB_ENV"
+
+      - name: Enable unprivileged user namespaces for fast cache build
+        run: |
+          set -euo pipefail
+          restrict="$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)"
+          if [ "$restrict" != "0" ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          unshare --user --map-root-user --mount -- true
+
+      - name: Build PRoot and Termux Runtime helpers
+        env:
+          SELINUX_PREFIX: ${{ github.workspace }}/.ci/selinux-prefix
+          SELINUX_SOURCE_CACHE: ${{ github.workspace }}/.ci/selinux-src-cache
+        run: |
+          set -euo pipefail
+          bash proot-termux/termux-runtime/build.sh
+          TMPDIR="$RUNNER_TEMP" bash proot-termux/proot/scripts/build-native.sh --skip-package
+
+      - name: Build private Recipe v4 catalog, signed cache and bootstrap
+        run: |
+          set -euo pipefail
+          cache="$HOME/.cache/termux-runtime/termux-nix"
+          bash ci/recipe-v4-build-private-candidate.sh \
+            --arch "${{ matrix.arch }}" \
+            --nix-deb "$NIX_DEB" \
+            --libblake3-deb "$LIBBLAKE3_DEB" \
+            --index "$RUNNER_TEMP/index/Packages-${{ matrix.arch }}" \
+            --metadata-key "$RUNNER_TEMP/metadata.key" \
+            --cache-key "$RUNNER_TEMP/cache-secret.key" \
+            --cache-pubkey "$RUNNER_TEMP/cache-public.key" \
+            --termux-runtime "$PWD/proot-termux/termux-runtime" \
+            --public-bootstrap "$cache/bootstrap-${{ matrix.arch }}.tar.gz" \
+            --public-bootstrap-sha256 "${{ matrix.public_bootstrap_sha }}" \
+            --runtime-backend "${{ matrix.cache_backend }}" \
+            --source-commit "${{ github.sha }}" \
+            --source-ref "${{ github.ref }}" \
+            --out-dir "$RUNNER_TEMP/rv4-integrated-${{ matrix.arch }}" \
+            --work-dir "$RUNNER_TEMP/rv4-integrated-work-${{ matrix.arch }}"
+
+      - name: Empaquetar cache privada y resumen
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/rv4-integrated-${{ matrix.arch }}"
+          cp "$d/private-cache-${{ matrix.arch }}/build-report.json" \
+            "$d/cache-build-report.json"
+          cp "$d/private-cache-${{ matrix.arch }}/cache-seeds.json" \
+            "$d/cache-seeds.json"
+          cp "$RUNNER_TEMP/cache-public.key" "$d/cache-public.key"
+          cp "$d/private-cache-${{ matrix.arch }}/binary-cache/cache-public.key" \
+            "$d/cache-public.key" 2>/dev/null || true
+          tar -czf "$d/private-cache-${{ matrix.arch }}.tar.gz" \
+            -C "$d/private-cache-${{ matrix.arch }}/binary-cache" .
+          sha256sum "$d/private-cache-${{ matrix.arch }}.tar.gz" \
+            > "$d/private-cache-${{ matrix.arch }}.tar.gz.sha256"
+          rm -rf "$d/private-cache-${{ matrix.arch }}" \
+            "$d/v1-fixture-${{ matrix.arch }}/convert" \
+            "$d/v1-fixture-${{ matrix.arch }}/flake"
+          python3 - "$d" "${{ matrix.arch }}" <<'PY'
+          import json, sys
+          from pathlib import Path
+          d = Path(sys.argv[1]); arch = sys.argv[2]
+          exp = json.loads((d / "expected-v4.json").read_text())
+          br = json.loads((d / "cache-build-report.json").read_text())
+          print(json.dumps({
+              "arch": arch, "catalogId": exp["catalogId"],
+              "snapshotId": exp["snapshotId"],
+              "toolchainId": exp["toolchainId"],
+              "profileSeeds": exp["profileSeeds"],
+              "cache": exp["cache"],
+              "cacheKeySource": __import__("os").environ.get("cache_key_source", ""),
+              "bootstrapSha256": (d / f"bootstrap-{arch}.tar.gz.sha256").read_text().strip(),
+              "privateCacheTarSha256": (d / f"private-cache-{arch}.tar.gz.sha256").read_text().split()[0],
+          }, indent=2, sort_keys=True))
+          assert exp["privateOnly"] is True and exp["published"] is False
+          assert br["cacheNarinfos"] > 0
+          PY
+
+      - name: Upload private candidate build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: recipe-v4-integrated-failure-logs-${{ matrix.arch }}-${{ github.run_id }}
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 14
+          path: |
+            ${{ runner.temp }}/rv4-integrated-${{ matrix.arch }}/*.log
+
+      - name: Upload private Recipe v4 candidate artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: recipe-v4-integrated-${{ matrix.arch }}-${{ github.run_id }}
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 30
+          path: |
+            ${{ runner.temp }}/rv4-integrated-${{ matrix.arch }}/bootstrap-${{ matrix.arch }}.tar.gz
+            ${{ runner.temp }}/rv4-integrated-${{ matrix.arch }}/bootstrap-${{ matrix.arch }}.tar.gz.json
+            ${{ runner.temp }}/rv4-integrated-${{ matrix.arch }}/bootstrap-${{ matrix.arch }}.tar.gz.json.sig
+            ${{ runner.temp }}/rv4-integrated-${{ matrix.arch }}/bootstrap-${{ matrix.arch }}.tar.gz.sha256
+            ${{ runner.temp }}/rv4-integrated-${{ matrix.arch }}/expected-v4.json
+            ${{ runner.temp }}/rv4-integrated-${{ matrix.arch }}/cache-public.key
+            ${{ runner.temp }}/rv4-integrated-${{ matrix.arch }}/cache-build-report.json
+            ${{ runner.temp }}/rv4-integrated-${{ matrix.arch }}/cache-seeds.json
+            ${{ runner.temp }}/rv4-integrated-${{ matrix.arch }}/private-cache-${{ matrix.arch }}.tar.gz
+            ${{ runner.temp }}/rv4-integrated-${{ matrix.arch }}/private-cache-${{ matrix.arch }}.tar.gz.sha256
+            ${{ runner.temp }}/rv4-integrated-${{ matrix.arch }}/catalog-${{ matrix.arch }}/**
+            ${{ runner.temp }}/rv4-integrated-${{ matrix.arch }}/v1-fixture-${{ matrix.arch }}/v1-export.nar
+            ${{ runner.temp }}/rv4-integrated-${{ matrix.arch }}/v1-fixture-${{ matrix.arch }}/termux-flake-v1.tar.gz
+            ${{ runner.temp }}/rv4-integrated-${{ matrix.arch }}/v1-fixture-${{ matrix.arch }}/packages.txt
+            ${{ runner.temp }}/rv4-integrated-${{ matrix.arch }}/full-catalog.log
+            ${{ runner.temp }}/rv4-integrated-${{ matrix.arch }}/cache-build-${{ matrix.arch }}.log
+            ${{ runner.temp }}/rv4-integrated-${{ matrix.arch }}/bootstrap-build-${{ matrix.arch }}.log
+
+  runtime-x86_64:
+    name: Termux Runtime ${{ matrix.name }} (integrated v4 x86_64)
+    needs: [build-private]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: proot
+            fidelity: proot
+            selinux: off
+          - name: fast
+            fidelity: fast
+            selinux: off
+          - name: fast-selinux-sim
+            fidelity: fast
+            selinux: simulated
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: termux-nix
+
+      - uses: actions/checkout@v4
+        with:
+          repository: Leonisaurov/proot-termux
+          ref: 0317fa618432d7350f2f2d7a4bc941144cde5643
+          path: proot-termux
+
+      - name: Install Termux Runtime dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --yes build-essential flex bison m4 pkg-config \
+            libtalloc-dev jq curl ca-certificates xz-utils openssl
+      - name: Cache pinned Termux x86_64 rootfs
+        uses: actions/cache@v4
+        with:
+          path: ~/.termux-runtime/rootfs
+          key: termux-runtime-rootfs-x86_64-v1
+
+      - name: Enable unprivileged user namespaces for fast backend
+        run: |
+          set -euo pipefail
+          restrict="$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)"
+          if [ "$restrict" != "0" ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          unshare --user --map-root-user --mount -- true
+
+      - name: Build PRoot and Termux Runtime helpers
+        env:
+          SELINUX_PREFIX: ${{ github.workspace }}/.ci/selinux-prefix
+          SELINUX_SOURCE_CACHE: ${{ github.workspace }}/.ci/selinux-src-cache
+        run: |
+          set -euo pipefail
+          if [ "${{ matrix.selinux }}" = simulated ]; then
+            bash proot-termux/termux-runtime/scripts/build-selinux-tools.sh
+          fi
+          bash proot-termux/termux-runtime/build.sh
+          TMPDIR="$RUNNER_TEMP" bash proot-termux/proot/scripts/build-native.sh --skip-package
+
+      - name: Download private integrated candidate (x86_64)
+        uses: actions/download-artifact@v4
+        with:
+          name: recipe-v4-integrated-x86_64-${{ github.run_id }}
+          path: candidate
+
+      - name: Provision fresh rootfs from private v4 bootstrap
+        run: |
+          set -euo pipefail
+          bash proot-termux/termux-runtime/termux setup --arch x86_64
+          bash proot-termux/termux-runtime/termux env create integrated-${{ matrix.name }} --arch x86_64
+          rootfs="$HOME/.termux-runtime/envs/x86_64/integrated-${{ matrix.name }}/rootfs"
+          sha=$(cat candidate/bootstrap-x86_64.tar.gz.sha256)
+          python3 proot-termux/termux-runtime/scripts/prepare-nix-rootfs.py \
+            --base-rootfs "$HOME/.termux-runtime/rootfs" \
+            --bootstrap "$GITHUB_WORKSPACE/candidate/bootstrap-x86_64.tar.gz" \
+            --out "$rootfs" --sha256 "$sha" \
+            --termux-nix-repo "$GITHUB_WORKSPACE/termux-nix"
+          home="$rootfs/data/com.termux/files/home"
+          mkdir -p "$home/rv4-private-cache"
+          tar -xzf candidate/private-cache-x86_64.tar.gz \
+            -C "$home/rv4-private-cache"
+          cp candidate/expected-v4.json "$home/rv4-expected-v4.json"
+          cp candidate/v1-fixture-x86_64/v1-export.nar "$home/rv4-v1-export.nar"
+          cp candidate/v1-fixture-x86_64/termux-flake-v1.tar.gz \
+            "$home/rv4-v1-flake.tar.gz"
+          cp termux-nix/ci/recipe-v4-integrated-runtime.sh \
+            "$home/recipe-v4-integrated-runtime.sh"
+          cp termux-nix/ci/android-neovim-functional-gate.sh \
+            "$home/android-neovim-functional-gate.sh"
+          cp termux-nix/ci/recipe-v4-migration-runtime.sh \
+            "$home/recipe-v4-migration-runtime.sh"
+          chmod 755 "$home/recipe-v4-integrated-runtime.sh" \
+            "$home/android-neovim-functional-gate.sh" \
+            "$home/recipe-v4-migration-runtime.sh"
+          mkdir -p "$rootfs/data/com.termux/files/usr/bin"
+          rm -f "$rootfs/data/com.termux/files/usr/bin/getprop"
+          printf '#!/system/bin/sh\nexit 0\n' \
+            > "$rootfs/data/com.termux/files/usr/bin/getprop"
+          chmod 755 "$rootfs/data/com.termux/files/usr/bin/getprop"
+          mkdir -p "$rootfs/dev"
+          if [ ! -e "$rootfs/dev/ptmx" ] && [ ! -L "$rootfs/dev/ptmx" ]; then
+            sudo mknod "$rootfs/dev/ptmx" c 5 2
+            sudo chmod 666 "$rootfs/dev/ptmx"
+          fi
+
+      - name: Run integrated v4 qualification in Termux Runtime
+        env:
+          BACKEND_LABEL: termux-runtime-${{ matrix.name }}-integrated-v4-x86_64
+        run: |
+          set -uo pipefail
+          case "${{ matrix.fidelity }}" in
+            proot) termux_args=(--env "integrated-${{ matrix.name }}" --backend proot) ;;
+            fast)
+              termux_args=(--env "integrated-${{ matrix.name }}" --profile android --fidelity fast)
+              if [ "${{ matrix.selinux }}" = simulated ]; then
+                termux_args+=(--selinux simulated)
+              fi ;;
+            *) echo "fidelity desconocida" >&2; exit 2 ;;
+          esac
+          set +e
+          timeout 9000 bash proot-termux/termux-runtime/termux run "${termux_args[@]}" -- \
+            env "RV4_BACKEND_LABEL=${BACKEND_LABEL}" \
+                bash /data/data/com.termux/files/home/recipe-v4-integrated-runtime.sh \
+            2>&1 | tee "$RUNNER_TEMP/integrated-${{ matrix.name }}.log"
+          rc=${PIPESTATUS[0]}
+          set -e
+          echo "integrated runtime rc=$rc"
+          [ "$rc" -eq 0 ]
+          grep -q 'RESULTADO: FAILS=0' "$RUNNER_TEMP/integrated-${{ matrix.name }}.log"
+          grep -q 'RV4_INTEGRATED_SUMMARY_JSON=' "$RUNNER_TEMP/integrated-${{ matrix.name }}.log"
+
+      - name: Verify session persistence (second Termux Runtime session)
+        run: |
+          set -euo pipefail
+          case "${{ matrix.fidelity }}" in
+            proot) termux_args=(--env "integrated-${{ matrix.name }}" --backend proot) ;;
+            fast)
+              termux_args=(--env "integrated-${{ matrix.name }}" --profile android --fidelity fast)
+              if [ "${{ matrix.selinux }}" = simulated ]; then
+                termux_args+=(--selinux simulated)
+              fi ;;
+          esac
+          bash proot-termux/termux-runtime/termux run "${termux_args[@]}" --             bash -lc 'test -x /data/data/com.termux/files/usr/bin/vim && hello && python3 -c "import yt_dlp, msgpack; print(\"yt_dlp-session-ok\")" && vim --version | head -1'             > "$RUNNER_TEMP/integrated-${{ matrix.name }}-session2.log" 2>&1
+          cat "$RUNNER_TEMP/integrated-${{ matrix.name }}-session2.log"
+          grep -q 'Hello, world!' "$RUNNER_TEMP/integrated-${{ matrix.name }}-session2.log"
+          grep -q 'yt_dlp-session-ok' "$RUNNER_TEMP/integrated-${{ matrix.name }}-session2.log"
+          grep -q '^VIM - Vi' "$RUNNER_TEMP/integrated-${{ matrix.name }}-session2.log"
+
+      - name: Run migration from canonical pre-v4 profile
+        env:
+          BACKEND_LABEL: termux-runtime-${{ matrix.name }}-migration-x86_64
+        run: |
+          set -uo pipefail
+          case "${{ matrix.fidelity }}" in
+            proot) termux_args=(--env "integrated-${{ matrix.name }}" --backend proot) ;;
+            fast)
+              termux_args=(--env "integrated-${{ matrix.name }}" --profile android --fidelity fast)
+              if [ "${{ matrix.selinux }}" = simulated ]; then
+                termux_args+=(--selinux simulated)
+              fi ;;
+          esac
+          set +e
+          timeout 7200 bash proot-termux/termux-runtime/termux run "${termux_args[@]}" -- \
+            env "RV4_BACKEND_LABEL=${BACKEND_LABEL}" \
+                bash /data/data/com.termux/files/home/recipe-v4-migration-runtime.sh \
+            2>&1 | tee "$RUNNER_TEMP/integrated-migration-${{ matrix.name }}.log"
+          rc=${PIPESTATUS[0]}
+          set -e
+          echo "integrated migration rc=$rc"
+          [ "$rc" -eq 0 ]
+          grep -q 'RESULTADO: FAILS=0' "$RUNNER_TEMP/integrated-migration-${{ matrix.name }}.log"
+
+      - name: Extract runtime evidence
+        if: always() && !cancelled()
+        run: |
+          set -euo pipefail
+          rootfs="$HOME/.termux-runtime/envs/x86_64/integrated-${{ matrix.name }}/rootfs"
+          edir="$RUNNER_TEMP/evidence-${{ matrix.name }}"
+          mkdir -p "$edir"
+          cp -a "$rootfs/data/com.termux/files/home/rv4-integrated-evidence/." "$edir/" || true
+          if [ -f "$edir/evidence.json" ]; then
+            python3 - "$edir/evidence.json" <<'PY'
+          import json, sys
+          d = json.load(open(sys.argv[1]))
+          print(json.dumps({
+              "ok": d.get("ok"), "backend": d.get("backend"),
+              "failures": [r["id"] for r in d.get("failures", [])],
+              "total": len(d.get("results", [])),
+          }, indent=2, sort_keys=True))
+          assert d.get("ok") is True, d.get("failures")
+          PY
+          fi
+
+      - name: Upload runtime evidence
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: recipe-v4-integrated-runtime-${{ matrix.name }}-${{ github.run_id }}
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 30
+          path: |
+            ${{ runner.temp }}/integrated-${{ matrix.name }}.log
+            ${{ runner.temp }}/integrated-migration-${{ matrix.name }}.log
+            ${{ runner.temp }}/integrated-${{ matrix.name }}-session2.log
+            ${{ runner.temp }}/evidence-${{ matrix.name }}/**
+            candidate/expected-v4.json
+            candidate/cache-build-report.json
+
+  microvm-aarch64:
+    name: Termux Runtime MicroVM aarch64 (SELinux enforcing) integrated v4
+    needs: [build-private, runtime-x86_64]
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.run_microvm == true || inputs.run_microvm == 'true'))
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 300
+    env:
+      SELINUX_PREFIX: ${{ github.workspace }}/.ci/selinux-prefix
+      SELINUX_SOURCE_CACHE: ${{ github.workspace }}/.ci/selinux-src-cache
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: termux-nix
+
+      - uses: actions/checkout@v4
+        with:
+          repository: Leonisaurov/proot-termux
+          ref: 0317fa618432d7350f2f2d7a4bc941144cde5643
+          path: proot-termux
+
+      - name: Install microVM build dependencies
+        run: |
+          set -euo pipefail
+          sudo rm -f /etc/apt/sources.list.d/microsoft* /etc/apt/sources.list.d/azure* || true
+          sudo apt-get update
+          sudo apt-get install --yes build-essential flex bison bc libssl-dev \
+            libelf-dev m4 pkg-config libtalloc-dev jq curl ca-certificates \
+            xz-utils openssl qemu-system-arm qemu-utils e2fsprogs fakeroot \
+            clang lld
+
+      - name: Cache pinned kernel tarball and aarch64 Image
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/termux-runtime/microvm
+          key: m21-proot-kernel-6.6-aarch64-v1-${{ hashFiles('proot-termux/termux-runtime/microvm/build-microvm.sh') }}
+
+      - name: Cache pinned SELinux/SecComp policy sources
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/termux-runtime/policy-sources
+            ~/.cache/termux-runtime/aosp-selinux
+            .ci/selinux-prefix
+            .ci/selinux-src-cache
+          key: m21-proot-policy-cache-arm-v1-${{ hashFiles('proot-termux/termux-runtime/scripts/build-seccomp-policy-pack.py', 'proot-termux/termux-runtime/scripts/build-selinux-tools.sh') }}
+
+      - name: Build microVM image for aarch64 (Linux 6.6 + AOSP SELinux)
+        run: |
+          set -euo pipefail
+          TMPDIR="$RUNNER_TEMP" bash proot-termux/termux-runtime/microvm/build-microvm.sh \
+            --arch aarch64 --out "$RUNNER_TEMP/microvm-image" --jobs 4
+          python3 - "$RUNNER_TEMP/microvm-image/manifest.json" <<'PY'
+          import json, sys
+          m = json.load(open(sys.argv[1]))
+          assert m["arch"] == "aarch64", m
+          assert m["selinux_expected"] == "enforcing", m
+          assert m["kernel_version"] == "6.6", m
+          assert m["policy_sha256"], m
+          print("microVM manifest OK:", m["arch"], m["kernel_image"], m["policy_path"])
+          PY
+
+      - name: Build runtime helpers, SELinux evaluator and aarch64 rootfs
+        run: |
+          set -euo pipefail
+          TMPDIR="$RUNNER_TEMP" bash proot-termux/proot/scripts/build-native.sh --skip-package
+          SELINUX_PREFIX="$SELINUX_PREFIX" SELINUX_SOURCE_CACHE="$SELINUX_SOURCE_CACHE" \
+            bash proot-termux/termux-runtime/scripts/build-selinux-tools.sh
+          SELINUX_PREFIX="$SELINUX_PREFIX" bash proot-termux/termux-runtime/build.sh
+          test -x proot-termux/termux-runtime/src/termux-context
+          test -x proot-termux/termux-runtime/src/termux-selinux
+          bash proot-termux/termux-runtime/termux setup --arch aarch64
+          bash proot-termux/termux-runtime/termux env create integrated-v4 --arch aarch64
+
+      - name: Download private integrated candidate (aarch64)
+        uses: actions/download-artifact@v4
+        with:
+          name: recipe-v4-integrated-aarch64-${{ github.run_id }}
+          path: candidate
+
+      - name: Prepare aarch64 termux-nix rootfs with private v4 bootstrap
+        run: |
+          set -euo pipefail
+          rootfs="$HOME/.termux-runtime/envs/aarch64/integrated-v4/rootfs"
+          sha=$(cat candidate/bootstrap-aarch64.tar.gz.sha256)
+          python3 proot-termux/termux-runtime/scripts/prepare-nix-rootfs.py \
+            --base-rootfs "$HOME/.termux-runtime/rootfs" \
+            --bootstrap "$GITHUB_WORKSPACE/candidate/bootstrap-aarch64.tar.gz" \
+            --out "$rootfs" --sha256 "$sha" \
+            --termux-nix-repo "$GITHUB_WORKSPACE/termux-nix"
+          # /data/data/com.termux/files/home y usr/tmp se sustituyen por la
+          # imagen de datos efímera del MicroVM: los insumos de la prueba van
+          # en usr/share (rootfs de solo lectura, persistente).
+          share="$rootfs/data/com.termux/files/usr/share/rv4-integrated"
+          mkdir -p "$share/private-cache"
+          tar -xzf candidate/private-cache-aarch64.tar.gz \
+            -C "$share/private-cache"
+          cp candidate/expected-v4.json "$share/expected-v4.json"
+          cp termux-nix/ci/recipe-v4-integrated-runtime.sh \
+            "$share/recipe-v4-integrated-runtime.sh"
+          cp termux-nix/ci/android-neovim-functional-gate.sh \
+            "$share/android-neovim-functional-gate.sh"
+          chmod 755 "$share/recipe-v4-integrated-runtime.sh" \
+            "$share/android-neovim-functional-gate.sh"
+
+      - name: Build labeled aarch64 ext4 rootfs image with integrated v4 candidate
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          rootfs="$HOME/.termux-runtime/envs/aarch64/integrated-v4/rootfs"
+          python3 proot-termux/termux-runtime/microvm/build-rootfs-image.py \
+            --rootfs "$rootfs" \
+            --out "$RUNNER_TEMP/nix-rootfs.img" \
+            --size-mb 3072 \
+            --init "$RUNNER_TEMP/microvm-image/microvm-init" \
+            --contexts proot-termux/termux-runtime/policies/selinux/aosp-android13-plat-vendor-ts28/contexts.bin \
+            --resolver proot-termux/termux-runtime/src/termux-context \
+            --seccomp-dir proot-termux/termux-runtime/policies/seccomp
+
+      - name: Run integrated Recipe v4 before enforcing aarch64 microVM
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          set -uo pipefail
+          set +e
+          python3 proot-termux/termux-runtime/microvm/run-microvm.py \
+            --image "$RUNNER_TEMP/microvm-image" --arch aarch64 \
+            --rootfs-image "$RUNNER_TEMP/nix-rootfs.img" \
+            --mode auto --timeout 14400 --network --pty \
+            --json-out "$RUNNER_TEMP/integrated-microvm-exec.json" \
+            --env RV4_BACKEND_LABEL=microvm-aarch64-selinux-enforcing-integrated-v4 \
+            --env RV4_LOW_MEMORY=1 \
+            --env EXPECTED=/data/data/com.termux/files/usr/share/rv4-integrated/expected-v4.json \
+            --env RV4_PRIVATE_CACHE_DIR=/data/data/com.termux/files/usr/share/rv4-integrated/private-cache \
+            --env RV4_NEOVIM_GATE=/data/data/com.termux/files/usr/share/rv4-integrated/android-neovim-functional-gate.sh \
+            -- bash /data/data/com.termux/files/usr/share/rv4-integrated/recipe-v4-integrated-runtime.sh \
+            > "$RUNNER_TEMP/integrated-microvm.log" \
+            2> "$RUNNER_TEMP/integrated-microvm.err"
+          rc=$?
+          set -e
+          echo "integrated microVM rc=$rc"
+          tail -n 120 "$RUNNER_TEMP/integrated-microvm.log"
+          cat "$RUNNER_TEMP/integrated-microvm.err" >&2 || true
+          [ "$rc" -eq 0 ]
+          grep -q 'RESULTADO: FAILS=0' "$RUNNER_TEMP/integrated-microvm.log"
+          grep -q 'RV4_INTEGRATED_SUMMARY_JSON=' "$RUNNER_TEMP/integrated-microvm.log"
+          python3 - "$RUNNER_TEMP/integrated-microvm.log" \
+            "$RUNNER_TEMP/integrated-microvm-exec.json" <<'PY'
+          import json, re, sys
+          log = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+          meta = json.load(open(sys.argv[2]))
+          assert meta.get("selinux_enforcing_verified") is True, meta
+          assert meta.get("context_check_ok") is True and meta.get("enforce_check_ok") is True, meta
+          assert (meta.get("context") or "").startswith("u:r:untrusted_app_27:s0:"), meta
+          m = re.search(r"^RV4_INTEGRATED_SUMMARY_JSON=(\{.*\})$", log, re.M)
+          assert m, "falta RV4_INTEGRATED_SUMMARY_JSON"
+          summary = json.loads(m.group(1))
+          assert summary.get("ok") is True, summary.get("failed")
+          open("integrated-microvm-summary.json", "w").write(
+              json.dumps(summary, indent=2, sort_keys=True) + "\n")
+          print("RESULTADO: PASS integrated Recipe v4 MicroVM aarch64 SELinux enforcing")
+          PY
+
+      - name: Upload microVM integrated evidence
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: recipe-v4-integrated-microvm-aarch64-${{ github.run_id }}
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 30
+          path: |
+            ${{ runner.temp }}/microvm-image/manifest.json
+            ${{ runner.temp }}/integrated-microvm.log
+            ${{ runner.temp }}/integrated-microvm.err
+            ${{ runner.temp }}/integrated-microvm-exec.json
+            integrated-microvm-summary.json

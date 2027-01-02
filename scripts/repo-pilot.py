@@ -615,7 +615,8 @@ def _hash_of(store_path: str) -> str:
 
 def export_catalog(plan_path: Path, done_file: Path, out_path: Path,
                    manifest_path: Path, inventory_path: Path | None = None,
-                   store_prefix: str = DEFAULT_STORE) -> dict:
+                   store_prefix: str = DEFAULT_STORE,
+                   toolchain_manifest: Path | None = None) -> dict:
     """Catálogo acumulado (lotes parciales) desde checkpoint + inventario.
 
     Exporta TODAS las filas del cierre del plan que ya estén construidas en
@@ -661,8 +662,22 @@ def export_catalog(plan_path: Path, done_file: Path, out_path: Path,
         version = parts[3] if len(parts) > 3 and parts[3] else ""
         done[name] = (version, output)
 
+    gen = _load_gen_flake()
+    toolchain = None
+    if gen._manifest_has_v4(manifest):
+        tc_path = toolchain_manifest
+        if tc_path is None:
+            sibling = Path(manifest_path).parent / "recipe-v4-toolchain.json"
+            if sibling.is_file():
+                tc_path = sibling
+        if tc_path is None:
+            raise PilotError(
+                "manifiesto Recipe v4 sin --toolchain-manifest ni "
+                "recipe-v4-toolchain.json junto al manifiesto")
+        toolchain = gen.load_recipe_v4_toolchain(tc_path, f"{arch}-android")
     try:
-        drvs = _load_gen_flake().reconstruct(manifest, f"{arch}-android")
+        drvs = gen.reconstruct(manifest, f"{arch}-android",
+                                toolchain=toolchain)
     except SystemExit as exc:
         raise PilotError(f"no se pudo reconstruir el manifiesto: {exc}") from exc
 
@@ -749,8 +764,9 @@ def export_catalog(plan_path: Path, done_file: Path, out_path: Path,
     }
 
 
-def _default_nix_text(recipe_version: int = 1) -> str:
-    """Texto de receta del conversor (v1 histórica; v2/v3 opt-in)."""
+def _default_nix_text(recipe_version: int = 1,
+                       toolchain: dict | None = None) -> str:
+    """Texto de receta del conversor (v1 histórica; v2/v3/v4 opt-in)."""
     import importlib.util
     path = Path(__file__).resolve().with_name("termux-apt-to-nix.py")
     spec = importlib.util.spec_from_file_location("termux_apt_to_nix", path)
@@ -758,6 +774,11 @@ def _default_nix_text(recipe_version: int = 1) -> str:
         raise PilotError(f"no se pudo cargar {path}")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
+    if int(recipe_version) == 4:
+        if toolchain is None:
+            raise PilotError(
+                "recipe_version 4 requiere --toolchain-manifest")
+        return mod._load_recipe_v4().default_nix_v4(toolchain)
     if int(recipe_version) == 3:
         return mod.DEFAULT_NIX_V3
     if int(recipe_version) == 2:
@@ -767,7 +788,7 @@ def _default_nix_text(recipe_version: int = 1) -> str:
     raise PilotError(f"recipe_version no soportada: {recipe_version!r}")
 
 
-def _mixed_nix_text() -> str:
+def _mixed_nix_text(toolchain: dict | None = None) -> str:
     import importlib.util
     path = Path(__file__).resolve().with_name("termux-apt-to-nix.py")
     spec = importlib.util.spec_from_file_location("termux_apt_to_nix_mixed", path)
@@ -775,14 +796,15 @@ def _mixed_nix_text() -> str:
         raise PilotError(f"no se pudo cargar {path}")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    return mod.mixed_default_nix()
+    return mod.mixed_default_nix(toolchain)
 
 
 def _pkg_identity(pkg: dict) -> tuple:
     return (pkg.get("version"), pkg.get("sha256"), pkg.get("url"))
 
 
-def build_manifest(catalog_dir: Path, plan_path: Path, out_dir: Path) -> dict:
+def build_manifest(catalog_dir: Path, plan_path: Path, out_dir: Path,
+                    toolchain_manifest: Path | None = None) -> dict:
     """Manifiesto combinado del cierre (fuente + main_deps + repo_deps).
 
     Claves: los paquetes de la fuente del gate conservan siempre su nombre
@@ -1000,13 +1022,35 @@ def build_manifest(catalog_dir: Path, plan_path: Path, out_dir: Path) -> dict:
             if dep not in combined:
                 raise PilotError(
                     f"{name}: dependencia {dep!r} ausente del manifiesto piloto")
+    for pkg in combined.values():
+        if isinstance(pkg, dict):
+            # Selección explícita por paquete: v1 queda declarado, no implícito.
+            pkg.setdefault("recipe_version", 1)
     recipe_versions = sorted({int(p.get("recipe_version", 1))
                               for p in combined.values()
                               if isinstance(p, dict)})
-    bad_versions = [v for v in recipe_versions if v not in (1, 2, 3)]
+    bad_versions = [v for v in recipe_versions if v not in (1, 2, 3, 4)]
     if bad_versions:
         raise PilotError(
             f"recipe_version no soportada: {bad_versions!r}")
+    toolchain = None
+    if 4 in recipe_versions:
+        if toolchain_manifest is None:
+            raise PilotError(
+                "recipe_version 4 requiere --toolchain-manifest")
+        gen = _load_gen_flake()
+        toolchain = gen.load_recipe_v4_toolchain(
+            Path(toolchain_manifest), f"{arch}-android")
+        rv4_mod = gen._load_recipe_v4()
+        try:
+            for name, pkg in sorted(combined.items()):
+                rv4_mod.validate_package_metadata(pkg, toolchain)
+        except rv4_mod.RecipeV4Error as exc:
+            raise PilotError(
+                f"metadata Recipe v4 inválida en {name}: {exc}") from exc
+    elif toolchain_manifest is not None:
+        raise PilotError(
+            "--toolchain-manifest exige paquetes recipe_version=4")
     if len(recipe_versions) == 1:
         recipe_version = recipe_versions[0]
     else:
@@ -1018,11 +1062,20 @@ def build_manifest(catalog_dir: Path, plan_path: Path, out_dir: Path) -> dict:
     tmp.write_text(manifest_text, encoding="utf-8")
     os.replace(tmp, out_dir / "packages.json")
     tmp_nix = out_dir / f".default.nix.tmp.{os.getpid()}"
-    nix_text = (_default_nix_text(int(recipe_version))
+    nix_text = (_default_nix_text(int(recipe_version), toolchain)
                 if isinstance(recipe_version, int)
-                else _mixed_nix_text())
+                else _mixed_nix_text(toolchain))
     tmp_nix.write_text(nix_text, encoding="utf-8")
     os.replace(tmp_nix, out_dir / "default.nix")
+    tc_out = out_dir / "recipe-v4-toolchain.json"
+    if toolchain is not None:
+        tmp_tc = out_dir / f".recipe-v4-toolchain.tmp.{os.getpid()}"
+        tmp_tc.write_text(
+            json.dumps(toolchain, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8")
+        os.replace(tmp_tc, tc_out)
+    elif tc_out.exists():
+        tc_out.unlink()
     report = {
         "schema": 1,
         "gate": plan.get("gate", ""),
@@ -1038,6 +1091,8 @@ def build_manifest(catalog_dir: Path, plan_path: Path, out_dir: Path) -> dict:
         "total": len(combined),
         "recipe_version": recipe_version,
         "recipe_versions": recipe_versions,
+        "toolchainId": toolchain["toolchainId"] if toolchain else "",
+        "toolchainDigest": toolchain["toolchainDigest"] if toolchain else "",
         "sha256": hashlib.sha256(manifest_text.encode()).hexdigest(),
     }
     (out_dir / "manifest-report.json").write_text(
@@ -1265,6 +1320,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--done-file", required=True, type=Path)
     p.add_argument("--out", required=True, type=Path)
     p.add_argument("--manifest", required=True, type=Path)
+    p.add_argument("--toolchain-manifest", type=Path,
+                   help="manifiesto del toolchain Recipe v4")
     p.add_argument("--inventory", type=Path,
                    help="inventario firmado previo (paths ya publicados)")
     p.add_argument("--store-prefix", default=DEFAULT_STORE)
@@ -1285,6 +1342,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--catalog-dir", required=True, type=Path)
     p.add_argument("--plan", required=True, type=Path)
     p.add_argument("--out-dir", required=True, type=Path)
+    p.add_argument("--toolchain-manifest", type=Path,
+                   help="manifiesto del toolchain Recipe v4")
     p.add_argument("--json", action="store_true")
 
     p = sub.add_parser("paths", help="paths del cierre desde el checkpoint")
@@ -1342,7 +1401,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "export-catalog":
             res = export_catalog(args.plan, args.done_file, args.out,
                                  args.manifest, args.inventory,
-                                 store_prefix=args.store_prefix)
+                                 store_prefix=args.store_prefix,
+                                 toolchain_manifest=args.toolchain_manifest)
             print(json.dumps(res, indent=2, sort_keys=True) if args.json
                   else f"catálogo acumulado {res['out']}: {res['rows']} filas "
                        f"({res['pending']} pendientes del cierre) "
@@ -1358,7 +1418,8 @@ def main(argv: list[str] | None = None) -> int:
                        f"faltan={len(res['missing_from_new'])})")
             return 0
         if args.cmd == "manifest":
-            res = build_manifest(args.catalog_dir, args.plan, args.out_dir)
+            res = build_manifest(args.catalog_dir, args.plan, args.out_dir,
+                                  toolchain_manifest=args.toolchain_manifest)
             print(json.dumps(res, indent=2, sort_keys=True) if args.json
                   else f"manifiesto {res['source']}/{res['arch']}: "
                        f"{res['total']} paquetes ({res['closure']} fuente + "

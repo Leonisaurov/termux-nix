@@ -115,7 +115,7 @@
     }
   ],
   "kpdls333_read_only": {
-    "device": "SM-G781U RFCNB036HWV",
+    "device": "SM-G781U ANON-DEVICE-01",
     "default_chain": "default -> default-9-link -> 4f8235pvz8x5zvjvbxxy6iwsx82lm31n-profile",
     "default_termux_nix": "mf59r43v4fkazy6v7v9yllwxrzwcckca-termux-nix-803.78403d953b1a",
     "generation_15": "default-15-link -> qn1d9wbyq04j4fcs207bm8hmsafna4dl-profile",
@@ -125,7 +125,7 @@
   },
   "physical_android": {
     "adb_connected": true,
-    "serial": "RFCNB036HWV",
+    "serial": "ANON-DEVICE-01",
     "status": "pending",
     "reason": "la instalación viva no es línea base M21 limpia (metadatos/gestor M22 estables, maintenance.migrated presente); no se alteró el perfil estable ni se montó prefijo M21 aislado en dispositivo en esta sesión",
     "sprint7_device_mutations": "solo lectura (inspección ADB)",

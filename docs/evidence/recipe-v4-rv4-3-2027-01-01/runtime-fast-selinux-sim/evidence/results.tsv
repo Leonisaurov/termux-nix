@@ -1,0 +1,53 @@
+id	rc	detail
+private_cache_http_server_ready	0	http://127.0.0.1:18080
+gc_socket_probe	0	available
+nix_version	0	nix --version
+nix_version_236	0	ok
+nix_revision6_identity	0	bin=/data/com.termux/files/usr/nix/store/wxf5gp73d70rk2fnlq3dsbx5lphslk5r-nix-2.36.0-termux/bin/nix marker=termux-nix-build m13 revision 6 patch0008-native-lock-recovery
+bootstrap_metadata:catalog-metadata.pub.pem	0	present
+bootstrap_metadata:recipe-v4-toolchain.json	0	present
+bootstrap_metadata:recipe-v4-toolchain.json.sig	0	present
+bootstrap_metadata:recipe-v4-toolchain-seed.json	0	present
+bootstrap_metadata:recipe-v4-toolchain-seed.json.sig	0	present
+verify_toolchain_manifest_signature	0	openssl pkeyutl -verify -pubin -inkey /data/data/com.termux/files/usr/nix/etc/catalog-metadata.pub.pem -rawin -in /data/data/com.termux/files/usr/nix/etc/recipe-v4-toolchain.json -sigfile /data/data/com.termux/files/usr/nix/etc/recipe-v4-toolchain.json.sig
+verify_toolchain_seed_signature	0	openssl pkeyutl -verify -pubin -inkey /data/data/com.termux/files/usr/nix/etc/catalog-metadata.pub.pem -rawin -in /data/data/com.termux/files/usr/nix/etc/recipe-v4-toolchain-seed.json -sigfile /data/data/com.termux/files/usr/nix/etc/recipe-v4-toolchain-seed.json.sig
+verify_bootstrap_generation_binding	0	/data/data/com.termux/files/usr/bin/python3 - /data/data/com.termux/files/home/rv4-expected-v4.json /data/data/com.termux/files/usr /data/data/com.termux/files/home/rv4-private-cache/cache-public.key
+verify_toolchain_store_paths	0	/data/data/com.termux/files/usr/bin/python3 - /data/data/com.termux/files/usr/nix/etc/recipe-v4-toolchain.json /data/data/com.termux/files/usr/nix/store
+verify_catalog_v4_identities	0	/data/data/com.termux/files/usr/bin/python3 - /data/data/com.termux/files/home/rv4-expected-v4.json /data/data/com.termux/files/usr
+pkg_list_installed	0	pkg list-installed
+profile_list_json	0	nix profile list --profile /data/data/com.termux/files/usr/nix/var/nix/profiles/default --json
+verify_fresh_profile_matches_catalog	0	/data/data/com.termux/files/usr/bin/python3 - /data/data/com.termux/files/home/rv4-expected-v4.json /data/data/com.termux/files/usr/nix/var/nix/profiles/default /data/data/com.termux/files/usr/bin/python3
+profile_nix_is_revision6	0	/data/data/com.termux/files/usr/bin/python3 - /data/data/com.termux/files/usr/nix/var/nix/profiles/default
+hello_runs	0	/data/data/com.termux/files/usr/bin/hello
+python_version	0	python3 --version
+python_pip_version	0	python3 -m pip --version
+ytdlp_version	0	yt-dlp --version
+python_imports	0	python3 -c import importlib.metadata, yt_dlp, msgpack, ssl, sqlite3, zlib, bz2, lzma; print(importlib.metadata.version("yt-dlp"), msgpack.version)
+python_sys_prefix	0	python3 -c import sys; print(sys.prefix); assert sys.prefix == "/data/data/com.termux/files/usr", sys.prefix
+git_version	0	git --version
+rg_version	0	rg --version
+pkg_install_vim_neovim	0	pkg install vim neovim
+verify_vim_neovim_profile_outpaths	0	/data/data/com.termux/files/usr/bin/python3 - /data/data/com.termux/files/home/rv4-expected-v4.json /data/data/com.termux/files/usr/nix/var/nix/profiles/default
+vim_version	0	vim --version
+vim_functional_edit	0	bash -c set -e; f="$HOME/rv4-vim-edit.txt"; printf "initial\n" > "$f"; vim -Nu NONE -n -es -c "s/initial/vim-v4-ok/" -c "wq" "$f"; grep -qx "vim-v4-ok" "$f"; echo vim-functional-ok
+neovim_functional_gate	0	bash /data/data/com.termux/files/home/android-neovim-functional-gate.sh /data/data/com.termux/files/usr/bin/nvim
+verify_tested_flake_identities	0	/data/data/com.termux/files/usr/bin/python3 - /data/data/com.termux/files/home/rv4-expected-v4.json /data/data/com.termux/files/usr
+substitute_sl_from_private_cache	0	nix --extra-experimental-features nix-command flakes build --no-link --print-out-paths --option substituters http://127.0.0.1:18080 --option require-sigs true termux#sl
+verify_sl_outpath	0	/data/data/com.termux/files/usr/bin/python3 - /data/data/com.termux/files/home/rv4-expected-v4.json /data/data/com.termux/files/usr/nix/store/wb4clx2bhp5fm1181va5ckfgch772a63-termux-sl-5.05-1-x86_64
+tamper_private_cache	0	/data/data/com.termux/files/usr/bin/python3 - /data/data/com.termux/files/home/rv4-private-cache /data/data/com.termux/files/home/rv4-tampered-cache /data/data/com.termux/files/home/rv4-expected-v4.json
+unsigned_cache_precondition	0	absent
+unsigned_private_cache_rejected	0	rc=1
+real_v4_build_figlet	0	nix --extra-experimental-features nix-command flakes build --no-link --print-out-paths --option substituters http://127.0.0.1:18080 --option require-sigs true termux#figlet
+verify_real_v4_build_figlet	0	/data/data/com.termux/files/usr/bin/python3 - /data/data/com.termux/files/home/rv4-expected-v4.json /data/data/com.termux/files/usr/nix/store/68f4l8ivmiznrkz8jnaprbz43xp9ys10-termux-figlet-2.2.5-3-x86_64 /data/data/com.termux/files/usr
+pkg_remove_hello	0	pkg remove hello
+hello_absent_after_remove	0	bash -c if [ -e "/data/data/com.termux/files/usr/bin/hello" ] || [ -L "/data/data/com.termux/files/usr/bin/hello" ]; then exit 1; fi
+pkg_install_hello	0	pkg install hello
+hello_after_reinstall	0	/data/data/com.termux/files/usr/bin/hello
+native_add_sl_profile	0	nix profile add --profile /data/data/com.termux/files/home/rv4-alt-profile termux#sl
+native_remove_sl_profile	0	nix profile remove --profile /data/data/com.termux/files/home/rv4-alt-profile sl
+native_rollback_sl_profile	0	nix profile rollback --profile /data/data/com.termux/files/home/rv4-alt-profile
+verify_hello_still_catalog_v4	0	/data/data/com.termux/files/usr/bin/python3 - /data/data/com.termux/files/home/rv4-expected-v4.json
+nix_collect_garbage	0	nix-collect-garbage -d
+verify_toolchain_after_gc	0	/data/data/com.termux/files/usr/bin/python3 - /data/data/com.termux/files/usr/nix/etc/recipe-v4-toolchain.json /data/data/com.termux/files/usr/nix/store /data/data/com.termux/files/usr/nix/var/nix/gcroots/recipe-v4-toolchain
+hello_after_gc	0	/data/data/com.termux/files/usr/bin/hello
+python_after_gc	0	python3 -c import yt_dlp, msgpack; print("python-after-gc-ok")

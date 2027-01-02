@@ -1,0 +1,31 @@
+{
+  "arch": "x86_64",
+  "artifact": "bootstrap-x86_64.tar.gz",
+  "created_at": "2027-01-02T03:32:05Z",
+  "generation": "/data/data/com.termux/files/usr/nix/store/akla1h2a22la7c2nwj6hjczfnb30g1l7-profile",
+  "own_packages": [
+    {
+      "name": "nix",
+      "store_path": "/data/data/com.termux/files/usr/nix/store/wxf5gp73d70rk2fnlq3dsbx5lphslk5r-nix-2.36.0-termux",
+      "version": "2.36.0-6"
+    },
+    {
+      "name": "libblake3",
+      "store_path": "/data/data/com.termux/files/usr/nix/store/54hv3133lkmiarzwb606qi7cgnb3v2rh-libblake3-termux",
+      "version": "1.8.9-1"
+    },
+    {
+      "name": "termux-nix",
+      "store_path": "/data/data/com.termux/files/usr/nix/store/bvjh79l7jh7r7ifk1qk0223f3i0smcrx-termux-nix-1000.1039.c178f8886923",
+      "version": "1000.1039.c178f8886923"
+    }
+  ],
+  "public_key": "termux-catalog:uBAnBNJofT62+/hOuvI1ZWMc8s7+RSJLK2U2TbEqtIw=",
+  "release_version": "v0.4.2-m22-187-gc178f88",
+  "schema_version": 1,
+  "sha256": "97c2a04c43e9b307242c5c2936ea754fbc3bfcfe020d0c8b3c7ece11414dde8a",
+  "size": 166442157,
+  "store_dir": "/data/data/com.termux/files/usr/nix/store",
+  "substituter": "http://127.0.0.1:18080",
+  "uncompressed_size": 681482240
+}
