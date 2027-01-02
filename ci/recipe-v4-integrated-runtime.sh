@@ -337,8 +337,8 @@ PY
 run_cmd vim_version 60 vim --version
 run_cmd vim_functional_edit 120 bash -c \
   'set -e; f="$HOME/rv4-vim-edit.txt"; printf "initial\n" > "$f"; vim -Nu NONE -n -es -c "s/initial/vim-v4-ok/" -c "wq" "$f"; grep -qx "vim-v4-ok" "$f"; echo vim-functional-ok'
-run_cmd neovim_functional_gate 300 bash \
-  "$HOME/android-neovim-functional-gate.sh" "$PREFIX/bin/nvim"
+NEOVIM_GATE=${RV4_NEOVIM_GATE:-$HOME/android-neovim-functional-gate.sh}
+run_cmd neovim_functional_gate 300 bash "$NEOVIM_GATE" "$PREFIX/bin/nvim"
 
 # Correspondencia de las identidades evaluadas con el catálogo v4 privado.
 run_cmd verify_tested_flake_identities 300 "$PREFIX/bin/python3" - \

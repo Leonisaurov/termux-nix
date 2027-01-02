@@ -596,23 +596,20 @@ jobs:
             --bootstrap "$GITHUB_WORKSPACE/candidate/bootstrap-aarch64.tar.gz" \
             --out "$rootfs" --sha256 "$sha" \
             --termux-nix-repo "$GITHUB_WORKSPACE/termux-nix"
-          home="$rootfs/data/com.termux/files/home"
-          mkdir -p "$home/rv4-private-cache"
+          # /data/data/com.termux/files/home y usr/tmp se sustituyen por la
+          # imagen de datos efímera del MicroVM: los insumos de la prueba van
+          # en usr/share (rootfs de solo lectura, persistente).
+          share="$rootfs/data/com.termux/files/usr/share/rv4-integrated"
+          mkdir -p "$share/private-cache"
           tar -xzf candidate/private-cache-aarch64.tar.gz \
-            -C "$home/rv4-private-cache"
-          cp candidate/expected-v4.json "$home/rv4-expected-v4.json"
-          cp candidate/v1-fixture-aarch64/v1-export.nar "$home/rv4-v1-export.nar"
-          cp candidate/v1-fixture-aarch64/termux-flake-v1.tar.gz \
-            "$home/rv4-v1-flake.tar.gz"
+            -C "$share/private-cache"
+          cp candidate/expected-v4.json "$share/expected-v4.json"
           cp termux-nix/ci/recipe-v4-integrated-runtime.sh \
-            "$home/recipe-v4-integrated-runtime.sh"
+            "$share/recipe-v4-integrated-runtime.sh"
           cp termux-nix/ci/android-neovim-functional-gate.sh \
-            "$home/android-neovim-functional-gate.sh"
-          cp termux-nix/ci/recipe-v4-migration-runtime.sh \
-            "$home/recipe-v4-migration-runtime.sh"
-          chmod 755 "$home/recipe-v4-integrated-runtime.sh" \
-            "$home/android-neovim-functional-gate.sh" \
-            "$home/recipe-v4-migration-runtime.sh"
+            "$share/android-neovim-functional-gate.sh"
+          chmod 755 "$share/recipe-v4-integrated-runtime.sh" \
+            "$share/android-neovim-functional-gate.sh"
 
       - name: Build labeled aarch64 ext4 rootfs image with integrated v4 candidate
         env:
@@ -641,7 +638,10 @@ jobs:
             --mode auto --timeout 14400 --network --pty \
             --json-out "$RUNNER_TEMP/integrated-microvm-exec.json" \
             --env RV4_BACKEND_LABEL=microvm-aarch64-selinux-enforcing-integrated-v4 \
-            -- bash /data/data/com.termux/files/home/recipe-v4-integrated-runtime.sh \
+            --env EXPECTED=/data/data/com.termux/files/usr/share/rv4-integrated/expected-v4.json \
+            --env RV4_PRIVATE_CACHE_DIR=/data/data/com.termux/files/usr/share/rv4-integrated/private-cache \
+            --env RV4_NEOVIM_GATE=/data/data/com.termux/files/usr/share/rv4-integrated/android-neovim-functional-gate.sh \
+            -- bash /data/data/com.termux/files/usr/share/rv4-integrated/recipe-v4-integrated-runtime.sh \
             > "$RUNNER_TEMP/integrated-microvm.log" \
             2> "$RUNNER_TEMP/integrated-microvm.err"
           rc=$?
