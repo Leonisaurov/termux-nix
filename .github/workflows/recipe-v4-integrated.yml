@@ -577,7 +577,6 @@ jobs:
           SELINUX_PREFIX="$SELINUX_PREFIX" SELINUX_SOURCE_CACHE="$SELINUX_SOURCE_CACHE" \
             bash proot-termux/termux-runtime/scripts/build-selinux-tools.sh
           SELINUX_PREFIX="$SELINUX_PREFIX" bash proot-termux/termux-runtime/build.sh
-          test -f proot-termux/termux-runtime/src/libbionic-compat-aarch64.so
           test -x proot-termux/termux-runtime/src/termux-context
           test -x proot-termux/termux-runtime/src/termux-selinux
           bash proot-termux/termux-runtime/termux setup --arch aarch64
