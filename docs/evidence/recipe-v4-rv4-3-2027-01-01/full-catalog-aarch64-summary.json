@@ -1,15 +1,15 @@
 {
   "arch": "aarch64",
   "candidateInfo": {
-    "catalogId": "20ca5f4e0b8726b122aff15ea7898d33abc45f7b6198f6cd6ce3f73d3ab7082a",
+    "catalogId": "df40ab8729c538077ea03dc32cc2e76955616d5816b7d5ea5b12cf44b93f74da",
     "schema": 2,
     "signed": true,
-    "snapshot": "f1edc2690c75a3b38db400da9d4333905591bf037ed499192580bd7c2b013c93",
+    "snapshot": "c74ac44b0c5e424ca3e099e42a006c38c43213b2c16ff93a80f0ce2b5162981d",
     "toolchainDigest": "sha256:03cf65b9d0e641d592496b9aee983225cd6b4238431a4b67f917eb1b95fbdc55",
     "toolchainId": "termux-recipe-v4-aarch64-03cf65b9d0e641d5",
     "toolchainRequired": true
   },
-  "catalogId": "20ca5f4e0b8726b122aff15ea7898d33abc45f7b6198f6cd6ce3f73d3ab7082a",
+  "catalogId": "df40ab8729c538077ea03dc32cc2e76955616d5816b7d5ea5b12cf44b93f74da",
   "catalogSummary": {
     "packages": 3078,
     "recipeSelection": {
@@ -447,9 +447,9 @@
       }
     ]
   },
-  "generated": "2027-01-01T21:30:11Z",
+  "generated": "2027-01-02T02:09:38Z",
   "inventory": {
-    "aptStanzas": 3080,
+    "aptStanzas": 3086,
     "converterSelected": 3078,
     "derivationReconstructionOk": 3078,
     "excluded": 0,
@@ -471,9 +471,9 @@
     "termux-flake.tar.gz",
     "termux-flake.tar.gz.sig"
   ],
-  "snapshotId": "f1edc2690c75a3b38db400da9d4333905591bf037ed499192580bd7c2b013c93",
+  "snapshotId": "c74ac44b0c5e424ca3e099e42a006c38c43213b2c16ff93a80f0ce2b5162981d",
   "snapshotSigned": true,
-  "sourceIndexSha256": "cf7753af1dd1abac24b23b55e0500877b6c1f84fb3a6a163261a533ef4258d8d",
+  "sourceIndexSha256": "f5c8fa791753a8da7ed94987b9c1dcd76ce6b3aca7d8a1d5ca5882a373bbdde1",
   "system": "aarch64-android",
   "toolchain": {
     "bootstrapBoundary": {

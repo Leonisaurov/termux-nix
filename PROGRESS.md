@@ -3,6 +3,113 @@
 Formato por sesión: objetivo, comandos, salida, fallos, causa raíz,
 limitaciones, siguiente paso. Nunca se marca `validado` sin evidencia.
 
+## 2027-01-02 — Sesión 73: cierre RV4-3 (snapshot, migración generacional, rollback, cache privada y runtime real)
+
+### Objetivo
+
+Cerrar RV4-GAP-001/002/003 y cualificar en Termux Runtime un candidato Recipe
+v4 privado coherente con Nix revisión 6, catálogo v4 completo firmado, seed
+autenticado, cache privada firmada, migración real v1→v4 y rollback.
+
+### Hecho
+
+- **RV4-GAP-001 FIXED**: `scripts/recipe-v4-private-catalog.py` firma
+  catálogo/flake/toolchain, construye `snapshot.json` con los 4 componentes
+  obligatorios (incluidos `.sig`), calcula el id canónico, lo firma, ata el
+  toolchain+seed, genera/firma `candidate-info.json` schema 2 y verifica con
+  `snapshot_check()` de `scripts/termux-nix`, `candidate-provenance.py` y
+  `recipe-v4-toolchain-seed.py`. `ci/recipe-v4-full-catalog.sh` exige
+  `--key-file` y soporta `--nix-parity`. Tests:
+  `tests/test_recipe_v4_private_catalog.py`.
+- **RV4-GAP-002 FIXED**: `scripts/termux-nix-migrate-profile.py` migra
+  elementos planos y canónicos Termux de otra generación, con selección
+  explícita (`--package`, `--target-recipe-version`), plan con identidades
+  antiguas/objetivo, `verify-source` para planes obsoletos/mutaciones
+  competidoras, y subcomandos `verify-source`/`actions`. `termux-nix
+  migrate-profile` toma los locks antes de leer perfil/flake/catálogo y admite
+  `--plan-out`, `--apply-plan`, `--recover`.
+- **RV4-GAP-003 FIXED**: backup/restore de `current`, `catalog.tsv(.sig)`,
+  vista estable `termux-flake`, `flake-registry.json`, toolchain manifiesto/seed
+  y firmas, `nix.conf`, `activation.current`/`activation.tsv`; nunca se
+  sobrescriben snapshots content-addressed. Transacción durable
+  `$STATE_DIR/.profile-migrate.tx` con fases y recuperación idempotente.
+  Tests en `tests/test_profile_migration.py`.
+- **Paridad Nix completa**: `scripts/verify-recipe-v4-full-parity.py` evalúa
+  `packages.<system>` y `checks.<system>` con 2 procesos Nix/arquitectura:
+  x86_64 3073/3073 coincidentes, aarch64 3078/3078; `.drv` materializados
+  verificados; wrappers `vim`/`neovim` validados; reconciliación y motivos
+  explícitos conservados; `installabilityClaimed=false`.
+  - Run `53233683048` (`recipe-v4-catalog`, head `bee9ccb`) **success**:
+    x86_64 `catalogId=d73591eb385f6e12d16d64d1703bdab8d3c6c4555b409763af369d227d2f014a`,
+    aarch64 `catalogId=df40ab8729c538077ea03dc32cc2e76955616d5816b7d5ea5b12cf44b93f74da`.
+    Inventario: x86_64 3081 stanzas→3073 paquetes, aarch64 3086→3078, 0
+    excluidos, 54 hiddenDrvs; `versionViolations=1` (tsduck-plugins),
+    `closureConflicts=49`, ciclos 0, `genFlakeSkipped=0`.
+- **Bootstrap/cache privada**: `ci/recipe-v4-build-private-candidate.sh` +
+  `ci/recipe-v4-build-private-cache.sh` + `.github/workflows/recipe-v4-integrated.yml`.
+  `build-bootstrap.sh` exige seed cuando el catálogo es v4, rechaza desajustes
+  y crea 108 raíces GC. Cache privada firmada: 142 paquetes de cierre, 285
+  narinfos/nar files; x86_64 163 602 165 B, aarch64 157 656 788 B. Bootstrap
+  Nix revisión 6 + 113 seeds de perfil + 3 propios; x86_64 sha256
+  `97c2a04c43e9b307242c5c2936ea754fbc3bfcfe020d0c8b3c7ece11414dde8a`, aarch64
+  `5976ba6a69ab15f06614302a91db2bbfc1cfe360e31f6013fcb3008e2f2b8bc1`.
+- **Cualificación integrada final**: run `53241292058` sobre `c178f88`
+  **success** (6 jobs):
+  - `recipe-v4-integrated` build x86_64/aarch64 success;
+  - `Termux Runtime fast (integrated v4 x86_64)` `164881214219`: **52/52
+    PASS**;
+  - `Termux Runtime fast-selinux-sim` `164881214276`: **52/52 PASS**;
+  - `Termux Runtime proot` `164881214310`: **46 PASS / 0 FAIL / 6 SKIP**
+    (skips de socket GC no soportado por PRoot);
+  - migración real canónica pre-v4 + mixta + rollback: **18/18 PASS** en los
+    tres backends x86_64;
+  - `MicroVM aarch64 (SELinux enforcing)` `164883848790`: **31 PASS / 0 FAIL
+    / 21 SKIP** en modo low-memory (256 MB sin loopback; se omiten solo las
+    pruebas de flake/cache que exceden ese presupuesto, cubiertas en fast/
+    proot/selinux-sim); `selinux_enforcing_verified=true`, contexto
+    `u:r:untrusted_app_27:s0:c1,c256,c512,c768`, Nix revisión 6, GC y 108
+    raíces inmutables verificadas.
+  - Pruebas reales verificadas: sustitución de `sl` desde cache privada y
+    rechazo sin firma; build real de `figlet` v4 desde `.deb` (builder = bash
+    inmutable del store); Python 3.14 + pip + yt-dlp; git/ripgrep; Vim y
+    Neovim funcionales; `pkg`/`nix profile` interop; reinstalación; GC; segunda
+    sesión persistente.
+- **Pruebas locales**: batería focalizada de 14 módulos → **Ran 267 tests in
+  61.983s, OK** (log en
+  `docs/evidence/recipe-v4-rv4-3-2027-01-01/focused-tests.log`).
+- **CI auxiliar sobre `c178f88`**: `lint` push `53241292223` **success**;
+  `lint` PR `53241296831` **success**; `build` PR `53241296919`
+  **success**.
+
+### Fallos y causa raíz durante la iteración
+
+- El primer snapshot v4 de RV4-2 omitía los `.sig`; corregido y verificado con
+  los consumidores reales (`snapshot_check`, `candidate-provenance`).
+- Los artefactos de Actions v4 excluían ficheros ocultos de `termuxpkgs` en
+  las subidas antiguas; añadido `include-hidden-files: true` en los workflows
+  privados.
+- El perfil de bootstrap incluye el conjunto de referencia
+  `scripts/system-seeds.txt` porque las bibliotecas del payload de Nix
+  (`libarchive`, `boost`, `libgit2`, `lowdown`, `libc++_shared`,
+  `libsqlite3`, etc.) deben estar enlazadas en `$PREFIX/lib`.
+- MicroVM fija `-m 256M` y no configura `lo`: el modo `RV4_LOW_MEMORY=1`
+  evita la evaluación del flake completo y el servidor HTTP local, registrando
+  los 21 SKIP explícitos; las mismas pruebas se ejecutan completas en fast.
+
+### Límites y siguiente paso
+
+- **NPS-006 sigue STAGED**; la limitación Android 16 KiB sigue abierta y no se
+  declara elegibilidad de release estable.
+- Cache privada: cierre de 142 paquetes; restan 2931 paquetes x86_64 y 2936
+  aarch64 fuera de ese cierre (no se reconstruyen miles de paquetes).
+- MicroVM ejecuta el subconjunto low-memory; la matriz completa está en
+  fast/fast-selinux-sim/proot x86_64.
+- No se tocó el teléfono físico ni se publicó nada; `main` y `v0.4.2-m22`
+  intactos; PR #14 sigue draft.
+- Evidencia completa:
+  `docs/evidence/recipe-v4-rv4-3-2027-01-01.md` y
+  `docs/evidence/recipe-v4-rv4-3-2027-01-01/`.
+
 ## 2026-12-07 — Sesión 1: auditoría, investigación y PoC de build nativo
 
 ### Objetivo

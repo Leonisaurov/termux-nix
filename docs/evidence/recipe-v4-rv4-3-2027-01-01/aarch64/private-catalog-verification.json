@@ -2,7 +2,7 @@
   "arch": "aarch64",
   "candidateInfoSchema": 2,
   "candidateProvenance": "ok",
-  "catalogId": "20ca5f4e0b8726b122aff15ea7898d33abc45f7b6198f6cd6ce3f73d3ab7082a",
+  "catalogId": "df40ab8729c538077ea03dc32cc2e76955616d5816b7d5ea5b12cf44b93f74da",
   "components": [
     "catalog.tsv",
     "catalog.tsv.sig",
@@ -10,10 +10,10 @@
     "termux-flake.tar.gz.sig"
   ],
   "consumerSnapshotCheck": "contract-snapshot_check",
-  "generated": "2027-01-01T21:30:11Z",
+  "generated": "2027-01-02T03:24:26Z",
   "ok": true,
-  "snapshot": "f1edc2690c75a3b38db400da9d4333905591bf037ed499192580bd7c2b013c93",
-  "sourceCommit": "79be058dfbf4dfc3f711af3de4f314f96b4f7d38",
+  "snapshot": "ea77ee6b2f77d5da68e6252f74397a8da05a070480a75d4ac9629940d3cb69f7",
+  "sourceCommit": "c178f888692336a3fe395381b8aed36b8f749b84",
   "toolchainDigest": "sha256:03cf65b9d0e641d592496b9aee983225cd6b4238431a4b67f917eb1b95fbdc55",
   "toolchainId": "termux-recipe-v4-aarch64-03cf65b9d0e641d5"
 }

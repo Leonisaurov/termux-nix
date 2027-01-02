@@ -4,6 +4,45 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
+## Recipe v4 RV4-3 — cierre de integración, migración y runtime privado (sesión 73, 2027-01-02)
+
+- **Estado Git**: rama `feat/recipe-v4-immutable-builders`, PR #14 draft
+  abierto y sin fusionar. Base `d6da47d036c7f2aba3d172e36583dd76f9e070ac`;
+  commit de código cualificado
+  `c178f888692336a3fe395381b8aed36b8f749b84`. `main` remoto, `v0.4.2-m22`
+  y su distribución pública siguen intactos.
+- **RV4-GAP-001 FIXED**: `scripts/recipe-v4-private-catalog.py` +
+  `ci/recipe-v4-full-catalog.sh`: snapshot con los 4 componentes obligatorios
+  (incluidos `.sig`), id canónico, snapshot firmado, toolchain+seed atados,
+  `candidate-info.json` schema 2 firmado y verificado con consumidores reales.
+- **RV4-GAP-002 FIXED**: `termux-nix-migrate-profile.py` migra elementos
+  canónicos v1/v2/v3 y legacy a la generación objetivo; selección explícita
+  `--package`/`--target-recipe-version`, preserva ajenos/prioridades/inactivos,
+  plan con identidades exactas, locks antes de leer y verificación de plan
+  obsoleto/mutación competidora.
+- **RV4-GAP-003 FIXED**: backup/rollback de `current`, catálogo/firmas, vista
+  estable de flake, registro, toolchain, `nix.conf` y activación; jamás
+  sobrescribe snapshots content-addressed; transacción durable
+  `.profile-migrate.tx` con recuperación idempotente.
+- **Catálogo completo + paridad Nix**: run `53233683048` **success** (x86_64
+  3073 y aarch64 3078 paquetes; 0 excluidos; `versionViolations=1`,
+  `closureConflicts=49`, ciclos 0; `catalogId` x86_64
+  `d73591eb…`, aarch64 `df40ab87…`). Paridad Nix 3073/3073 y 3078/3078 con 2
+  procesos por arquitectura; `installabilityClaimed=false`.
+- **Cualificación final**: run `53241292058` **success** sobre `c178f88`:
+  fast **52/52**, fast-selinux-sim **52/52**, proot **46 PASS / 0 FAIL / 6
+  SKIP** (GC no soportado por PRoot), migración real **18/18** en los tres
+  backends x86_64, y MicroVM aarch64 SELinux enforcing **31 PASS / 0 FAIL /
+  21 SKIP** en modo low-memory (256 MB, sin loopback; los 21 SKIP son pruebas
+  de evaluación/instalación de flake y cache cubiertas en fast/proot).
+  Bootstrap x86_64 sha256 `97c2a04c…`, aarch64 `5976ba6a…`; cache privada
+  firmada de 142 paquetes (285 paths) por arquitectura.
+- **Tests**: batería focalizada **Ran 267 tests in 61.983s, OK**; lint push
+  `53241292223` y PR `53241296831` success.
+- **Límites**: NPS-006 sigue STAGED; 16 KiB abierto; sin teléfono físico; sin
+  publicación. Evidencia completa en
+  `docs/evidence/recipe-v4-rv4-3-2027-01-01.md`.
+
 ## Recipe v4 RV4-2 — catálogo privado completo, seed firmado y locks nativos (sesión 72, 2026-12-31)
 
 - **Estado Git**: rama `feat/recipe-v4-immutable-builders`, PR #14 draft

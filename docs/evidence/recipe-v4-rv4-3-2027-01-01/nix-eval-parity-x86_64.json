@@ -41,7 +41,7 @@
       "value": "{'drv': '/data/data/com.termux/files/usr/nix/store/wg4w8l212ryfp3m2gsfg2hksbf4l402z-termux-2ping-4.6.1-1-all.drv', 'out': '/data/data/com.termux/files/usr/nix/store/h8hbggs1sfn2al6cbxjjc39wr1gpn4mz-te"
     }
   },
-  "evaluatedJsonSha256": "215107cb7b5a59cdd7c319618d228115c26e14365f39102d9ed0d61058464812",
+  "evaluatedJsonSha256": "14503701eb9fea32359e68db516db4dafb7f5c4c624c0ac3fac296b581c525ef",
   "evaluatedPackages": 3074,
   "evaluationProcesses": 2,
   "explicitFailureReasons": {
@@ -461,34 +461,94 @@
   "note": "La paridad de evaluaci\u00f3n demuestra drvPath/outPath del inventario expuesto; no demuestra instalabilidad completa.",
   "ok": true,
   "reconciliation": {
-    "aptStanzas": 3075,
+    "aptStanzas": 3081,
     "arch": "x86_64",
     "architectures": {
       "all": 271,
-      "x86_64": 2804
+      "x86_64": 2810
     },
     "converterSelected": 3073,
-    "differenceExplanation": "stanzas crudas = nombres \u00fanicos + 2 stanzas duplicadas (se elige la versi\u00f3n m\u00e1s reciente por paquete)",
-    "duplicateExtraStanzas": 2,
+    "differenceExplanation": "stanzas crudas = nombres \u00fanicos + 8 stanzas duplicadas (se elige la versi\u00f3n m\u00e1s reciente por paquete)",
+    "duplicateExtraStanzas": 8,
     "duplicates": {
-      "vim": {
+      "coinor-cbc": {
         "architectures": [
           "x86_64"
         ],
         "stanzas": 2,
         "versions": [
-          "9.2.1600",
-          "9.2.1650"
+          "2.10.13",
+          "2.10.14"
         ]
       },
-      "xxd": {
+      "coinor-cbc-static": {
         "architectures": [
           "x86_64"
         ],
         "stanzas": 2,
         "versions": [
-          "9.2.1600",
-          "9.2.1650"
+          "2.10.13",
+          "2.10.14"
+        ]
+      },
+      "coinor-clp": {
+        "architectures": [
+          "x86_64"
+        ],
+        "stanzas": 2,
+        "versions": [
+          "1:1.17.11",
+          "1:1.17.12"
+        ]
+      },
+      "coinor-clp-static": {
+        "architectures": [
+          "x86_64"
+        ],
+        "stanzas": 2,
+        "versions": [
+          "1:1.17.11",
+          "1:1.17.12"
+        ]
+      },
+      "curlie": {
+        "architectures": [
+          "x86_64"
+        ],
+        "stanzas": 2,
+        "versions": [
+          "1.8.2-1",
+          "1.9.0"
+        ]
+      },
+      "mailpit": {
+        "architectures": [
+          "x86_64"
+        ],
+        "stanzas": 2,
+        "versions": [
+          "1.35.1",
+          "1.35.2"
+        ]
+      },
+      "php-imagick": {
+        "architectures": [
+          "x86_64"
+        ],
+        "stanzas": 2,
+        "versions": [
+          "3.8.1-2",
+          "3.8.2"
+        ]
+      },
+      "vale": {
+        "architectures": [
+          "x86_64"
+        ],
+        "stanzas": 2,
+        "versions": [
+          "3.33.2",
+          "3.34.0"
         ]
       }
     },

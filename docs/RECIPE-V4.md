@@ -473,3 +473,42 @@ gh workflow run recipe-v4-catalog.yml --repo Leonisaurov/termux-nix \
   `pkg`/`nix profile` interop, reinstalación, GC y persistencia entre sesiones.
 - `ci/recipe-v4-migration-runtime.sh` crea con Nix real un perfil canónico v1
   + v4, ejecuta la migración a v4 y el rollback.
+
+### 10.6 Resultados verificados RV4-3
+
+- **Catálogo completo + paridad Nix** (`recipe-v4-catalog` run `53233683048`,
+  head `bee9ccb`, **success**):
+  - x86_64: 3081 stanzas → 3073 paquetes únicos expuestos/reconstruidos, 0
+    excluidos, 54 `hiddenDrvs`,
+    `catalogId=d73591eb385f6e12d16d64d1703bdab8d3c6c4555b409763af369d227d2f014a`;
+    paridad Nix 3073/3073 `drvPath`/`outPath`, 3073 `.drv` verificados, 2
+    procesos Nix.
+  - aarch64: 3086 stanzas → 3078 paquetes, 0 excluidos, 54 `hiddenDrvs`,
+    `catalogId=df40ab8729c538077ea03dc32cc2e76955616d5816b7d5ea5b12cf44b93f74da`;
+    paridad Nix 3078/3078, 3078 `.drv` verificados, 2 procesos Nix.
+  - Motivos explícitos en ambas: `versionViolations=1` (`tsduck-plugins` →
+    `libtsduck = 3.45.4798-2`, índice `3.46.5001`), `closureConflicts=49`,
+    `converterUnresolved=0`, `missingDependencies=0`, `cycles=0`,
+    `buildCycles=0`, `genFlakeSkipped=0`; `installabilityClaimed=false`.
+- **Candidato privado y cualificación integrada** (run `53241292058`, código
+  `c178f88`, **success**):
+  - bootstrap x86_64 sha256
+    `97c2a04c43e9b307242c5c2936ea754fbc3bfcfe020d0c8b3c7ece11414dde8a`;
+    aarch64 `5976ba6a69ab15f06614302a91db2bbfc1cfe360e31f6013fcb3008e2f2b8bc1`;
+  - cache privada firmada: cierre de 142 paquetes, 285 narinfos/NAR por
+    arquitectura (163 602 165 B x86_64; 157 656 788 B aarch64);
+  - `Termux Runtime fast (x86_64)`: **52/52 PASS**;
+  - `Termux Runtime fast-selinux-sim (x86_64)`: **52/52 PASS**;
+  - `Termux Runtime proot (x86_64)`: **46 PASS / 0 FAIL / 6 SKIP** (PRoot no
+    permite el socket GC local de Nix);
+  - migración real desde perfil canónico pre-v4 (v1 `fortune` + v4
+    `python`/`sl` + semillas): **18/18 PASS** en los tres backends x86_64;
+  - MicroVM aarch64 SELinux enforcing (modo low-memory, `-m 256M`): **31
+    PASS / 0 FAIL / 21 SKIP**; `selinux_enforcing_verified=true`,
+    `context=u:r:untrusted_app_27:s0:c1,c256,c512,c768`, Nix revisión 6 y 108
+    raíces GC verificadas; los 21 SKIP son las pruebas que requieren servidor
+    local/evaluación del flake completo y están cubiertas en los backends
+    x86_64 anteriores.
+- Evidencia detallada:
+  `docs/evidence/recipe-v4-rv4-3-2027-01-01.md` y
+  `docs/evidence/recipe-v4-rv4-3-2027-01-01/`.

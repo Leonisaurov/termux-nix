@@ -9,35 +9,35 @@
   },
   "components": {
     "catalog.tsv": {
-      "sha256": "eb13ae2746f0acad1434cdf4094a99600089286f171083d54bd1b33212477e04",
-      "size": 389540
+      "sha256": "06e0a3e1573c1840fe6b30ab8dc769792085e58ddb4ad0292a0671a83b72ef93",
+      "size": 389532
     },
     "catalog.tsv.sig": {
-      "sha256": "aec187628702904190eefd95426aa51bab5f7c540e713b886a07d62e7f71dd05",
+      "sha256": "216d23c38024eff9add4b437472e7c4c7a4f12d3ada126b4f46ab3c496e50154",
       "size": 64
     },
     "snapshot.json": {
-      "sha256": "3644298ede334e1d20e772e5f458bb39d2945dc934b833576abe0db890858f2a",
+      "sha256": "cf417cd0193bfb320726d5a4c3748d44246a7043c2ce0cc2cd7f20a7ce636ada",
       "size": 1040
     },
     "snapshot.json.sig": {
-      "sha256": "cbf9657ed89fd46bca6b7c9a9cb7d25c6a6ec35f1e1cab28280135a74bab694d",
+      "sha256": "5c15eaabe2e6b39192a15c30441fa35a58ba7e7c8dad4d8b1e636b0cb8491d14",
       "size": 64
     },
     "termux-flake.tar.gz": {
-      "sha256": "def0d9cbbfc0ef608343185a3b5bfce5e06ac57993680642d75b4f68be2947f0",
-      "size": 14345154
+      "sha256": "3e9c47740ece20a99abade5eb0b67d6affab6b3d41d2987a16827e1090a1fe1c",
+      "size": 14345169
     },
     "termux-flake.tar.gz.sig": {
-      "sha256": "3b2fe51d1e15bca69feded1b91aabbb974cbf96de8bf42e460e85c1cb9150ad4",
+      "sha256": "dfabe253cca2db7dd9a67feb1d3a150374ce5456a83e56647b22253962f57db2",
       "size": 64
     }
   },
-  "created": "2027-01-01T21:30:11Z",
+  "created": "2027-01-02T02:09:38Z",
   "flake": {
-    "catalog_id": "20ca5f4e0b8726b122aff15ea7898d33abc45f7b6198f6cd6ce3f73d3ab7082a",
-    "catalog_sha256": "64d7de6d1e05e691cc69702d3f7c1fbac0c2e5641f38a07f991ad60dfc500a8a",
-    "termux_flake_sha256": "def0d9cbbfc0ef608343185a3b5bfce5e06ac57993680642d75b4f68be2947f0",
+    "catalog_id": "df40ab8729c538077ea03dc32cc2e76955616d5816b7d5ea5b12cf44b93f74da",
+    "catalog_sha256": "c6dc364805cd982cc24cb8babb64e6b787844177702ea3cb7e5eba892c95d541",
+    "termux_flake_sha256": "3e9c47740ece20a99abade5eb0b67d6affab6b3d41d2987a16827e1090a1fe1c",
     "termuxpkgs_sha256": "3ccb64be80f22eca78f1c605a92526b568bd83656f5105acdd440b9dff914650"
   },
   "kind": "termux-nix-private-candidate",
@@ -45,9 +45,9 @@
   "private_only": true,
   "published": false,
   "schema": 2,
-  "snapshot": "f1edc2690c75a3b38db400da9d4333905591bf037ed499192580bd7c2b013c93",
+  "snapshot": "c74ac44b0c5e424ca3e099e42a006c38c43213b2c16ff93a80f0ce2b5162981d",
   "source": {
-    "commit": "79be058dfbf4dfc3f711af3de4f314f96b4f7d38",
+    "commit": "bee9ccb512d9272f80a16ce91a2b21606961786e",
     "ref": "refs/heads/feat/recipe-v4-immutable-builders",
     "termuxpkgs_sha256": "3ccb64be80f22eca78f1c605a92526b568bd83656f5105acdd440b9dff914650"
   },

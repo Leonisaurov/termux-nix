@@ -1,0 +1,1409 @@
+{
+  "buildOnlyDebs": [
+    "figlet"
+  ],
+  "closure": [
+    "attr",
+    "bash",
+    "bc",
+    "boost",
+    "brotli",
+    "bzip2",
+    "ca-certificates",
+    "command-not-found",
+    "coreutils",
+    "curl",
+    "dash",
+    "debianutils",
+    "dialog",
+    "diffutils",
+    "dos2unix",
+    "ed",
+    "figlet",
+    "findutils",
+    "fish",
+    "flex",
+    "fortune",
+    "gawk",
+    "gdbm",
+    "git",
+    "gpgv",
+    "grep",
+    "gzip",
+    "hello",
+    "inetutils",
+    "less",
+    "libacl",
+    "libandroid-glob",
+    "libandroid-posix-semaphore",
+    "libandroid-selinux",
+    "libandroid-spawn",
+    "libandroid-support",
+    "libandroid-wordexp",
+    "libarchive",
+    "libassuan",
+    "libblkid",
+    "libbz2",
+    "libc++",
+    "libcap-ng",
+    "libcrypt",
+    "libcurl",
+    "libevent",
+    "libexpat",
+    "libffi",
+    "libgc",
+    "libgcrypt",
+    "libgit2",
+    "libgmp",
+    "libgnutls",
+    "libgpg-error",
+    "libiconv",
+    "libidn2",
+    "liblz4",
+    "liblzma",
+    "libmagic",
+    "libmd",
+    "libmount",
+    "libmpfr",
+    "libmsgpack",
+    "libnettle",
+    "libnghttp2",
+    "libnghttp3",
+    "libngtcp2",
+    "libnpth",
+    "libpixman",
+    "libsmartcols",
+    "libsodium",
+    "libsqlite",
+    "libssh2",
+    "libtasn1",
+    "libtirpc",
+    "libunbound",
+    "libunibilium",
+    "libunistring",
+    "libuv",
+    "libvterm",
+    "libxml2",
+    "lowdown",
+    "lsof",
+    "lua51",
+    "lua51-lpeg",
+    "luajit",
+    "luv",
+    "m4",
+    "mandoc",
+    "nano",
+    "ncurses",
+    "ncurses-ui-libs",
+    "ncurses-utils",
+    "neovim",
+    "net-tools",
+    "nlohmann-json",
+    "openssl",
+    "openssl-tool",
+    "openssl3",
+    "p11-kit",
+    "patch",
+    "pcre2",
+    "procps",
+    "psmisc",
+    "python",
+    "python-brotli",
+    "python-ensurepip-wheels",
+    "python-msgpack",
+    "python-pip",
+    "python-pycryptodomex",
+    "python-yt-dlp",
+    "readline",
+    "resolv-conf",
+    "ripgrep",
+    "sed",
+    "sl",
+    "tar",
+    "termux-am",
+    "termux-am-socket",
+    "termux-core",
+    "termux-exec",
+    "termux-keyring",
+    "termux-licenses",
+    "termux-tools",
+    "toml11",
+    "tree-sitter",
+    "tree-sitter-c",
+    "tree-sitter-diff",
+    "tree-sitter-lua",
+    "tree-sitter-markdown",
+    "tree-sitter-parsers",
+    "tree-sitter-query",
+    "tree-sitter-vim",
+    "tree-sitter-vimdoc",
+    "unzip",
+    "utf8proc",
+    "util-linux",
+    "vim",
+    "xxhash",
+    "xz-utils",
+    "zlib",
+    "zstd"
+  ],
+  "debAptNames": [
+    "attr",
+    "bash",
+    "bc",
+    "boost",
+    "brotli",
+    "bzip2",
+    "ca-certificates",
+    "command-not-found",
+    "coreutils",
+    "curl",
+    "dash",
+    "debianutils",
+    "dialog",
+    "diffutils",
+    "dos2unix",
+    "ed",
+    "figlet",
+    "findutils",
+    "fish",
+    "flex",
+    "fortune",
+    "gawk",
+    "gdbm",
+    "git",
+    "gpgv",
+    "grep",
+    "gzip",
+    "hello",
+    "inetutils",
+    "less",
+    "libacl",
+    "libandroid-glob",
+    "libandroid-posix-semaphore",
+    "libandroid-selinux",
+    "libandroid-spawn",
+    "libandroid-support",
+    "libandroid-wordexp",
+    "libarchive",
+    "libassuan",
+    "libblkid",
+    "libbz2",
+    "libc++",
+    "libcap-ng",
+    "libcrypt",
+    "libcurl",
+    "libevent",
+    "libexpat",
+    "libffi",
+    "libgc",
+    "libgcrypt",
+    "libgit2",
+    "libgmp",
+    "libgnutls",
+    "libgpg-error",
+    "libiconv",
+    "libidn2",
+    "liblz4",
+    "liblzma",
+    "libmagic",
+    "libmd",
+    "libmount",
+    "libmpfr",
+    "libmsgpack",
+    "libnettle",
+    "libnghttp2",
+    "libnghttp3",
+    "libngtcp2",
+    "libnpth",
+    "libpixman",
+    "libsmartcols",
+    "libsodium",
+    "libsqlite",
+    "libssh2",
+    "libtasn1",
+    "libtirpc",
+    "libunbound",
+    "libunibilium",
+    "libunistring",
+    "libuv",
+    "libvterm",
+    "libxml2",
+    "lowdown",
+    "lsof",
+    "lua51",
+    "lua51-lpeg",
+    "luajit",
+    "luv",
+    "m4",
+    "mandoc",
+    "nano",
+    "ncurses",
+    "ncurses-ui-libs",
+    "ncurses-utils",
+    "neovim",
+    "net-tools",
+    "nlohmann-json",
+    "openssl",
+    "openssl-tool",
+    "openssl3",
+    "p11-kit",
+    "patch",
+    "pcre2",
+    "procps",
+    "psmisc",
+    "python",
+    "python-brotli",
+    "python-ensurepip-wheels",
+    "python-msgpack",
+    "python-pip",
+    "python-pycryptodomex",
+    "python-yt-dlp",
+    "readline",
+    "resolv-conf",
+    "ripgrep",
+    "sed",
+    "sl",
+    "tar",
+    "termux-am",
+    "termux-am-socket",
+    "termux-core",
+    "termux-exec",
+    "termux-keyring",
+    "termux-licenses",
+    "termux-tools",
+    "toml11",
+    "tree-sitter",
+    "tree-sitter-c",
+    "tree-sitter-diff",
+    "tree-sitter-lua",
+    "tree-sitter-markdown",
+    "tree-sitter-parsers",
+    "tree-sitter-query",
+    "tree-sitter-vim",
+    "tree-sitter-vimdoc",
+    "unzip",
+    "utf8proc",
+    "util-linux",
+    "vim",
+    "xxhash",
+    "xz-utils",
+    "zlib",
+    "zstd"
+  ],
+  "seeds": [
+    "attr",
+    "bash",
+    "bc",
+    "boost",
+    "brotli",
+    "bzip2",
+    "ca-certificates",
+    "command-not-found",
+    "coreutils",
+    "curl",
+    "dash",
+    "debianutils",
+    "dialog",
+    "diffutils",
+    "dos2unix",
+    "ed",
+    "findutils",
+    "fish",
+    "flex",
+    "gawk",
+    "gdbm",
+    "gpgv",
+    "grep",
+    "gzip",
+    "inetutils",
+    "less",
+    "libacl",
+    "libandroid-glob",
+    "libandroid-posix-semaphore",
+    "libandroid-selinux",
+    "libandroid-support",
+    "libandroid-wordexp",
+    "libarchive",
+    "libassuan",
+    "libbz2",
+    "libc++",
+    "libcap-ng",
+    "libcrypt",
+    "libcurl",
+    "libevent",
+    "libexpat",
+    "libffi",
+    "libgc",
+    "libgcrypt",
+    "libgit2",
+    "libgmp",
+    "libgnutls",
+    "libgpg-error",
+    "libiconv",
+    "libidn2",
+    "liblz4",
+    "liblzma",
+    "libmagic",
+    "libmd",
+    "libmpfr",
+    "libnettle",
+    "libnghttp2",
+    "libnghttp3",
+    "libngtcp2",
+    "libnpth",
+    "libsmartcols",
+    "libsodium",
+    "libsqlite",
+    "libssh2",
+    "libtasn1",
+    "libtirpc",
+    "libunbound",
+    "libunistring",
+    "libxml2",
+    "lowdown",
+    "lsof",
+    "m4",
+    "mandoc",
+    "nano",
+    "ncurses",
+    "ncurses-ui-libs",
+    "ncurses-utils",
+    "net-tools",
+    "nlohmann-json",
+    "openssl",
+    "openssl-tool",
+    "openssl3",
+    "p11-kit",
+    "patch",
+    "pcre2",
+    "procps",
+    "psmisc",
+    "python",
+    "readline",
+    "resolv-conf",
+    "sed",
+    "tar",
+    "termux-am",
+    "termux-am-socket",
+    "termux-core",
+    "termux-exec",
+    "termux-keyring",
+    "termux-licenses",
+    "termux-tools",
+    "toml11",
+    "unzip",
+    "util-linux",
+    "xxhash",
+    "xz-utils",
+    "zlib",
+    "zstd",
+    "python-pip",
+    "python-yt-dlp",
+    "python-ensurepip-wheels",
+    "python-msgpack",
+    "git",
+    "ripgrep",
+    "hello",
+    "vim",
+    "neovim",
+    "sl",
+    "fortune"
+  ],
+  "system": "x86_64-android",
+  "target": {
+    "attr": {
+      "aptName": "attr",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/2a5v9m3m9sv54hrs19rqlnhcypm92757-termux-attr-2.6.0-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/0yxzldj11lshv34f5hxg973cpip2a6v0-termux-attr-2.6.0-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/dw3yd6xlgya3n0krvnzmblsp7n1rvfhn-termux-attr-2.6.0-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "bash": {
+      "aptName": "bash",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/z28hl26cg89w6n8583bwla7lldrfyhjl-termux-bash-5.3.20-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/q9v27x13v6v7i20wh951yii2sn03y00j-termux-bash-5.3.20-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/gqzwkfcbp9jzfs3mzdkmsjm9yd3hi4dz-termux-bash-5.3.20-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "bc": {
+      "aptName": "bc",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/fsqndjgx5hca85g3paj3m6b506fvv8cb-termux-bc-1.08.2-1-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/4rs321ynf3ylxrhgr1zzspqfama3hh2j-termux-bc-1.08.2-1-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/jxrmr5np9i3yv6s4mj4x5cxn2hmqc8bs-termux-bc-1.08.2-1-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "boost": {
+      "aptName": "boost",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/apc4flk4pkadna6znhp8sl5y5b5b6650-termux-boost-1_1.92.0-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/23wk1jqkj7zdqya6ng66gp38zcpa6ng7-termux-boost-1_1.92.0-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/k2msd2xkn97hdijm3527h3d08zyw1gkd-termux-boost-1_1.92.0-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "brotli": {
+      "aptName": "brotli",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/a2vj4vbk0s4i5yh4szmm514305a289bx-termux-brotli-1.2.1-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/k5bgk044kxv50zyzhznz8s4ghad1sp61-termux-brotli-1.2.1-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/d8h7jk7j0jvb601r5ydlj1z604jsiwav-termux-brotli-1.2.1-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "bzip2": {
+      "aptName": "bzip2",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/rd88gj61g3ifykqacksacpp611kvbvhb-termux-bzip2-1.0.8-8-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/fsbb16rz33jik57ynab8phx1z8qjmn54-termux-bzip2-1.0.8-8-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/j183cz3slwn67b8ac6rwmlfsaw7bzlqs-termux-bzip2-1.0.8-8-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "ca-certificates": {
+      "aptName": "ca-certificates",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/sbz7jg1hgnn6aqjj44ffpdlz5ld6vs7m-termux-ca-certificates-1_2026.12.03-all.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/s4m00idq6iis3rg48wl28bzh320zfkml-termux-ca-certificates-1_2026.12.03-all",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/qkv26rmaf36p5883pnb85afkx2fx96i5-termux-ca-certificates-1_2026.12.03-all.drv",
+      "recipeVersion": 4
+    },
+    "command-not-found": {
+      "aptName": "command-not-found",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/mnkypji6dqain43xx0c3wc9m5qz07sgy-termux-command-not-found-3.5.0-25-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/16nvqpd59w5pd49443qya9bbm6i4jqs9-termux-command-not-found-3.5.0-25-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/b7max1mnwgsi60c9gbp3dwpwdi5zcgzw-termux-command-not-found-3.5.0-25-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "coreutils": {
+      "aptName": "coreutils",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/j4ya41qfw2i078gcxdvmhijxp4gs3hdc-termux-coreutils-9.13-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/gsbqv0138dfxdjk7x5h8hsmxw2i7vhf6-termux-coreutils-9.13-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/6vzq5fxmd2na70jnffsq7dyhih0zzznc-termux-coreutils-9.13-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "curl": {
+      "aptName": "curl",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/z51z6kqimchn6x5i81vx3ijqc6hvykbz-termux-curl-8.24.0-1-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/7jlvpphy7a7a9kjjr72zq83fnzgxs9mx-termux-curl-8.24.0-1-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/q63h7dz8bi3q5yf0r9rad1phdmccr9a9-termux-curl-8.24.0-1-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "dash": {
+      "aptName": "dash",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/v14jnny3lsas2zgwkmi0jr36j0kc640h-termux-dash-0.5.13.6-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/1ixii8006xrw0jfrc45nplwjiyfrjf9g-termux-dash-0.5.13.6-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/g087yr0ypi31mdyw8xx5vpvi1l3n2gpm-termux-dash-0.5.13.6-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "debianutils": {
+      "aptName": "debianutils",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/ysvrmy5v74ya6ahjqczdjgbm8sgihakc-termux-debianutils-5.25-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/rggqmamss8qsfk9h8jshpwznmhsy8qf1-termux-debianutils-5.25-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/nhxshb3zs3g34qzvdv27ds9n1dxz6ark-termux-debianutils-5.25-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "dialog": {
+      "aptName": "dialog",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/18ivxyf8z7p45mmqwb18bhni4jy80yqa-termux-dialog-1.3-20260721-0-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/k4il58zkyf2l3nma3kw5s0c3hkwz0nkx-termux-dialog-1.3-20260721-0-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/lpqwnplnibhamk65klj10rnq4fljgjm4-termux-dialog-1.3-20260721-0-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "diffutils": {
+      "aptName": "diffutils",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/kcbad820k8yvv32fm3kggf8qn5izlbcq-termux-diffutils-3.12-2-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/cqc0jd3iv00dfixjlvd8rmy53jc6brvr-termux-diffutils-3.12-2-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/69w5395k58nmb68c7cmkgfwhc9k527xj-termux-diffutils-3.12-2-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "dos2unix": {
+      "aptName": "dos2unix",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/mz92rmpis3dvrmmr7ypq0hk96j4k865i-termux-dos2unix-7.5.8-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/n9b0ca6x6s0lyvwcwqqzxy0ncixnw1gp-termux-dos2unix-7.5.8-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/3dh3hyf4w62ymqzwmwnbaagmyrzmxmyp-termux-dos2unix-7.5.8-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "ed": {
+      "aptName": "ed",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/s24f98nwrmmgl3hi2djl63vpxl75dxi6-termux-ed-1.22.6-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/d20s3k6wd3w8fdi500cnyf35m62xcmcl-termux-ed-1.22.6-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/d731dci6l009kqvaiyjd6983vi47mrpx-termux-ed-1.22.6-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "figlet": {
+      "aptName": "figlet",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/6nsrydqw25z6mxfjh3nla7611bimvg93-termux-figlet-2.2.5-3-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/68f4l8ivmiznrkz8jnaprbz43xp9ys10-termux-figlet-2.2.5-3-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/0sk7k2d7b02gqi8bhwkallzbj85rr55r-termux-figlet-2.2.5-3-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "findutils": {
+      "aptName": "findutils",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/a9vkp8ll10zhc3hl5svhalqx8g3bpxw4-termux-findutils-4.11.0-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/rz9majprmqkx9v2vy8v86j16wffnag8a-termux-findutils-4.11.0-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/irwvgkhzv2v5khwr8dmra2pm33mm9g50-termux-findutils-4.11.0-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "fish": {
+      "aptName": "fish",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/qy5p1349cgvlp3xah7w4bql1g6ih5vpl-termux-fish-4.10.0-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/n0hl9h1pdrg38zs2iyzixhrwqxsah6kc-termux-fish-4.10.0-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/b6rzg6jd4a27b8nsmm8b3qxxdnb0w8j0-termux-fish-4.10.0-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "flex": {
+      "aptName": "flex",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/2b34yxx2cxj18qnzq95n94qrp8dgjzir-termux-flex-2.7.31-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/38i4rkbs8n0g82wpx7x7j5sqsmrghyir-termux-flex-2.7.31-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/hawgj3pzac9l7hi6jjvyx26dp5bjgb35-termux-flex-2.7.31-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "fortune": {
+      "aptName": "fortune",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/wfiw2i6lajjvax7z56031xnihsp2d5c2-termux-fortune-1.2-2-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/1q9l8gbli143spwr74dcfzkq5323m7j3-termux-fortune-1.2-2-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/fx98b42lwc28yb7n08212sgx1gz0a1vk-termux-fortune-1.2-2-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "gawk": {
+      "aptName": "gawk",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/s28b23qj987hqyxgmgbljf748f6rvg9r-termux-gawk-5.4.2-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/l8q57ss5cik07n1i9l72y9z4kvygp8cx-termux-gawk-5.4.2-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/q11x3fwairmlsrh7z2mrsxyalxil64q3-termux-gawk-5.4.2-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "gdbm": {
+      "aptName": "gdbm",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/4x8hpm0vj6rpjzbsq1jf25ndxk3z34i2-termux-gdbm-1.26-1-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/xvxz2jj48p14iyhaxv2gi24prwg16z6m-termux-gdbm-1.26-1-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/db6xwnzlsi03nz60mz8s6y89k1qx27vb-termux-gdbm-1.26-1-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "git": {
+      "aptName": "git",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/mfm0b6r10rbq3vxcwdrjsy456yad01b1-termux-git-2.98.0-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/hq78khjlwj2qkhaxn1pf8xw1yhf39spa-termux-git-2.98.0-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/j4qyn7ds80df9ci3zys6cp5lvxwwjmv6-termux-git-2.98.0-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "gpgv": {
+      "aptName": "gpgv",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/zmn2vswwwm8yhkamzss70kw4bfaphnv1-termux-gpgv-2.5.25-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/n45l4ysgi06kp35dg2vjyvjflkfp4bsl-termux-gpgv-2.5.25-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/pndfxkxnswmyiarms5qxmasvfk665fh2-termux-gpgv-2.5.25-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "grep": {
+      "aptName": "grep",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/qadc5kmy0f5dd7666nin0p44asq4hns0-termux-grep-3.12-3-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/pl50kavyrmbrvvr7kw8i40ccjy0rdcx3-termux-grep-3.12-3-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/49gvnks4l0y9swq97dzq3201qsb9p6va-termux-grep-3.12-3-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "gzip": {
+      "aptName": "gzip",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/6dr7ci9503mlfgcgjxkxd8czmp42i2si-termux-gzip-1.15-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/8zrf2k1xb204iw73r62jmc4r6wfrhcy6-termux-gzip-1.15-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/bpmh9hp7wiff1ammh845clfg1lcakcdl-termux-gzip-1.15-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "hello": {
+      "aptName": "hello",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/zrnimh6ap3wzrsc661dnwgf4jfn5dzj2-termux-hello-2.12.3-1-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/xhnn0mlkrlp8h3f0803ilxfrm0v3bz6z-termux-hello-2.12.3-1-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/n952yl7wlf5r69hgdyzckmqzqyal5pvq-termux-hello-2.12.3-1-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "inetutils": {
+      "aptName": "inetutils",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/i68z38pkfsx6csxwxvkq25c5h629ls26-termux-inetutils-2.8-1-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/acs2hj2vqb43dp0yzgcrl0a1s06yb5xr-termux-inetutils-2.8-1-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/2dqr2kwqvdz4qnpkq9xjq3ppc4nnf320-termux-inetutils-2.8-1-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "less": {
+      "aptName": "less",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/2f797ar1i3a82mikir1cy1qp9wcaikzf-termux-less-710-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/7xm8ksi1p3lv5j48kn1v16wjdnqajpv0-termux-less-710-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/jpz7aqq4638nb7cmca7cj8pb4qdqcgfs-termux-less-710-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libacl": {
+      "aptName": "libacl",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/sifpa7s42xgj41q1b0hp43n2gmw115am-termux-libacl-2.4.0-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/4h9x90c7pqikcqsi6yzvw1cac9kyn2wq-termux-libacl-2.4.0-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/rsffd9mxgl9zddgz5w7hric4x7n7pcvv-termux-libacl-2.4.0-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libandroid-glob": {
+      "aptName": "libandroid-glob",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/gg7niaz53v0jyywjgjg26n8f9qzyqdib-termux-libandroid-glob-0.6-3-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/8kjsgvgswapcm6zavm8p45n6djnqg1hi-termux-libandroid-glob-0.6-3-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/7746yiqxlif1zkwx6gxi5pnzi7pqx460-termux-libandroid-glob-0.6-3-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libandroid-posix-semaphore": {
+      "aptName": "libandroid-posix-semaphore",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/8rdhbywr09yiar9zs0sm5ypm63jy9scq-termux-libandroid-posix-semaphore-0.1-4-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/hmnvjpfs7vrmi6cdhynwmq42mcrcyaf7-termux-libandroid-posix-semaphore-0.1-4-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/ga09y72lv7yfkv9jxb2bmqk9pl0n0cky-termux-libandroid-posix-semaphore-0.1-4-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libandroid-selinux": {
+      "aptName": "libandroid-selinux",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/pjbxgx613icrg9hpqhgzqw1xinni9xb7-termux-libandroid-selinux-14.0.0.11-2-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/v5x0g9dsvygcd3lp49cwr8ng2bb2v5cv-termux-libandroid-selinux-14.0.0.11-2-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/id03b9d5zfp915d7bzn0w5l14xy5fdkp-termux-libandroid-selinux-14.0.0.11-2-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libandroid-spawn": {
+      "aptName": "libandroid-spawn",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/h94igiggnslwa585j1gckzn4jpi1akm1-termux-libandroid-spawn-0.3-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/7vb65jcf17w91w8b35agn5dy7nrq0smw-termux-libandroid-spawn-0.3-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/v7ixqb4r2hn02819mrqir684m0dkjbxz-termux-libandroid-spawn-0.3-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libandroid-support": {
+      "aptName": "libandroid-support",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/0zkbgibkry1vjl3wdfgbvyc1wj8zy7sp-termux-libandroid-support-29-1-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/12fhwvml5q4cp613wgmx6i2bj33qc4zl-termux-libandroid-support-29-1-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/b89k8plci013fw2z7irmw0q513rhd7l6-termux-libandroid-support-29-1-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libandroid-wordexp": {
+      "aptName": "libandroid-wordexp",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/dcrwnkrhgyzs5mpqdxjbf2cd66s51jz6-termux-libandroid-wordexp-0.1-1-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/8kzlmknimf9380cwh2hi1s3w1fj4ysvm-termux-libandroid-wordexp-0.1-1-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/g15h3mi80lw1mshv4kcak1g97aymzcr9-termux-libandroid-wordexp-0.1-1-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libarchive": {
+      "aptName": "libarchive",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/ixbmw58kr0w8gqlwy70d9biqc94wc16k-termux-libarchive-3.8.12-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/bgngvsn1dmfapf8pzg6bsl2zx5aqgjbi-termux-libarchive-3.8.12-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/wmhl7v3fgyrr90qk5y1qkcxsrdwn3kd2-termux-libarchive-3.8.12-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libassuan": {
+      "aptName": "libassuan",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/zadmz32shadpiyr35nv1a2pa7p8q6lqy-termux-libassuan-3.0.2-1-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/ixav3pm2ss5p8yc2vrjgjwbz8sij4vsb-termux-libassuan-3.0.2-1-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/fzsh9lmbi01zf3nv8k861a85fp810gbz-termux-libassuan-3.0.2-1-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libblkid": {
+      "aptName": "libblkid",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/ppd0lfys36rs1258bp88krlv2yp11pav-termux-libblkid-2.42.4-1-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/6sc68w1nw9rk6rv9b41bjarmb0a407b2-termux-libblkid-2.42.4-1-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/fnd9g0hqfd1jw05i6lygdrmhv44y8b56-termux-libblkid-2.42.4-1-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libbz2": {
+      "aptName": "libbz2",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/l4fc62hdjl57l5vzky9il8crhqlhblv3-termux-libbz2-1.0.8-8-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/szi7s7bh8l1z11n1d40khvvnxj7q8gzr-termux-libbz2-1.0.8-8-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/5f4g99b61hdfj0x9fifg2wb7gawq2bxs-termux-libbz2-1.0.8-8-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libc++": {
+      "aptName": "libc++",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/1z8yjnkap2yn18lw5r4i15dfzjxiffnv-termux-libc++-30-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/gbj82153s1c2qwsn14gsv4zkxrvvydpy-termux-libc++-30-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/msr6dm60ck5y4zhiqqg3prw1437mh7mr-termux-libc++-30-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libcap-ng": {
+      "aptName": "libcap-ng",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/rd5gl3ymmdpbd0k8z99xp6crxv23wkaf-termux-libcap-ng-2_1.0-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/ggza92xnl9h9rjlfkjs4wrl5rypmvdi7-termux-libcap-ng-2_1.0-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/587hz55dzsab3h2f2a5p3h98dl0f43nl-termux-libcap-ng-2_1.0-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libcrypt": {
+      "aptName": "libcrypt",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/23v7jq09v965l6pgs7ar3xcmn1nd85as-termux-libcrypt-0.2-7-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/jzmbj8r66bkvxadg63s477m95ild98gk-termux-libcrypt-0.2-7-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/p16aij0x87m4jzrn6fj99d75571y51bd-termux-libcrypt-0.2-7-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libcurl": {
+      "aptName": "libcurl",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/y5sxsik4llxrcwcgf5drkrgwf8q5lp40-termux-libcurl-8.24.0-1-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/n7vgj8ybckc98dqqz5ag4xnx0siprgip-termux-libcurl-8.24.0-1-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/cxsiwkd0mpp35pda9f2b7jx7myrwvpgi-termux-libcurl-8.24.0-1-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libevent": {
+      "aptName": "libevent",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/xyvw68khbxilv4d8l8m0360v72dxx1f1-termux-libevent-2.1.13-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/hkqyx9yagfk5jaq853s6kpprrzzv718q-termux-libevent-2.1.13-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/mjszxgadsarnnb34syn40kdq2hknim3h-termux-libevent-2.1.13-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libexpat": {
+      "aptName": "libexpat",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/xy76i8zqwl3qmwmf69jgai2j43qnzi42-termux-libexpat-2.11.0-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/0iy756xbxjckrk3mxz47s03i0n3jha0s-termux-libexpat-2.11.0-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/4pac8pdinjaqj48gzsdlx8csqsilba0g-termux-libexpat-2.11.0-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libffi": {
+      "aptName": "libffi",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/3qcngm6k3nb4blmz1d7n5yaisbxi8xra-termux-libffi-3.8.3-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/p6if5sa91r3fyi7x242cvy326jvlynai-termux-libffi-3.8.3-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/ha3ci66av5ln78f3yd0v32gp9llidcwn-termux-libffi-3.8.3-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libgc": {
+      "aptName": "libgc",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/48nyfq5zj5byzssk4x0rsdg2qhd75sar-termux-libgc-8.2.12-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/qfdmmajaavmsvkdx9rn7vggx046mwk2c-termux-libgc-8.2.12-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/kykbaa8xfs3b9rmjvxckk7cpa2859mny-termux-libgc-8.2.12-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libgcrypt": {
+      "aptName": "libgcrypt",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/q3wlq6qva3sycjgvx5vfsc8qw4r6xg2m-termux-libgcrypt-1.12.5-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/rd6k0j9hi2pjq0j6xsx461ycqm7k9689-termux-libgcrypt-1.12.5-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/0rsb94ak1rcns2s31rbfa4idsvf50vvy-termux-libgcrypt-1.12.5-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libgit2": {
+      "aptName": "libgit2",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/kxz0n85mjv0is5ningj6arir1i1790w3-termux-libgit2-2.0.0-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/mpv18d0wbq0h7193sp2sildgjr4nb59d-termux-libgit2-2.0.0-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/065jd97ik9q30l249066f32ycbav2h9p-termux-libgit2-2.0.0-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libgmp": {
+      "aptName": "libgmp",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/b1fnsmr8jzx7d74b753bm410hkfgnl3f-termux-libgmp-6.3.0-2-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/1q42s02bn9nxdyxlgpjs8g4cmyjwarjc-termux-libgmp-6.3.0-2-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/p0wr52xqcwk2nh63brqhj3pr7fldgxfw-termux-libgmp-6.3.0-2-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libgnutls": {
+      "aptName": "libgnutls",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/88nspisjm7sjwmba0lbrp0mzsrjkjrs9-termux-libgnutls-3.8.14-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/4x7xxh0k027rhak24nvcaz3gfrbviryb-termux-libgnutls-3.8.14-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/qyfzykxjnx96y50c0kdrbgzm85sic773-termux-libgnutls-3.8.14-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libgpg-error": {
+      "aptName": "libgpg-error",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/v1bxbsy9r3wd8gjjl7695jmf79b4440s-termux-libgpg-error-1.61-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/ni5p9i4dig4lqvgv6c4zffl85gvm50if-termux-libgpg-error-1.61-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/bwqrjj437yyfb6zx4a01q5m5jqylz7jr-termux-libgpg-error-1.61-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libiconv": {
+      "aptName": "libiconv",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/5124p5qg44gq3iswxy0a3ihd8v3f2vpf-termux-libiconv-1.19.1-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/q7dgppw7q80dbzmbbib7f8c6d7zb21g5-termux-libiconv-1.19.1-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/h3nb23abhsvdalampidc2g8psqwrdc77-termux-libiconv-1.19.1-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libidn2": {
+      "aptName": "libidn2",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/i2m9nyfk23c3hrjab0x6qw2ifilad11z-termux-libidn2-2.3.8-1-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/yf4bmd88wy0v5x2g5jr5nwdw4krdrl7s-termux-libidn2-2.3.8-1-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/bzm7jawsby4zxs5zv3qng3q359pz0kqx-termux-libidn2-2.3.8-1-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "liblz4": {
+      "aptName": "liblz4",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/bdv76yivfwnp1yfxzfqyhhqpd5x48848-termux-liblz4-1.12.0-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/7knsji3r2idbb138k8ghlw5vni4gr2k0-termux-liblz4-1.12.0-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/9v0g62521p0698c884zq0j9d751gwdk4-termux-liblz4-1.12.0-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "liblzma": {
+      "aptName": "liblzma",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/zshd601bp6wfxs55bn8jaj4g079xvjng-termux-liblzma-5.8.5-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/nfkq2da3967x6smafxhb89ygsvfvd7g2-termux-liblzma-5.8.5-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/ja0dsrsd2n3sqzfn1qgyw6rs6qbnfkvs-termux-liblzma-5.8.5-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libmagic": {
+      "aptName": "libmagic",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/rlnwf5alpyspbxvinf97nprynwy1g4v2-termux-libmagic-5.48-3-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/17cg19ybv97swrf15pq2gy2fplcm5p7q-termux-libmagic-5.48-3-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/2qbz6pvk78y064a82lr35vwrfhgi2jvs-termux-libmagic-5.48-3-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libmd": {
+      "aptName": "libmd",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/h27wwsagzpdpx09f46vqpc55z5sgj73q-termux-libmd-1.3.0-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/vk0i4plk7lybcj0slpi9sbf6ssc6bxrq-termux-libmd-1.3.0-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/z1r1pfzykl8i9vm0vvsm4l81506491zq-termux-libmd-1.3.0-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libmount": {
+      "aptName": "libmount",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/mpg0sn65v9f34xkcjnfz8rmwjgd9wbhy-termux-libmount-2.42.4-1-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/rpwqiw6ff14ijbd4xd8nbq9zvkqiwfw2-termux-libmount-2.42.4-1-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/idd0qvq61bnznqq5yh0js2m368pchy8n-termux-libmount-2.42.4-1-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libmpfr": {
+      "aptName": "libmpfr",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/sgysbvyppmncpgiashsvzd5xg5j3fqlc-termux-libmpfr-4.2.2-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/j7i9v5bbwa1s900kvsbkpw2f8447l871-termux-libmpfr-4.2.2-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/46jcaw73xz9v4y8vn82zzlpp33ajipca-termux-libmpfr-4.2.2-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libmsgpack": {
+      "aptName": "libmsgpack",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/shyphnqs3ajmhdpgq9nfbv7xw066szsb-termux-libmsgpack-7.0.2-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/z9z3rvy206b7h2q251f5qavdhx8x69gz-termux-libmsgpack-7.0.2-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/iv97dyclnig6vcmza4kdf7yxj3p6mqfz-termux-libmsgpack-7.0.2-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libnettle": {
+      "aptName": "libnettle",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/gw29xcs9al8n42h6ykr9wcqx4w9w2rlq-termux-libnettle-4.0+really3.10.2-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/avrpzb4zx035kdm7lvm3i22d4b644rwg-termux-libnettle-4.0+really3.10.2-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/yp1hpxp53gcflf5cp622kdmmkvjs56sg-termux-libnettle-4.0+really3.10.2-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libnghttp2": {
+      "aptName": "libnghttp2",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/bp2rmivhnm0gii972svvlbhzpjhj3kh0-termux-libnghttp2-1.72.0-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/vy3zcvsw7gi2civyavssg06nfd70sjzm-termux-libnghttp2-1.72.0-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/08wv1ym95wqs8mlxkrz98dkfni8n0vjd-termux-libnghttp2-1.72.0-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libnghttp3": {
+      "aptName": "libnghttp3",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/kr89681jfkiv4svhw9cj6h0fxi7r1x2w-termux-libnghttp3-1.20.0-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/qpll37p2vvvm2xfpzxis0hgzh4lha6xg-termux-libnghttp3-1.20.0-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/hh51zq4cqs0hig1yhm7kvfc1hva19ypi-termux-libnghttp3-1.20.0-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libngtcp2": {
+      "aptName": "libngtcp2",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/zr3i7d05sskfckwzp6iwarmjlhm9qr22-termux-libngtcp2-1.27.1-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/q2qhfqxqkvagpwxkx2zxyq7cn0kjc824-termux-libngtcp2-1.27.1-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/dwspa9kwj9a5f66w0ya2lj3sxggh3sbs-termux-libngtcp2-1.27.1-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libnpth": {
+      "aptName": "libnpth",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/d6r3g1l8yv2girmdx64z5hh68gkhgb5k-termux-libnpth-1.8-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/081v34jrxjvah4y9plf05hi8ic4hjlxa-termux-libnpth-1.8-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/hd6l98zs60bcmix2gq894fc5vwjklccs-termux-libnpth-1.8-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libpixman": {
+      "aptName": "libpixman",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/c9knaz399pmml90plcvanqjz093hhyra-termux-libpixman-0.46.4-1-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/nr9w75gl3ljjzzpzz27099qk6ijdxhmp-termux-libpixman-0.46.4-1-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/3ss15fsw40mzjw06kry4ir7wc5pw6lfh-termux-libpixman-0.46.4-1-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libsmartcols": {
+      "aptName": "libsmartcols",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/fp33pjq713qgc9g6ykcp57xhlifxjww3-termux-libsmartcols-2.42.4-1-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/alffgmqxmmn5glik8kyck0pkdv271gjm-termux-libsmartcols-2.42.4-1-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/kyb848zxbn0y3xdmfi9aj147mj8d8ywb-termux-libsmartcols-2.42.4-1-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libsodium": {
+      "aptName": "libsodium",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/rmyx89b09mgmiwpyx9aq8hjfyvshhmpi-termux-libsodium-1.0.23-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/j6l9mjii5q2rida1spysf784m4qpqmhx-termux-libsodium-1.0.23-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/83ibwmmrfw77jq4a13qq0sdcg2lzw5vs-termux-libsodium-1.0.23-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libsqlite": {
+      "aptName": "libsqlite",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/fwlijbm7xs7c5rsssf9vvy08i8fv8q33-termux-libsqlite-3.55.0-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/jgza49kgjdjs03zpkd2dij7bb16v4al5-termux-libsqlite-3.55.0-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/pp825y0h9152nb8c5hk82bkxwxmk9lf0-termux-libsqlite-3.55.0-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libssh2": {
+      "aptName": "libssh2",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/7rziqn2f9a55qnw4gyhmls4rghr686l6-termux-libssh2-1.11.1-4-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/rpdisyg4m34q70r0xmdmlbnyk5zjm25c-termux-libssh2-1.11.1-4-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/m4ky3dsl7w1vsmqjh5bya2dcdr6ri2k9-termux-libssh2-1.11.1-4-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libtasn1": {
+      "aptName": "libtasn1",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/q9pp1lnkrh84amh375k002pk50qy9j64-termux-libtasn1-4.21.0-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/bmxql0z8d3ks2cfcym7ca1i4x589lcp4-termux-libtasn1-4.21.0-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/igwmjs2rgp9hh3zir1sl258b8w3bl9sc-termux-libtasn1-4.21.0-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libtirpc": {
+      "aptName": "libtirpc",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/wd9pqflcpi1p37gz75lj1l7c1h6gxr45-termux-libtirpc-1.3.8-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/6sa55ncww2jkxn825cyaxmsxlgznssir-termux-libtirpc-1.3.8-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/dfwzvhsn5lsx2k6l6zlib7sghn9awvii-termux-libtirpc-1.3.8-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libunbound": {
+      "aptName": "libunbound",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/ddkvg8n7528sshl3zidivvc0sli6kh1w-termux-libunbound-1.26.3-1-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/gn8wsw4ghaaphnfskpqnvymy8w2g2z9i-termux-libunbound-1.26.3-1-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/s79pr4qr08spyldsywm8v94kf6p68wpw-termux-libunbound-1.26.3-1-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libunibilium": {
+      "aptName": "libunibilium",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/k8yni0cxqlgdzk1mz9z6vhm15d3hcrgq-termux-libunibilium-2.1.4-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/hd3518xm5j5zkcc0yhxpblgbrqrmd2jp-termux-libunibilium-2.1.4-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/r4w8vrdnw3na24msqg6fpd8lfib1q7d1-termux-libunibilium-2.1.4-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libunistring": {
+      "aptName": "libunistring",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/nx31j6p3gzsi1rm9y7h8alpv9i1g9vpd-termux-libunistring-1.5-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/vcx757nrl5qrk9j7ffny7kxfq16r8y3q-termux-libunistring-1.5-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/a1p5qqz36v8bhs01x1i05cnllrh4bjrj-termux-libunistring-1.5-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libuv": {
+      "aptName": "libuv",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/fqdrgamv27knban1rnyk3hdqy534d49x-termux-libuv-1.53.0-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/vdv8bnx1l2cycmz4b7bd9689nkibiv3j-termux-libuv-1.53.0-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/05gm8jpwwzb8j4rx7mqiyagjfg9ynmza-termux-libuv-1.53.0-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libvterm": {
+      "aptName": "libvterm",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/ymp8pyk8i2xl7zpc827xswnkvzl0j2hm-termux-libvterm-1_0.3.3-2-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/y1a9mwxkpp6b93f4xsnn7w83109sm5f0-termux-libvterm-1_0.3.3-2-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/8jjnhm8sjsq29vgarrc6rbsxwi8v3fmz-termux-libvterm-1_0.3.3-2-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "libxml2": {
+      "aptName": "libxml2",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/42x1wak1fcb39ii7bhqlg6dn2kxi8vmq-termux-libxml2-2.15.4-1-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/dnw16gxn9gzyzv9hmspfsw6jlrk32y5s-termux-libxml2-2.15.4-1-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/dq6mbsf14i6shpybv782dxncsrcs6fpg-termux-libxml2-2.15.4-1-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "lowdown": {
+      "aptName": "lowdown",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/f1rw4g0m8m8kn0394r4fnsvksj7x4qih-termux-lowdown-3.2.1-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/mp5xb6wa71ljws8j7mb286wn2dxhan64-termux-lowdown-3.2.1-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/5m6csncb6xs8x7iqclmwk6lj76ajjz7c-termux-lowdown-3.2.1-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "lsof": {
+      "aptName": "lsof",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/dss1qvqi7j1j5q065xgqg7mfgpp0icw9-termux-lsof-4.99.7-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/nvkphin019qwmmkjfl1ww8s6hgvhfvms-termux-lsof-4.99.7-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/fc11w1rnyd01yw4pcn0h5d7rinlsrw39-termux-lsof-4.99.7-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "lua51": {
+      "aptName": "lua51",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/cczmp1z4m5sxn4szg2chh79dpypr54x6-termux-lua51-5.1.5-10-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/6nqgywzpjgsdpd6116cy7bjvj5h01fvz-termux-lua51-5.1.5-10-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/b8lfbp0wyf9w8hhpn886xpnrp7adkdhg-termux-lua51-5.1.5-10-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "lua51-lpeg": {
+      "aptName": "lua51-lpeg",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/xklpr9kkiikidgx2ni64h7v6a0j1lqdp-termux-lua51-lpeg-1.1.0-6-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/v668zxsm1mygsxx70ik9l9xqjh076gza-termux-lua51-lpeg-1.1.0-6-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/jzq4z1mhy50d55pc2lmvmzba34wfxl91-termux-lua51-lpeg-1.1.0-6-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "luajit": {
+      "aptName": "luajit",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/rd3aqiwdngd89dkkrrqg041xj0n1r9sa-termux-luajit-1_2.1.1795877850+gb82d612-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/y87n1rrjjl04w0bdp99hzs6lz6z7dq5w-termux-luajit-1_2.1.1795877850+gb82d612-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/as7nmsxgqvxyz0434g1pj120x8wrppq5-termux-luajit-1_2.1.1795877850+gb82d612-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "luv": {
+      "aptName": "luv",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/8xla6i6qcd04lwv61rbpxwv18j0kzg9l-termux-luv-1.53.0-1-0-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/pl3km3nmhcmpdasnl4qfqjlg9xcdvgs2-termux-luv-1.53.0-1-0-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/98qx1f1a3w0ivvvlvfr0lxz6ch5j5v1v-termux-luv-1.53.0-1-0-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "m4": {
+      "aptName": "m4",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/vxq3w04i925019qy4dhkqxrc0ym2hy1r-termux-m4-1.4.21-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/lvgjcgzfqiw0yjnfj4yag7sxp22aj9sn-termux-m4-1.4.21-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/w1nznmarpvrfh3dldyls3f1ba52150zd-termux-m4-1.4.21-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "mandoc": {
+      "aptName": "mandoc",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/9i6vmmchzbqpchmihqig1gy8hw28pk0q-termux-mandoc-1.14.6-8-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/qswf86fmb2mndhbmvz85r7l5icphazqp-termux-mandoc-1.14.6-8-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/hais4s2q6b9pl6ymfny68fqcbdrhkyj6-termux-mandoc-1.14.6-8-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "nano": {
+      "aptName": "nano",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/7w1rqqgdi215m1gvys578nyd7b4cf3zf-termux-nano-9.4-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/0p79picv42049ms7bjawhy8zrpwz0c3k-termux-nano-9.4-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/m1nrvphr75wc4b12h2bnlc1qls4z9qbj-termux-nano-9.4-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "ncurses": {
+      "aptName": "ncurses",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/mq74083vfr2vwnah5w2i5ylj7bx8gbk5-termux-ncurses-6.6.20260307+really6.5.20250830-1-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/k8m6hk6caki0728c87pq22l3ad6fadhv-termux-ncurses-6.6.20260307+really6.5.20250830-1-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/mjggq9k8iwai1fq9ly24xhc3vfdl1l94-termux-ncurses-6.6.20260307+really6.5.20250830-1-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "ncurses-ui-libs": {
+      "aptName": "ncurses-ui-libs",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/c7vdw135ig47sfacxk4jchnw2yqik5j3-termux-ncurses-ui-libs-6.6.20260307+really6.5.20250830-1-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/vm88f2azq1q23zpapm90kaqk0vpifzxb-termux-ncurses-ui-libs-6.6.20260307+really6.5.20250830-1-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/wp1viblbfagdhx9h8sbdb514n54jxkqr-termux-ncurses-ui-libs-6.6.20260307+really6.5.20250830-1-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "ncurses-utils": {
+      "aptName": "ncurses-utils",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/zp0zig4rnjy738awgfb4q1zy338vglfa-termux-ncurses-utils-6.6.20260307+really6.5.20250830-1-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/062nb6d47ax27pssz0kj003b8n5x1lg5-termux-ncurses-utils-6.6.20260307+really6.5.20250830-1-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/bx3p2akvq1fnicniy3b4k8p88hhc260y-termux-ncurses-utils-6.6.20260307+really6.5.20250830-1-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "neovim": {
+      "aptName": "neovim",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/pj6m311fb95pmmgwz9n7di8hzx2rvbx6-termux-neovim-0.13.0-1-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/8i8lsqv2j5h74dm4vrrqi9vd57bq2y5w-termux-neovim-0.13.0-1-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/zaqr3088pvaxsiyjj13qi3nwyffvm1qi-termux-neovim-0.13.0-1-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "net-tools": {
+      "aptName": "net-tools",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/q8w4s0lbjk8ik6azg11ngz4nwai7lxwn-termux-net-tools-2.10.0-2-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/mj20y7rxw0hpd66fcs7h8qfrbakgdjfv-termux-net-tools-2.10.0-2-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/qkpir2ma05xck51hjxp7ndxx007nmlf6-termux-net-tools-2.10.0-2-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "nlohmann-json": {
+      "aptName": "nlohmann-json",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/64z3nvdkqa5xq3djssx9nrpak2fnqmn9-termux-nlohmann-json-3.12.0-1-all.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/fcslzakpb265g0gm10c889414k8iv3gi-termux-nlohmann-json-3.12.0-1-all",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/101q12vs84xrk6sff26ir72wqk2g96vx-termux-nlohmann-json-3.12.0-1-all.drv",
+      "recipeVersion": 4
+    },
+    "openssl": {
+      "aptName": "openssl",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/00di06gq2vpxf3qs8xzn73dk1yavp80s-termux-openssl-1_4.1.1-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/1mrn2adj0nmnq10zcq0zyy5qascm4j4i-termux-openssl-1_4.1.1-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/2lfbak91aw51awwhazsrw1s0j75wpr4w-termux-openssl-1_4.1.1-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "openssl-tool": {
+      "aptName": "openssl-tool",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/mhd2m4w1nqjkxh6j04qv8jvy50x7aafm-termux-openssl-tool-1_4.1.1-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/n11r09gjfk7ndmdmzw6gbw80p7dyfkmh-termux-openssl-tool-1_4.1.1-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/iafyan1gm1ppizjzcqmcixvh9hmk7l0z-termux-openssl-tool-1_4.1.1-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "openssl3": {
+      "aptName": "openssl3",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/s7zm65z1wgyh9yh8jj3wzwlrfli2d1rq-termux-openssl3-3.6.5-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/hciwjk3w7ihf560yalkh1wk3p7crlyvr-termux-openssl3-3.6.5-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/xwnzqfv0zg8nmx95wlc0hhadkfr4ldhj-termux-openssl3-3.6.5-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "p11-kit": {
+      "aptName": "p11-kit",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/issc3lcb8gn3sglyd48gk9sgwpdvjwbn-termux-p11-kit-0.26.6-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/kg865jgsjcwymkzm0kzhgr4fjbpd03p5-termux-p11-kit-0.26.6-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/4xy2n1wfl1qx00x693z9whr0sxlw7q9q-termux-p11-kit-0.26.6-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "patch": {
+      "aptName": "patch",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/lxpxb7nsxvdk3jcggkqdlmrch2vk3xyi-termux-patch-2.8.1-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/d0xh874283b9f8pz5ivzlpi5w8p7ns3j-termux-patch-2.8.1-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/wfd6w2nipy9cd4kxpbzl2l6xqsazp34h-termux-patch-2.8.1-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "pcre2": {
+      "aptName": "pcre2",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/phf1ykija3vijw80990mpks798gxkmv7-termux-pcre2-10.50-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/dy9xib3skckiznz1hbgg2mnrl6d3nwyk-termux-pcre2-10.50-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/pj4xybzzsl884awzr7zx8k4s9j7qjym5-termux-pcre2-10.50-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "procps": {
+      "aptName": "procps",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/b8c9n3qykxbwahh636kdsc1xqdgqpxcp-termux-procps-4.0.7-2-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/czs4z8qdhna8di71w2ydznb7hvrqkhd4-termux-procps-4.0.7-2-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/892k0dacidr3xx8c57hbs6d43kgdhw1z-termux-procps-4.0.7-2-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "psmisc": {
+      "aptName": "psmisc",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/0mny57cky5pi21f1mqdgds0qg00c4lsi-termux-psmisc-23.7-1-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/r1cdpajyqzhjzi7a1fpnij8vfa1wz6n6-termux-psmisc-23.7-1-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/ma8218vjz4rl7an77badz9m6znn23i4v-termux-psmisc-23.7-1-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "python": {
+      "aptName": "python",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/yawba4k702npwbi6jl10gsb7r6n8pkh9-termux-python-3.14.11-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/94gxv0wsi4y3bdqp53dg4yymq97k31yc-termux-python-3.14.11-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/cm8w2pnydiiffm8avqg11rb4ivjqiaam-termux-python-3.14.11-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "python-brotli": {
+      "aptName": "python-brotli",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/kdazw0zslpinx5fk50ayzk405kc0ricm-termux-python-brotli-1.2.1-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/qy5aqifknyymgwp55f01fspampnhwx6a-termux-python-brotli-1.2.1-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/ygi89a76zl6aljlqdmbdq07f0caf0b3g-termux-python-brotli-1.2.1-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "python-ensurepip-wheels": {
+      "aptName": "python-ensurepip-wheels",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/1gi7dxyjrkrhlngcfnd5yhhw845fwlk9-termux-python-ensurepip-wheels-3.14.11-all.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/m77l305kwkx6avkn50pyqb7z9frzvw2z-termux-python-ensurepip-wheels-3.14.11-all",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/mh7vw78hpbjcvhvxf0dh2nhaa6asmyac-termux-python-ensurepip-wheels-3.14.11-all.drv",
+      "recipeVersion": 4
+    },
+    "python-msgpack": {
+      "aptName": "python-msgpack",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/j8gh8998jpvsf13dmjlal9ns19k6gshg-termux-python-msgpack-1.2.4-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/7ijn1hjv0bgxm3515zshqvzhz1n724ni-termux-python-msgpack-1.2.4-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/z5wslbcw0hf9jfhsddsxwsrmn9dbx0nl-termux-python-msgpack-1.2.4-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "python-pip": {
+      "aptName": "python-pip",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/k736kg6s9ykv6yb03dswp2n79xhvarm7-termux-python-pip-26.3.1-all.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/544fgva375wgi3ras71kzkhbr3f9qn62-termux-python-pip-26.3.1-all",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/dl61zi402ibskvkc05s4xgj35ar2x6m2-termux-python-pip-26.3.1-all.drv",
+      "recipeVersion": 4
+    },
+    "python-pycryptodomex": {
+      "aptName": "python-pycryptodomex",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/rsk4x7r9s3j4h9pvjaqlh0yb5kkc7wwl-termux-python-pycryptodomex-3.24.2-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/md6g259k4kaqkgskwiz58208p9icfr3p-termux-python-pycryptodomex-3.24.2-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/vmbrij83zfd97b3fj7r8vj0595flkg8b-termux-python-pycryptodomex-3.24.2-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "python-yt-dlp": {
+      "aptName": "python-yt-dlp",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/arjxjwpq45x0ryp5n8rv47k63q083gm8-termux-python-yt-dlp-2026.12.12-1-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/vxm7fb2l6vm6ssk6d4plnzjnlpi8lji6-termux-python-yt-dlp-2026.12.12-1-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/5f9kbgyjqf463b6cp3lbj1vll7gbzqsz-termux-python-yt-dlp-2026.12.12-1-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "readline": {
+      "aptName": "readline",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/n0r0v3vh5xq5nq0rgnf96p6q8xmjxh8n-termux-readline-8.3.6-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/2639lay13dn62aqk7fn98parl6nrp7rd-termux-readline-8.3.6-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/vsqgxdh2i503k3bxsh12mqx6c6xmjbbg-termux-readline-8.3.6-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "resolv-conf": {
+      "aptName": "resolv-conf",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/vmk1x8q542dp8fk9mlwld2rmicsnab4m-termux-resolv-conf-1.3-1-all.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/42miaf3fbg7paz06yivrn8lnxbhdnykh-termux-resolv-conf-1.3-1-all",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/lgss00yphyjcfms0rrgiy4xhk887py63-termux-resolv-conf-1.3-1-all.drv",
+      "recipeVersion": 4
+    },
+    "ripgrep": {
+      "aptName": "ripgrep",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/36a1bzg6a9r3qszjjkikm8j39vb07qq2-termux-ripgrep-16.0.0-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/kszgprszk33ax6hp1y7kpi0hf3v036n7-termux-ripgrep-16.0.0-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/3cf1ilk4frydmva46qmkfxcfhhyvgz4m-termux-ripgrep-16.0.0-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "sed": {
+      "aptName": "sed",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/h61qhlzpg30p4gglbqnn9mmy05a0dn94-termux-sed-4.10-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/vl2w28qhbhnzsdbd28r1s20l1dkjgbny-termux-sed-4.10-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/5rfaj68crbli82vshg87vdl3f10m2ckm-termux-sed-4.10-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "sl": {
+      "aptName": "sl",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/bi86xq0lij25w760j3bj26ias28nx2nf-termux-sl-5.05-1-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/wb4clx2bhp5fm1181va5ckfgch772a63-termux-sl-5.05-1-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/ndw428v9cx1v6vxhy1k1fi9f93q2w2s0-termux-sl-5.05-1-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "tar": {
+      "aptName": "tar",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/mpi2j4yb0xnzs0w360wviacy24rxrhzr-termux-tar-1.35-3-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/g28mbkrykji5b4rvmchn3gk0wy5yhbsq-termux-tar-1.35-3-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/q8x3m9bqmsfw1s8w0n0qcsn50qnw1lpa-termux-tar-1.35-3-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "termux-am": {
+      "aptName": "termux-am",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/rd1nsk2cicknbbm3dxp1bd81xcwmslmg-termux-termux-am-0.8.1-all.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/aigzzd320gcwq7ykh4vway42qc9kqi7g-termux-termux-am-0.8.1-all",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/fczjpylvsvhvsvwbixqd4sy1icsvb0d5-termux-termux-am-0.8.1-all.drv",
+      "recipeVersion": 4
+    },
+    "termux-am-socket": {
+      "aptName": "termux-am-socket",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/jfsrfr6qx8k4cp528l025g958pynrs36-termux-termux-am-socket-1.5.0-1-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/kg6k0aw6kcxxq1489gr3jb0w64v57vnq-termux-termux-am-socket-1.5.0-1-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/j1v8akqzllkrrgnqazr949rhbbmysvci-termux-termux-am-socket-1.5.0-1-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "termux-core": {
+      "aptName": "termux-core",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/d0rrcvvnr1qjw97yn984sg86iq6mzwzs-termux-termux-core-0.4.0-1-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/r1z6n4q7n5fapf75k2cczbb33xb8g35z-termux-termux-core-0.4.0-1-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/z2fdi6dkciff64434lsicjckqymf3h01-termux-termux-core-0.4.0-1-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "termux-exec": {
+      "aptName": "termux-exec",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/8b5wxd5ri8wmvl6ihivwdcb6p9fjczbn-termux-termux-exec-1_2.5.0-1-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/nz9bhwfipg02nvxvf4h3agd98p7q8dz6-termux-termux-exec-1_2.5.0-1-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/1yisphbybhgj4210rr266i3wsq2p83n6-termux-termux-exec-1_2.5.0-1-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "termux-keyring": {
+      "aptName": "termux-keyring",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/y4ny185hf2c3hvhrp5bqsks75bmw27y2-termux-termux-keyring-3.15-all.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/ahnsjln2vxrdg4mcwp9xs6xdbsx4ish7-termux-termux-keyring-3.15-all",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/ws0aw8pybd5606wg9yd8ybg8xp5nnh0a-termux-termux-keyring-3.15-all.drv",
+      "recipeVersion": 4
+    },
+    "termux-licenses": {
+      "aptName": "termux-licenses",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/hg6k68yddihfk8isi5v1df7qi8fdh0pw-termux-termux-licenses-2.2-all.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/pj3mkc8a9vspi6ayw6wj4sh3p20dsz5j-termux-termux-licenses-2.2-all",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/wim4krd48zp43yz06mapiihyw4jrlpvj-termux-termux-licenses-2.2-all.drv",
+      "recipeVersion": 4
+    },
+    "termux-tools": {
+      "aptName": "termux-tools",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/p76c34lc054nw42d8b43xhm10a682vm5-termux-termux-tools-1.46.0+really1.45.0-1-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/ic2qdxrivyzvw1jax1s54gq29x95acly-termux-termux-tools-1.46.0+really1.45.0-1-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/wnzs0l9prbh7r6a4mabdykj2b3mp2kv6-termux-termux-tools-1.46.0+really1.45.0-1-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "toml11": {
+      "aptName": "toml11",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/fmi047s13v0d0nsbx2cmqzw8rpysz2vw-termux-toml11-4.4.0-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/l225rplac8jlj83kakiv8wqqs9masbw7-termux-toml11-4.4.0-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/y5bvyaja61q6hynd25vzjxqrd43l68d3-termux-toml11-4.4.0-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "tree-sitter": {
+      "aptName": "tree-sitter",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/lim6vba6a27vyj6gx0dwypwqrfpidnjj-termux-tree-sitter-0.27.3-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/45lrlmjgmy9hkqpfyxayprx3pk1d36sl-termux-tree-sitter-0.27.3-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/6jazq8ia8lp85pfn941xf3cc453vmvyw-termux-tree-sitter-0.27.3-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "tree-sitter-c": {
+      "aptName": "tree-sitter-c",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/haiq8fwpv2yq0lxvpqdfbifrp768fqiy-termux-tree-sitter-c-0.24.2-1-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/mczywi7442pzlw80hsrng7gqd801kw7j-termux-tree-sitter-c-0.24.2-1-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/ydb8sxckn7kzsvjxrpvh7d89j974vv1r-termux-tree-sitter-c-0.24.2-1-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "tree-sitter-diff": {
+      "aptName": "tree-sitter-diff",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/xgn17aw5shw1d0846r3n0zkwwlwrwk1v-termux-tree-sitter-diff-0.2.0-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/6jghcfl9ank49wkfhsbjsicaz41wbcnw-termux-tree-sitter-diff-0.2.0-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/d4xqdnlqhrz1m83ya6dgsih99valj9j2-termux-tree-sitter-diff-0.2.0-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "tree-sitter-lua": {
+      "aptName": "tree-sitter-lua",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/wgpvw1wdjhcmms38ppxvrqqcybsgpwx2-termux-tree-sitter-lua-0.5.0-2-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/ydc40nvjy6iial4nknq5jk8r92ww562b-termux-tree-sitter-lua-0.5.0-2-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/qsnr940fdw7m18amnbjhmq6dgrxp3zfp-termux-tree-sitter-lua-0.5.0-2-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "tree-sitter-markdown": {
+      "aptName": "tree-sitter-markdown",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/31zl1y6r092n7gchbxlbv7s6s57r924w-termux-tree-sitter-markdown-0.5.4-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/rrq0p4c1dl1nk5sjhwszj1amb16pyw0x-termux-tree-sitter-markdown-0.5.4-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/ay3rzj871ian6y2l79hqfaww1m3gw7i6-termux-tree-sitter-markdown-0.5.4-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "tree-sitter-parsers": {
+      "aptName": "tree-sitter-parsers",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/ir1qqymvjxjaxbv39lwm93c0ymj1cpd3-termux-tree-sitter-parsers-0.27-1-all.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/g0vbw530sip01g02xj8g5pymkmqvh4p3-termux-tree-sitter-parsers-0.27-1-all",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/ddxhr0kv58y9jrs6dc8yb2zyqp89dr8r-termux-tree-sitter-parsers-0.27-1-all.drv",
+      "recipeVersion": 4
+    },
+    "tree-sitter-query": {
+      "aptName": "tree-sitter-query",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/aagm79l4lamxs864gfci8pswj9alza0j-termux-tree-sitter-query-0.8.0-3-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/bvjp0ncfwkrfmmw70aip0g248zy7rnd8-termux-tree-sitter-query-0.8.0-3-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/ic7djw15rq89ryml5wlx7jbklkplwxaa-termux-tree-sitter-query-0.8.0-3-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "tree-sitter-vim": {
+      "aptName": "tree-sitter-vim",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/zqhg18xncqhfw0f5gw9ixx7r62rp095c-termux-tree-sitter-vim-1.0.0-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/icysav592y8wbawvsa2w4ha4b0j2rs9b-termux-tree-sitter-vim-1.0.0-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/86sh98h0y80pwz8500xc7zv3g7ym83m6-termux-tree-sitter-vim-1.0.0-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "tree-sitter-vimdoc": {
+      "aptName": "tree-sitter-vimdoc",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/fwx3amvgsxghag1b6spiqmm9ahr85ndg-termux-tree-sitter-vimdoc-5.0.0-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/br9l5hx56s6z9bl7saq2f92xa9yj3wdc-termux-tree-sitter-vimdoc-5.0.0-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/41ggx3lkmdqc3wxvg03prhfkrd5r8nzn-termux-tree-sitter-vimdoc-5.0.0-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "unzip": {
+      "aptName": "unzip",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/5p7lmvvs5ks9d0xj5m9nmxzq2a03knnq-termux-unzip-6.0-11-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/id3s1llkm9pxd8xjyjfzy4rcbcld1fh0-termux-unzip-6.0-11-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/n12hzklyih01ksn619f6rf8svywrbs05-termux-unzip-6.0-11-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "utf8proc": {
+      "aptName": "utf8proc",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/aqw69fsay0llbvakhj9qkkwdfg8549ic-termux-utf8proc-2.12.0-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/jbcqkjjjh3n4m2wfx2zqv7bx4lhji2ri-termux-utf8proc-2.12.0-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/n4qn8bvnmmhadg6psw5a7r0k85g6l65b-termux-utf8proc-2.12.0-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "util-linux": {
+      "aptName": "util-linux",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/l62l4p1mylqlalbdikahxj4kjyk0bj24-termux-util-linux-2.42.4-1-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/c3y64pqwfpmkj8v3nr6xwvm2gsqdyndw-termux-util-linux-2.42.4-1-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/l89y7gis6xnic400415i4dfji99737m6-termux-util-linux-2.42.4-1-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "vim": {
+      "aptName": "vim",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/hi39i0ndd0clcidwxyxpvnynvfkgpqij-termux-vim-9.2.1650-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/ll1rfqv58dbsc8carxwx6dgd8058n2rz-termux-vim-9.2.1650-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/wrlmpbs5zmmbpiy00a1qh3pz30f1s93k-termux-vim-9.2.1650-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "xxhash": {
+      "aptName": "xxhash",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/1r4whhw30s4gs6v5c652mh6f9pa35n23-termux-xxhash-0.8.4-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/rdlmqrnnwjfhpnaxl6yghpipprv5f3s0-termux-xxhash-0.8.4-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/7xqy5wgb1v6hgs1g5my0c7k15w1m8ys2-termux-xxhash-0.8.4-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "xz-utils": {
+      "aptName": "xz-utils",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/s9yqxwpvpcv9zgfglacqgy759jy202vw-termux-xz-utils-5.8.5-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/14vsfv60wjd0jkh9nxmdvbw425a0i060-termux-xz-utils-5.8.5-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/0h7xdxd8c08qlck5c9bi8qskhrfs9qhw-termux-xz-utils-5.8.5-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "zlib": {
+      "aptName": "zlib",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/3vqbm1m7da4pxzv1hfkr4cisdb7ijf9m-termux-zlib-1.4-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/1438pd20lgb3ixf49hyp589zjc06in54-termux-zlib-1.4-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/pjwdvl66r9z7fq355rch9lyc7nk7dpyp-termux-zlib-1.4-x86_64.drv",
+      "recipeVersion": 4
+    },
+    "zstd": {
+      "aptName": "zstd",
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/1a7cc3vk9qjp3rpbi8izlmg1k97721x1-termux-zstd-1.6.0-x86_64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/ycgl3sr99rzh424wl7vs3m59xhcx6di3-termux-zstd-1.6.0-x86_64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/83hclc18bdibqhscvdwhabanb81dqr3b-termux-zstd-1.6.0-x86_64.drv",
+      "recipeVersion": 4
+    }
+  }
+}

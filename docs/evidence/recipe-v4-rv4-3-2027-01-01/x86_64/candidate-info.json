@@ -1,0 +1,68 @@
+{
+  "arch": "x86_64",
+  "base": {
+    "catalog_sha256": "",
+    "flake_sha256": "",
+    "generated": "",
+    "snapshot": "",
+    "termuxpkgs_sha256": ""
+  },
+  "components": {
+    "catalog.tsv": {
+      "sha256": "bbc97e732129e66fc0aed936046b8ebf0cdc09f7f8355facb8be1fbc4a67d7a1",
+      "size": 386090
+    },
+    "catalog.tsv.sig": {
+      "sha256": "40c69372809963f9496d09af5182f8878b0bdf2d770c219a6f5d98ab91966d6e",
+      "size": 64
+    },
+    "snapshot.json": {
+      "sha256": "de706b3c335e19b019eb8921865e690efc21d3a19061a455a2b9fb543d2aa460",
+      "size": 1038
+    },
+    "snapshot.json.sig": {
+      "sha256": "a0dfa53bfbe9d1efea898e1815eb4072638d8ff412d9db4943d7c59448a76324",
+      "size": 64
+    },
+    "termux-flake.tar.gz": {
+      "sha256": "a1f0af28275c88b742d5fb42a1349cb702467833abd66e12f688e73a41ab6ba2",
+      "size": 14279289
+    },
+    "termux-flake.tar.gz.sig": {
+      "sha256": "c6e8d878f248ec78721afed89cf0aca9d468961a5611e5029e688a6284d4fb53",
+      "size": 64
+    }
+  },
+  "created": "2027-01-02T03:22:16Z",
+  "flake": {
+    "catalog_id": "d73591eb385f6e12d16d64d1703bdab8d3c6c4555b409763af369d227d2f014a",
+    "catalog_sha256": "9ef5f5fc0638965672aa889896034f23873655cdeb052dc34d7b7e3ca450238d",
+    "termux_flake_sha256": "a1f0af28275c88b742d5fb42a1349cb702467833abd66e12f688e73a41ab6ba2",
+    "termuxpkgs_sha256": "3ccb64be80f22eca78f1c605a92526b568bd83656f5105acdd440b9dff914650"
+  },
+  "kind": "termux-nix-private-candidate",
+  "not_stable": true,
+  "private_only": true,
+  "published": false,
+  "schema": 2,
+  "snapshot": "d070a37908610623602d07bb22a34f48773b8d48976c98667bd8161df3f17100",
+  "source": {
+    "commit": "c178f888692336a3fe395381b8aed36b8f749b84",
+    "ref": "refs/heads/feat/recipe-v4-immutable-builders",
+    "termuxpkgs_sha256": "3ccb64be80f22eca78f1c605a92526b568bd83656f5105acdd440b9dff914650"
+  },
+  "stable_release": false,
+  "store_dir": "/data/data/com.termux/files/usr/nix/store",
+  "system": "x86_64-android",
+  "toolchain": {
+    "exportSha256": "40d6804ececd3f9672e3f7b731ec22773dd3302183701ac3a3dc9dffc5c77233",
+    "exportSize": 84873448,
+    "importMechanism": "nix-store --import",
+    "initialTrust": "keys/catalog-metadata.pub.pem",
+    "manifestSha256": "92afa8376ddcd83db044bf90fa45a111d47f6c039e764790ba3d5cef81a3cbaa",
+    "recipeVersion": 4,
+    "required": true,
+    "toolchainDigest": "sha256:819b0a64f585ce603525271ffb360c1ffc17526a8fdf497d3b350cea70ded416",
+    "toolchainId": "termux-recipe-v4-x86_64-819b0a64f585ce60"
+  }
+}
